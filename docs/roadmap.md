@@ -11,6 +11,11 @@ Ordered by risk: whatever could make the project fail comes first.
 5. **Rnote export**
 6. **Recognition:** formulas first (models are more mature), then handwriting
 
+## Later: more platforms
+
+Windows next, then possibly Android tablets. See
+[ADR 0006](decisions/0006-platforms-and-portable-rendering.md).
+
 ## Biggest risks
 
 1. Writing latency

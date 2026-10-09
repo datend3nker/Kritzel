@@ -6,9 +6,11 @@ a commitment.
 
 ## Ground rules
 
-1. **The core knows nothing about GTK.** Only `app-gtk` depends on GTK.
-   Everything else is testable without a UI and could get a different frontend
-   later.
+1. **Only the frontend is platform-specific.** Only `app-gtk` depends on GTK,
+   Cairo, Pango or other platform libraries. Everything else, including
+   rendering, is portable and testable without a UI, so another platform
+   only needs a new frontend. See
+   [ADR 0006](decisions/0006-platforms-and-portable-rendering.md).
 2. **Dependencies point inward.** `core` depends on no other workspace crate.
    Domain crates depend on `core`; `app-gtk` depends on all of them.
 3. **Recognition is non-destructive.** Results of handwriting and formula
@@ -30,9 +32,9 @@ All crates live under `crates/` in one Cargo workspace. Translations live in
 |---|---|
 | `core` | Document model (pages, layers, objects), undo/redo |
 | `ink` | Stroke model, smoothing, pressure and tilt, hit testing, eraser |
-| `render` | Vector rendering, tile cache |
+| `render` | Portable vector rendering, tile cache |
 | `pdf` | Load PDFs, render pages, export with annotations |
-| `text` | Markdown parsing, layout, text objects |
+| `text` | Markdown parsing, portable text layout, text objects |
 | `io` | File formats: native, Rnote, PDF, SVG |
 | `recognition` | Handwriting and formula recognition via ONNX models |
 | `math` | Formula AST, step-by-step solutions |
@@ -49,6 +51,6 @@ place that has to handle it.
 
 ## Open questions
 
-- Rendering backend: vello/wgpu, Skia or Cairo. Decided by the spike
+- Rendering backend: vello/wgpu, tiny-skia or Skia. Decided by the spike
   (latency).
 - Storage format details: SQLite or ZIP with CBOR.

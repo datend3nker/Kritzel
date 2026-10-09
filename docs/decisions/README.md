@@ -16,3 +16,4 @@ behind it is forgotten.
 | [0003](0003-native-format-rnote-as-adapter.md) | Native format, Rnote as adapter | proposed |
 | [0004](0004-translations-with-gettext.md) | Translations with gettext | proposed |
 | [0005](0005-license-gpl-3.0.md) | License under GPL-3.0-or-later | accepted |
+| [0006](0006-platforms-and-portable-rendering.md) | Linux first, portable core and rendering | proposed |

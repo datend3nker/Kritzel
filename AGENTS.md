@@ -44,7 +44,8 @@ Every contribution is submitted by a human who is responsible for it (see the
 
 ## Architecture rules
 
-- Only `app-gtk` may depend on GTK.
+- Only `app-gtk` may depend on GTK, Cairo, Pango or other platform-specific
+  libraries. Rendering and text layout stay portable.
 - `core` depends on no other workspace crate.
 - Recognition results are suggestions, never silent changes to the document.
 - Every user-visible string goes through gettext (`gettext("…")` in Rust,
