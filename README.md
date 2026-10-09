@@ -55,7 +55,8 @@ tools is fine, but you are responsible for what you submit.
 
 Details on commits, code style and the AI policy are in
 [CONTRIBUTING.md](CONTRIBUTING.md). Everyone taking part follows the
-[Code of Conduct](CODE_OF_CONDUCT.md).
+[Code of Conduct](CODE_OF_CONDUCT.md). Security problems are reported
+privately, see [SECURITY.md](SECURITY.md).
 
 ## License
 
