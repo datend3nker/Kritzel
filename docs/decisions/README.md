@@ -1,0 +1,16 @@
+# Decisions (ADRs)
+
+Every larger decision gets a short file: context, decision, consequences. That
+way it stays clear why something is the way it is, long after the discussion
+behind it is forgotten.
+
+- File name: `NNNN-short-title.md`, numbered sequentially
+- Status: `proposed`, `accepted`, `superseded by NNNN`
+- Old ADRs are not rewritten. When a decision changes, a new ADR supersedes
+  the old one.
+
+| No. | Title | Status |
+|---|---|---|
+| [0001](0001-record-decisions.md) | Record decisions as ADRs | accepted |
+| [0002](0002-gtk4-as-ui-toolkit.md) | GTK4 as UI toolkit | proposed |
+| [0003](0003-native-format-rnote-as-adapter.md) | Native format, Rnote as adapter | proposed |

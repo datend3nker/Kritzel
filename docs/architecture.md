@@ -1,0 +1,50 @@
+# Architecture
+
+This document describes the planned structure. No crate exists yet. Crates are
+created once there is code for them; until then the list below is a plan, not
+a commitment.
+
+## Ground rules
+
+1. **The core knows nothing about GTK.** Only `app-gtk` depends on GTK.
+   Everything else is testable without a UI and could get a different frontend
+   later.
+2. **Dependencies point inward.** `core` depends on no other workspace crate.
+   Domain crates depend on `core`; `app-gtk` depends on all of them.
+3. **Recognition is non-destructive.** Results of handwriting and formula
+   recognition are suggestions on their own layer, never silent changes to the
+   document.
+4. **The native format is the source of truth.** Rnote and PDF are
+   import/export, see [ADR 0003](decisions/0003-native-format-rnote-as-adapter.md).
+
+## Planned crates
+
+All crates live under `crates/` in one Cargo workspace.
+
+| Crate | Responsibility |
+|---|---|
+| `core` | Document model (pages, layers, objects), undo/redo |
+| `ink` | Stroke model, smoothing, pressure and tilt, hit testing, eraser |
+| `render` | Vector rendering, tile cache |
+| `pdf` | Load PDFs, render pages, export with annotations |
+| `text` | Markdown parsing, layout, text objects |
+| `io` | File formats: native, Rnote, PDF, SVG |
+| `recognition` | Handwriting and formula recognition via ONNX models |
+| `math` | Formula AST, step-by-step solutions |
+| `app-gtk` | User interface (GTK4 + libadwaita), input handling |
+
+Dependencies: `app-gtk` uses all domain crates, all domain crates use `core`,
+and `core` uses no other workspace crate.
+
+## Objects in a document
+
+Objects on a page (stroke, text, PDF page, image, formula) are an `enum` in
+`core`. A new object type is a new variant; the compiler then points to every
+place that has to handle it.
+
+## Open questions
+
+- Rendering backend: vello/wgpu, Skia or Cairo. Decided by the spike
+  (latency).
+- Storage format details: SQLite or ZIP with CBOR.
+- License, depending on whether Rnote crates are used.
