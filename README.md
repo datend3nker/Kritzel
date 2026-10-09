@@ -34,6 +34,7 @@ are planned for later.
 
 ## Documentation
 
+- [Development setup](docs/development.md): get Ubuntu ready to build Kritzel
 - [Architecture](docs/architecture.md): workspace layout and ground rules
 - [Roadmap](docs/roadmap.md): order of work
 - [Decisions](docs/decisions/): why things are built the way they are (ADRs)

@@ -29,6 +29,7 @@ Every contribution is submitted by a human who is responsible for it (see the
 - **Small commits with one intent.** Format and rules in
   [CONTRIBUTING.md](CONTRIBUTING.md#commits). Three clear commits are better
   than one that mixes everything.
+- **Setup:** [docs/development.md](docs/development.md).
 - **Before committing:** `cargo fmt`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test`. Do not create a commit that does not build.
 - **Build only what the task asks for.** No crates, traits, configuration or
