@@ -42,6 +42,7 @@ are planned for later.
 
 ## License
 
-Not decided yet. The choice depends on whether Rnote crates are used directly
-(GPL-3.0), see
-[ADR 0003](docs/decisions/0003-native-format-rnote-as-adapter.md).
+Kritzel is free software under the
+[GNU General Public License v3.0 or later](LICENSE). Anyone may use, change
+and share it. Modified versions must stay open under the same license. See
+[ADR 0005](docs/decisions/0005-license-gpl-3.0.md) for the reasoning.

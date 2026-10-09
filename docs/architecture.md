@@ -52,4 +52,3 @@ place that has to handle it.
 - Rendering backend: vello/wgpu, Skia or Cairo. Decided by the spike
   (latency).
 - Storage format details: SQLite or ZIP with CBOR.
-- License, depending on whether Rnote crates are used.

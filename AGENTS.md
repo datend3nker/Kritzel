@@ -37,8 +37,8 @@ beats brevity and cleverness.
 - Every user-visible string goes through gettext (`gettext("…")` in Rust,
   `translatable="yes"` in UI files). Only `app-gtk` produces user-visible
   text; other crates return typed errors and enums.
-- Do not copy Rnote code (GPL-3.0) or add it as a dependency while the
-  license question is open.
+- Kritzel is `GPL-3.0-or-later`. Only add dependencies or copy code under
+  GPL-3.0-compatible licenses, and keep copyright notices of copied code.
 
 ## Language
 
