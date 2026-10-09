@@ -51,6 +51,8 @@ conversations between people. **Write them yourself.**
   human. A clumsy sentence you wrote is worth more than a polished one you
   did not.
 
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Commits
 
 **One commit, one intent.** Someone reading `git log` should understand what
