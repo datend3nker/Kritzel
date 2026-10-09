@@ -22,6 +22,7 @@ starts, based on what earlier epics taught us.
 | `epic` | Tracking issue for an epic |
 | `feature` | New behavior for users |
 | `bug` | Something does not work as intended |
+| `hardware` | Report about a pen or tablet |
 | `task` | Build, CI, packaging, infrastructure |
 | `research` | Investigate options and record the result as an ADR |
 | `test` | Tests and fuzzing |

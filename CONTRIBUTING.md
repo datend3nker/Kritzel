@@ -10,6 +10,9 @@ humans and agents alike.
   [Discussions](https://github.com/datend3nker/Kritzel/discussions).
   Questions do not belong in issues.
 - **Report bugs and suggest features** with the issue forms.
+- **Test your pen or tablet** and send a pen and tablet report. You do not
+  need to write code for this, and it helps a lot: the developers only own a
+  few devices.
 - **Translate** Kritzel, see [po/README.md](po/README.md).
 - **Write code or docs** through pull requests, following the rules below.
 

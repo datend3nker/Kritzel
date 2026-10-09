@@ -1,0 +1,86 @@
+name: Pen and tablet report
+description: Tell us how Kritzel works with your pen or tablet.
+labels: [hardware]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Kritzel has to work with many pens and tablets, but the developers
+        only own a few. A short report from your device helps a lot, also
+        when everything works. Please write this yourself; machine
+        translation is fine and nobody is judged for grammar or spelling.
+  - type: input
+    id: device
+    attributes:
+      label: Device and pen
+      placeholder: e.g. Wacom Intuos S with standard pen, Lenovo Yoga 7 with Lenovo Pen
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and version
+      placeholder: e.g. Ubuntu 26.04, Fedora 43
+    validations:
+      required: true
+  - type: dropdown
+    id: session
+    attributes:
+      label: Display session
+      options:
+        - Wayland
+        - X11
+        - WSL (WSLg)
+        - Other or not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Kritzel version or commit
+    validations:
+      required: true
+  - type: dropdown
+    id: pressure
+    attributes:
+      label: Pressure
+      options: [Works, Partly works, Does not work, Not tested]
+    validations:
+      required: true
+  - type: dropdown
+    id: tilt
+    attributes:
+      label: Tilt
+      options: [Works, Partly works, Does not work, Not tested, My pen has no tilt]
+    validations:
+      required: true
+  - type: dropdown
+    id: eraser
+    attributes:
+      label: Eraser end or eraser button
+      options: [Works, Partly works, Does not work, Not tested, My pen has no eraser]
+    validations:
+      required: true
+  - type: dropdown
+    id: latency
+    attributes:
+      label: How immediate does writing feel?
+      options:
+        - Like paper, no noticeable delay
+        - Small delay, but fine
+        - Noticeable delay, annoying
+        - Too slow to use
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else?
+      description: What did you notice? How does it compare to other apps, such as Rnote or Xournal++?
+  - type: checkboxes
+    id: human
+    attributes:
+      label: AI policy
+      options:
+        - label: I wrote this report myself (translation is fine).
+          required: true
