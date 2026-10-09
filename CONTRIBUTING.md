@@ -4,6 +4,15 @@ Kritzel should stay understandable for humans, even though much of the code is
 written with AI assistance. These rules apply to every contribution, from
 humans and agents alike.
 
+## Ways to help
+
+- **Ask and discuss** in
+  [Discussions](https://github.com/datend3nker/Kritzel/discussions).
+  Questions do not belong in issues.
+- **Report bugs and suggest features** with the issue forms.
+- **Translate** Kritzel, see [po/README.md](po/README.md).
+- **Write code or docs** through pull requests, following the rules below.
+
 ## AI-assisted contributions
 
 Kritzel is built with AI, for people. Using AI tools is welcome. Handing your
