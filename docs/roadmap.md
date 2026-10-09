@@ -23,6 +23,7 @@ starts, based on what earlier epics taught us.
 | `feature` | New behavior for users |
 | `bug` | Something does not work as intended |
 | `hardware` | Report about a pen or tablet |
+| `compatibility` | A PDF or Rnote file that Kritzel handles wrongly |
 | `task` | Build, CI, packaging, infrastructure |
 | `research` | Investigate options and record the result as an ADR |
 | `test` | Tests and fuzzing |
@@ -197,6 +198,7 @@ measurements and decisions stay.
 **Tickets:**
 
 - [ ] **E7.1** Collect `.rnote` test files from several Rnote versions · `test` `io`
+  - Includes files from `compatibility` reports whose reporters allowed it.
 - [ ] **E7.2** Detect the `.rnote` format version · `feature` `io`
 - [ ] **E7.3** Import strokes, pages and backgrounds from `.rnote` · `feature` `io`
 - [ ] **E7.4** Show a clear error for unsupported `.rnote` content · `feature` `io` `app-gtk`

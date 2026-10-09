@@ -1,0 +1,63 @@
+name: File compatibility problem
+description: A PDF or Rnote file does not open or look right in Kritzel.
+labels: [compatibility]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Files that Kritzel gets wrong are valuable test data. Please write
+        this yourself; machine translation is fine and nobody is judged for
+        grammar or spelling.
+
+        **Only attach files you are fine with making public.** Notes can
+        contain private information, and issues are visible to everyone.
+        If a file crashes Kritzel and you suspect a security problem, use
+        [SECURITY.md](https://github.com/datend3nker/Kritzel/blob/main/SECURITY.md)
+        instead.
+  - type: dropdown
+    id: format
+    attributes:
+      label: File type
+      options:
+        - PDF
+        - Rnote (.rnote)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: origin
+    attributes:
+      label: Where does the file come from?
+      description: For Rnote files, the Rnote version that saved it. For PDFs, the program that created it, if you know.
+      placeholder: e.g. Rnote 0.13, LibreOffice, scanned with a phone
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What goes wrong?
+      description: Does the file not open, look wrong, or lose content? Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: The file
+      description: |
+        Drag the file into this field. GitHub may not accept `.rnote`
+        files directly; put them into a `.zip` first.
+  - type: input
+    id: version
+    attributes:
+      label: Kritzel version or commit
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmation
+      options:
+        - label: The attached file contains nothing I want to keep private.
+        - label: Kritzel may add this file to its test data, published under the project's license.
+        - label: I wrote this report myself (translation is fine).
+          required: true
