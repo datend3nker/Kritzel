@@ -40,6 +40,19 @@ are planned for later.
 - [Contributing](CONTRIBUTING.md): commits, code style, documentation
 - [AGENTS.md](AGENTS.md): rules for AI agents working in this repo
 
+## Contributing
+
+Contributions are welcome. Kritzel is built **with AI, for people**: using AI
+tools is fine, but you are responsible for what you submit.
+
+- You must understand every line you contribute and be able to explain it.
+- Fully automated or agentic contributions (PRs, issues or comments from bots
+  or agents without a human in the loop) are not accepted.
+- Vibe-coded changes you have not reviewed yourself are not accepted.
+
+Details on commits, code style and the AI policy are in
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 Kritzel is free software under the

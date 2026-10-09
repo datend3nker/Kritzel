@@ -4,6 +4,40 @@ Kritzel should stay understandable for humans, even though much of the code is
 written with AI assistance. These rules apply to every contribution, from
 humans and agents alike.
 
+## AI-assisted contributions
+
+Kritzel is built with AI, for people. Using AI tools is welcome. Handing your
+judgment over to them is not.
+
+**You are responsible for your contribution.** Whatever tool wrote the code,
+you submit it, so you vouch for it.
+
+Accepted:
+
+- Code written with help from an AI assistant that you have read, understood
+  and tested.
+- AI help with research, reviews, documentation or commit messages, checked
+  by you.
+
+Not accepted:
+
+- **Fully automated or agentic contributions.** Pull requests, issues or
+  comments created by an agent or bot without a human in the loop.
+- **Unreviewed "vibe-coded" code.** If you cannot explain a change line by
+  line, it is not ready.
+
+Before you open a pull request, ask yourself:
+
+- Can I explain what every line does and why it is there?
+- Could I fix a bug in this code without asking the AI?
+- Did I run it and check the behavior myself?
+
+If the answer is no, keep working on it. Reviewers may ask you to walk them
+through your change; "the AI wrote it" is not an answer.
+
+Mark AI involvement in commits with a `Co-Authored-By:` trailer, so the
+history stays honest.
+
 ## Commits
 
 **One commit, one intent.** Someone reading `git log` should understand what
@@ -23,7 +57,8 @@ was added and why without opening the diff.
 - Never mix refactoring and behavior changes in one commit.
 - Every commit builds and passes the tests (`cargo test`), so `git bisect`
   works.
-- AI-generated commits carry a `Co-Authored-By:` trailer.
+- Commits written with AI help carry a `Co-Authored-By:` trailer (see
+  above).
 
 Example:
 

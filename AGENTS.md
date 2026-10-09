@@ -14,6 +14,16 @@ State and plan: [README](README.md), [architecture](docs/architecture.md),
 The code is written with AI but read and maintained by humans. Readability
 beats brevity and cleverness.
 
+## You work for a human
+
+Every contribution is submitted by a human who is responsible for it (see the
+[AI policy](CONTRIBUTING.md#ai-assisted-contributions)). So:
+
+- Never open pull requests, issues or comments on your own.
+- Write code your human can follow: small steps, clear names, explain
+  non-obvious decisions in the conversation and in comments.
+- When in doubt, ask instead of guessing.
+
 ## How to work
 
 - **Small commits with one intent.** Format and rules in
