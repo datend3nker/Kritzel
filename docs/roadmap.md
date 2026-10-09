@@ -26,6 +26,10 @@ starts, based on what earlier epics taught us.
 | `compatibility` | A PDF or Rnote file that Kritzel handles wrongly |
 | `good first issue` | Small, well-described ticket for a first contribution |
 | `help wanted` | Maintainers would welcome help with this |
+| `accessibility` | Barrier affecting people with disabilities |
+| `duplicate` | Already reported elsewhere (triage) |
+| `invalid` | Not a valid report (triage) |
+| `wontfix` | Will not be worked on (triage) |
 | `task` | Build, CI, packaging, infrastructure |
 | `research` | Investigate options and record the result as an ADR |
 | `test` | Tests and fuzzing |
@@ -178,8 +182,10 @@ measurements and decisions stay.
 - [ ] **E6.1** Add Flatpak manifest · `task` `packaging`
 - [ ] **E6.2** Add AppStream metadata, desktop file and icon · `task` `packaging`
 - [ ] **E6.3** Add German translation · `feature` `i18n`
-- [ ] **E6.4** Review license and code-of-conduct contact before going public · `docs`
-  - [ADR 0005](decisions/0005-license-gpl-3.0.md) reviewed, contact filled in.
+- [ ] **E6.4** Prepare the repository for going public · `docs`
+  - [ADR 0005](decisions/0005-license-gpl-3.0.md) reviewed, code-of-conduct
+    contact filled in, private vulnerability reporting enabled (GitHub offers
+    it only for public repositories) and `main` protected.
 - [ ] **E6.5** Release v0.1.0 with release notes · `task`
 
 ---
