@@ -50,6 +50,8 @@ tools is fine, but you are responsible for what you submit.
 - Fully automated or agentic contributions (PRs, issues or comments from bots
   or agents without a human in the loop) are not accepted.
 - Vibe-coded changes you have not reviewed yourself are not accepted.
+- Issues, pull requests and comments are written by you. Translation tools
+  are fine; nobody is judged for grammar, spelling or language.
 
 Details on commits, code style and the AI policy are in
 [CONTRIBUTING.md](CONTRIBUTING.md).

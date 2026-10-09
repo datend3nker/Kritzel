@@ -20,6 +20,8 @@ Every contribution is submitted by a human who is responsible for it (see the
 [AI policy](CONTRIBUTING.md#ai-assisted-contributions)). So:
 
 - Never open pull requests, issues or comments on your own.
+- Do not write issue, pull request or review text for your human to post.
+  Translating text they wrote themselves is fine.
 - Write code your human can follow: small steps, clear names, explain
   non-obvious decisions in the conversation and in comments.
 - When in doubt, ask instead of guessing.
