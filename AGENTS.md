@@ -1,0 +1,46 @@
+# AGENTS.md
+
+Rules for AI agents (Claude Code, Codex, Copilot, etc.) working in this repo.
+The same rules apply to humans, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## The project in one sentence
+
+Kritzel is a pen-input note-taking app for Linux, written in Rust with GTK4.
+State and plan: [README](README.md), [architecture](docs/architecture.md),
+[roadmap](docs/roadmap.md).
+
+## Top rule: stay understandable
+
+The code is written with AI but read and maintained by humans. Readability
+beats brevity and cleverness.
+
+## How to work
+
+- **Small commits with one intent.** Format and rules in
+  [CONTRIBUTING.md](CONTRIBUTING.md#commits). Three clear commits are better
+  than one that mixes everything.
+- **Before committing:** `cargo fmt`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo test`. Do not create a commit that does not build.
+- **Build only what the task asks for.** No crates, traits, configuration or
+  features in advance.
+- **Docs in the same commit as the code.** If the architecture changes, update
+  `docs/architecture.md`. For a larger decision, add an ADR in
+  `docs/decisions/` (template `0000-template.md`).
+- **Be open about uncertainty.** Mark anything not verified (library version,
+  format detail, device behavior) as an assumption.
+
+## Architecture rules
+
+- Only `app-gtk` may depend on GTK.
+- `core` depends on no other workspace crate.
+- Recognition results are suggestions, never silent changes to the document.
+- Every user-visible string goes through gettext (`gettext("…")` in Rust,
+  `translatable="yes"` in UI files). Only `app-gtk` produces user-visible
+  text; other crates return typed errors and enums.
+- Do not copy Rnote code (GPL-3.0) or add it as a dependency while the
+  license question is open.
+
+## Language
+
+English for code, comments, commits and documentation. User-facing text is
+written in English in the source and translated via `po/`.
