@@ -16,10 +16,15 @@ a commitment.
    document.
 4. **The native format is the source of truth.** Rnote and PDF are
    import/export, see [ADR 0003](decisions/0003-native-format-rnote-as-adapter.md).
+5. **Every user-visible string is translatable.** Only `app-gtk` produces text
+   for the user, always through gettext. Domain crates return typed errors and
+   enums, never display strings. See
+   [ADR 0004](decisions/0004-translations-with-gettext.md).
 
 ## Planned crates
 
-All crates live under `crates/` in one Cargo workspace.
+All crates live under `crates/` in one Cargo workspace. Translations live in
+`po/` at the repository root.
 
 | Crate | Responsibility |
 |---|---|
@@ -31,7 +36,7 @@ All crates live under `crates/` in one Cargo workspace.
 | `io` | File formats: native, Rnote, PDF, SVG |
 | `recognition` | Handwriting and formula recognition via ONNX models |
 | `math` | Formula AST, step-by-step solutions |
-| `app-gtk` | User interface (GTK4 + libadwaita), input handling |
+| `app-gtk` | User interface (GTK4 + libadwaita), input handling, translations |
 
 Dependencies: `app-gtk` uses all domain crates, all domain crates use `core`,
 and `core` uses no other workspace crate.

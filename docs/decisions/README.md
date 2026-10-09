@@ -14,3 +14,4 @@ behind it is forgotten.
 | [0001](0001-record-decisions.md) | Record decisions as ADRs | accepted |
 | [0002](0002-gtk4-as-ui-toolkit.md) | GTK4 as UI toolkit | proposed |
 | [0003](0003-native-format-rnote-as-adapter.md) | Native format, Rnote as adapter | proposed |
+| [0004](0004-translations-with-gettext.md) | Translations with gettext | proposed |

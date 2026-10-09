@@ -17,6 +17,8 @@ are planned for later.
   humans. Every commit should make sense on its own.
 - **A core without UI.** Document model, file formats and recognition know
   nothing about GTK.
+- **Easy to translate.** Every user-visible string goes through gettext from
+  day one.
 
 ## Planned features
 
