@@ -24,6 +24,8 @@ starts, based on what earlier epics taught us.
 | `bug` | Something does not work as intended |
 | `hardware` | Report about a pen or tablet |
 | `compatibility` | A PDF or Rnote file that Kritzel handles wrongly |
+| `good first issue` | Small, well-described ticket for a first contribution |
+| `help wanted` | Maintainers would welcome help with this |
 | `task` | Build, CI, packaging, infrastructure |
 | `research` | Investigate options and record the result as an ADR |
 | `test` | Tests and fuzzing |

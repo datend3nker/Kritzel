@@ -44,8 +44,12 @@ are planned for later.
 ## Contributing
 
 Contributions are welcome, and so are questions: ask them in
-[Discussions](https://github.com/datend3nker/Kritzel/discussions). Kritzel is built **with AI, for people**: using AI
-tools is fine, but you are responsible for what you submit.
+[Discussions](https://github.com/datend3nker/Kritzel/discussions). New here?
+Look for issues labeled
+[`good first issue`](https://github.com/datend3nker/Kritzel/labels/good%20first%20issue).
+
+Kritzel is built **with AI, for people**: using AI tools is fine, but you are
+responsible for what you submit.
 
 - You must understand every line you contribute and be able to explain it.
 - Fully automated or agentic contributions (PRs, issues or comments from bots
