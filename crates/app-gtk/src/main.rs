@@ -58,7 +58,7 @@ fn build_window(app: &adw::Application) {
     // in the toolbar view provides it, including the window controls.
     let toolbar_view = adw::ToolbarView::new();
     toolbar_view.add_top_bar(&adw::HeaderBar::new());
-    toolbar_view.set_content(Some(&canvas::new()));
+    toolbar_view.set_content(Some(&canvas::Canvas::new()));
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
