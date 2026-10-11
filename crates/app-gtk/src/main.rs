@@ -3,6 +3,8 @@
 //! This is the only crate that may depend on GTK or other platform libraries,
 //! and the only one that produces user-visible text.
 
+mod canvas;
+
 use adw::gtk::glib;
 use adw::prelude::*;
 use gettextrs::gettext;
@@ -56,6 +58,7 @@ fn build_window(app: &adw::Application) {
     // in the toolbar view provides it, including the window controls.
     let toolbar_view = adw::ToolbarView::new();
     toolbar_view.add_top_bar(&adw::HeaderBar::new());
+    toolbar_view.set_content(Some(&canvas::new()));
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
