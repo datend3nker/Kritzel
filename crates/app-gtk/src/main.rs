@@ -69,3 +69,16 @@ fn build_window(app: &adw::Application) {
         .build();
     window.present();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use adw::gtk::gio;
+
+    // GLib refuses to start an application with an invalid ID, so a typo
+    // here would only show up at runtime.
+    #[test]
+    fn app_id_is_valid() {
+        assert!(gio::Application::id_is_valid(APP_ID));
+    }
+}
