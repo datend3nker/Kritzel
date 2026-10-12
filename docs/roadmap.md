@@ -69,7 +69,7 @@ Area labels name the crate or topic: `core`, `ink`, `render`, `pdf`, `text`,
   - `cargo build` at the root builds both crates.
 - [x] **E1.2** Pin the Rust version with `rust-toolchain.toml` · `task`
   - `rustup` installs the pinned version automatically.
-- [ ] **E1.3** Add CI workflow for fmt, clippy and tests · `task` `ci`
+- [x] **E1.3** Add CI workflow for fmt, clippy and tests · `task` `ci`
   - Pull requests show a failing check on formatting, lint or test errors.
 - [ ] **E1.4** Open an empty libadwaita window · `feature` `app-gtk`
   - `cargo run` shows a window with the app ID and title.
