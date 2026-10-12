@@ -41,3 +41,6 @@ cargo run                                    # start Kritzel
 ```
 
 Run all three before every commit, see [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+Translations: how to extract strings and test a language is described in
+[po/README.md](../po/README.md).
