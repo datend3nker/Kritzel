@@ -17,3 +17,4 @@ behind it is forgotten.
 | [0004](0004-translations-with-gettext.md) | Translations with gettext | proposed |
 | [0005](0005-license-gpl-3.0.md) | License under GPL-3.0-or-later | accepted |
 | [0006](0006-platforms-and-portable-rendering.md) | Linux first, portable core and rendering | proposed |
+| [0007](0007-library-as-folders-and-files.md) | Library as folders and files | proposed |
