@@ -65,7 +65,7 @@ Area labels name the crate or topic: `core`, `ink`, `render`, `pdf`, `text`,
 
 **Tickets:**
 
-- [ ] **E1.1** Set up Cargo workspace with `core` and `app-gtk` crates · `task`
+- [x] **E1.1** Set up Cargo workspace with `core` and `app-gtk` crates · `task`
   - `cargo build` at the root builds both crates.
 - [ ] **E1.2** Pin the Rust version with `rust-toolchain.toml` · `task`
   - `rustup` installs the pinned version automatically.
