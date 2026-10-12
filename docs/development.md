@@ -37,6 +37,7 @@ input and latency, use a native Linux installation with a real pen device.
 cargo fmt                                    # format
 cargo clippy --all-targets -- -D warnings    # lint
 cargo test                                   # test
+cargo run                                    # start Kritzel
 ```
 
 Run all three before every commit, see [CONTRIBUTING.md](../CONTRIBUTING.md).
