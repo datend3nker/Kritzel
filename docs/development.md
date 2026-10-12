@@ -11,11 +11,13 @@ for translations, and `rustup` to manage the Rust toolchain:
 sudo apt update
 sudo apt install build-essential pkg-config git gettext \
     libgtk-4-dev libadwaita-1-dev rustup
-rustup default stable
-rustup component add rustfmt clippy
 ```
 
-Check that everything is found:
+The Rust version is pinned in `rust-toolchain.toml`. The first `cargo`
+command inside the repository makes `rustup` install it, together with
+`rustfmt` and `clippy`. To update Rust, change the version there.
+
+Inside the cloned repository, check that everything is found:
 
 ```sh
 cargo --version
