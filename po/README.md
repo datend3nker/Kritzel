@@ -39,14 +39,14 @@ KRITZEL_LOCALEDIR=target/locale LANGUAGE=de cargo run
 ## Update the template (developers)
 
 After adding or changing user-visible strings in the code, extract them
-again:
+again and commit the updated template together with the code change:
 
 ```sh
-xgettext --language=Rust --from-code=UTF-8 --keyword=gettext \
-    --add-comments=Translators: --package-name=Kritzel \
-    --msgid-bugs-address=https://github.com/datend3nker/Kritzel/issues \
-    --output=po/kritzel.pot $(find crates/app-gtk -name '*.rs' | sort)
+po/update-pot.sh
 ```
+
+CI fails if `po/kritzel.pot` does not match the sources, and if a `.po` file
+does not compile.
 
 Rust support in `xgettext` needs GNU gettext 0.24 or newer.
 
