@@ -43,10 +43,3 @@ jobs:
         run: |
           po/update-pot.sh
           git diff --exit-code -I '^"POT-Creation-Date:' po/kritzel.pot
-
-      - name: Translations compile
-        run: |
-          for po in po/*.po; do
-            [ -e "$po" ] || continue
-            msgfmt --check --output-file=/dev/null "$po"
-          done

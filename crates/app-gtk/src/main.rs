@@ -15,10 +15,10 @@ const APP_ID: &str = "io.github.datend3nker.Kritzel";
 /// `<locale dir>/<language>/LC_MESSAGES/kritzel.mo`.
 const GETTEXT_DOMAIN: &str = "kritzel";
 
-/// Where installed translations live. Packaging may need a different path;
-/// `KRITZEL_LOCALEDIR` overrides it, for example to test translations built
-/// into `target/locale` (see `po/README.md`).
-const DEFAULT_LOCALE_DIR: &str = "/usr/share/locale";
+/// Where the compiled translations are. Set by `build.rs`: during
+/// development it points to the translations compiled by the build, packages
+/// set it to their install directory.
+const LOCALE_DIR: &str = env!("KRITZEL_LOCALEDIR");
 
 fn main() -> glib::ExitCode {
     init_translations();
@@ -40,9 +40,7 @@ fn init_translations() {
         gettextrs::setlocale(gettextrs::LocaleCategory::LcAll, "");
     }
 
-    let locale_dir =
-        std::env::var("KRITZEL_LOCALEDIR").unwrap_or_else(|_| DEFAULT_LOCALE_DIR.to_owned());
-    if let Err(error) = gettextrs::bindtextdomain(GETTEXT_DOMAIN, locale_dir) {
+    if let Err(error) = gettextrs::bindtextdomain(GETTEXT_DOMAIN, LOCALE_DIR) {
         glib::g_warning!("kritzel", "Could not bind translations: {error}");
     }
     if let Err(error) = gettextrs::bind_textdomain_codeset(GETTEXT_DOMAIN, "UTF-8") {
