@@ -32,3 +32,7 @@
 .pen-width {
   background-color: currentColor;
 }
+
+.highlighter-swatch {
+  border-radius: 3px;
+}

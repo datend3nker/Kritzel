@@ -64,7 +64,7 @@ impl Canvas {
 mod imp {
     use std::cell::{Cell, OnceCell, RefCell};
 
-    use kritzel_core::{Document, PageSize, Stroke, StrokePoint};
+    use kritzel_core::{Brush, Document, PageSize, Stroke, StrokePoint};
     use kritzel_render::Raster;
 
     use super::*;
@@ -242,9 +242,7 @@ mod imp {
                     .enumerate()
                     .filter(|(index, _)| !erased.contains(index))
                     .map(|(_, stroke)| stroke);
-                for stroke in kept.chain(&state.current) {
-                    raster.draw_stroke(stroke);
-                }
+                raster.draw_strokes(kept.chain(&state.current));
             }
             state.texture = None;
             self.obj().queue_draw();
@@ -265,15 +263,22 @@ mod imp {
 
         fn pen_down(&self, sample: &PenSample) {
             self.report("down", sample);
-            if sample.eraser || self.notebook().tool.get() == Tool::Eraser {
+            let tool = self.notebook().tool.get();
+            if sample.eraser || tool == Tool::Eraser {
                 self.state.borrow_mut().erased = Some(Vec::new());
                 self.erase_at(sample);
                 return;
             }
-            self.state.borrow_mut().current = {
+            let stroke = if tool == Tool::Highlighter {
+                let pen = Pen::HIGHLIGHTER;
+                let mut stroke = Stroke::new(pen.width, pen.color);
+                stroke.brush = Brush::Highlighter;
+                stroke
+            } else {
                 let pen = self.notebook().pen.get();
-                Some(Stroke::new(pen.width, pen.color))
+                Stroke::new(pen.width, pen.color)
             };
+            self.state.borrow_mut().current = Some(stroke);
             self.add_point(sample);
         }
 
@@ -326,6 +331,13 @@ mod imp {
             let (tool, pen, zoom) = key;
             let cursor = match tool {
                 Tool::Pen => cursor::new(Shape::Dot(pen.color), f64::from(pen.width) * zoom),
+                Tool::Highlighter => {
+                    let highlighter = Pen::HIGHLIGHTER;
+                    cursor::new(
+                        Shape::Dot(highlighter.color),
+                        f64::from(highlighter.width) * zoom,
+                    )
+                }
                 Tool::Eraser => cursor::new(Shape::Ring, ERASER_RADIUS * 2.0),
             };
             self.obj().set_cursor(Some(&cursor));
@@ -373,17 +385,30 @@ mod imp {
                 pressure,
             };
 
-            let mut state = self.state.borrow_mut();
-            let state = &mut *state;
-            let Some(stroke) = &mut state.current else {
-                return;
+            let drawn_piece = {
+                let mut state = self.state.borrow_mut();
+                let state = &mut *state;
+                let Some(stroke) = &mut state.current else {
+                    return;
+                };
+                stroke.push(point);
+                match (&mut state.raster, stroke.brush) {
+                    (Some(raster), Brush::Pen) => {
+                        raster.draw_stroke_end(stroke);
+                        state.texture = None;
+                        true
+                    }
+                    _ => false,
+                }
             };
-            stroke.push(point);
-            if let Some(raster) = &mut state.raster {
-                raster.draw_stroke_end(stroke);
+            if drawn_piece {
+                self.obj().queue_draw();
+            } else {
+                // A highlighter lies behind the ink, so the whole page is
+                // drawn again. Costlier than drawing the newest piece;
+                // whether it is fast enough is part of E2.4.
+                self.redraw();
             }
-            state.texture = None;
-            self.obj().queue_draw();
         }
     }
 

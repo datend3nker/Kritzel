@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: https://github.com/datend3nker/Kritzel/issues\n"
-"POT-Creation-Date: 2026-10-13 21:52+0200\n"
+"POT-Creation-Date: 2026-10-13 21:58+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -91,6 +91,10 @@ msgstr ""
 
 #: crates/app-gtk/src/toolbar.rs
 msgid "Pen"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Highlighter"
 msgstr ""
 
 #: crates/app-gtk/src/toolbar.rs
