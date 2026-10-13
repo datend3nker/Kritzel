@@ -899,6 +899,7 @@ dependencies = [
  "hayro",
  "krilla",
  "kritzel-core",
+ "kritzel-ink",
 ]
 
 [[package]]

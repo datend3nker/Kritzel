@@ -5,6 +5,10 @@
 //! are written in safe Rust; errors are returned, never shown, since only
 //! `app-gtk` produces text for the user.
 
+mod export;
+
+pub use export::{ExportError, export};
+
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;
 use hayro::vello_cpu::color::palette::css::WHITE;
