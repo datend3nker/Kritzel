@@ -66,8 +66,8 @@ pub fn page(
 
 /// The grid of folders, or a status page if there is nothing to show.
 fn content(navigation: &adw::NavigationView, dir: &Path, path: &[String]) -> gtk::Widget {
-    let folders = match kritzel_io::list_folders(dir) {
-        Ok(folders) => folders,
+    let folders = match kritzel_io::list_folder(dir) {
+        Ok(content) => content.folders,
         // The library folder is only created once something is saved
         // (roadmap E4), so a missing folder just means an empty library.
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
