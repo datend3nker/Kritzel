@@ -35,6 +35,15 @@ const PRESSURE_WITHOUT_AXIS: f32 = 1.0;
 /// stretched instead, since rendering a PDF page takes time.
 const BACKGROUND_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
 
+/// Width of a new text box, in points, unless the page is too narrow.
+const TEXT_BOX_WIDTH: f32 = 300.0;
+
+/// Narrowest a new text box gets, in points, near the right edge.
+const MIN_TEXT_BOX_WIDTH: f32 = 80.0;
+
+/// Space kept between a new text box and the right edge, in points.
+const TEXT_BOX_MARGIN: f32 = 24.0;
+
 /// Radius of the eraser on screen, in logical pixels. It stays the same
 /// size on screen at every zoom.
 const ERASER_RADIUS: f64 = 8.0;
@@ -95,7 +104,7 @@ const SELECTION_PADDING: f64 = 6.0;
 mod imp {
     use std::cell::{Cell, OnceCell, RefCell};
 
-    use kritzel_core::{Brush, Document, PageSize, Stroke, StrokePoint};
+    use kritzel_core::{Brush, Document, PageSize, Stroke, StrokePoint, TextBox};
     use kritzel_ink::Bounds;
 
     use super::*;
@@ -131,6 +140,8 @@ mod imp {
         /// While the selection is dragged: where the drag started and how
         /// far it has moved, in points on the page.
         drag: Option<Drag>,
+        /// The text box being edited, if any.
+        editor: Option<TextEditor>,
         /// The page's PDF background, rendered at some size; stretched to the
         /// page until it is rendered again at the current size.
         background: Option<kritzel_pdf::Image>,
@@ -142,6 +153,18 @@ mod imp {
         /// The raster as a texture GTK can show. Reset whenever the raster
         /// changes and rebuilt on the next frame.
         texture: Option<gdk::Texture>,
+    }
+
+    /// A popover with a text field over the page, for typing the Markdown
+    /// of a text box. A native text field gives input methods, spell
+    /// checking and accessibility for free (ADR 0010).
+    struct TextEditor {
+        popover: gtk::Popover,
+        view: gtk::TextView,
+        /// Index of the text box on the page, or `None` for a new one.
+        index: Option<usize>,
+        /// The text box as it was when editing started.
+        text: TextBox,
     }
 
     #[derive(Debug, Clone, Copy)]
@@ -158,6 +181,13 @@ mod imp {
     }
 
     impl ObjectImpl for Canvas {
+        /// A popover is a child of the canvas and must be removed with it.
+        fn dispose(&self) {
+            if let Some(editor) = self.state.borrow_mut().editor.take() {
+                editor.popover.unparent();
+            }
+        }
+
         fn constructed(&self) {
             self.parent_constructed();
             let canvas = self.obj();
@@ -254,6 +284,10 @@ mod imp {
             self.state.borrow_mut().raster = raster;
             self.redraw();
             self.schedule_background();
+            // Popovers are placed by their parent.
+            if let Some(editor) = &self.state.borrow().editor {
+                editor.popover.present();
+            }
         }
 
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
@@ -469,6 +503,10 @@ mod imp {
                 self.erase_at(sample);
                 return;
             }
+            if tool == Tool::Text {
+                self.text_down(sample);
+                return;
+            }
             if tool == Tool::Lasso {
                 self.lasso_down(sample);
                 return;
@@ -570,6 +608,8 @@ mod imp {
                 Tool::Eraser => cursor::new(Shape::Ring, ERASER_RADIUS * 2.0),
                 Tool::Lasso => gdk::Cursor::from_name("crosshair", None)
                     .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
+                Tool::Text => gdk::Cursor::from_name("text", None)
+                    .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
             };
             self.obj().set_cursor(Some(&cursor));
             self.state.borrow_mut().cursor_for = Some(key);
@@ -593,6 +633,129 @@ mod imp {
                 .borrow_mut()
                 .remove_strokes(page, &selection);
             self.notebook().selection_changed(false);
+            self.notebook().changed(Changed::Page(page));
+            self.redraw();
+        }
+
+        /// With the text tool: a touch on a text box edits it, anywhere else
+        /// starts a new text box there.
+        fn text_down(&self, sample: &PenSample) {
+            self.close_editor();
+            let (x, y) = self.page_point(sample);
+            let (index, text) = {
+                let document = self.document().borrow();
+                let page = &document.pages()[self.page_index.get()];
+                let hit = page.texts.iter().enumerate().rev().find(|(_, text)| {
+                    // An empty box still has the height of one line.
+                    let height = kritzel_text::layout(&text.markdown, text.width)
+                        .height
+                        .max(kritzel_text::BODY_SIZE * 1.3);
+                    (text.x..=text.x + text.width).contains(&x)
+                        && (text.y..=text.y + height).contains(&y)
+                });
+                match hit {
+                    Some((index, text)) => (Some(index), text.clone()),
+                    None => {
+                        let room = page.size.width - x - TEXT_BOX_MARGIN;
+                        let new = TextBox {
+                            x,
+                            y,
+                            width: room.clamp(MIN_TEXT_BOX_WIDTH, TEXT_BOX_WIDTH),
+                            markdown: String::new(),
+                        };
+                        (None, new)
+                    }
+                }
+            };
+            self.open_editor(index, text);
+        }
+
+        fn open_editor(&self, index: Option<usize>, text: TextBox) {
+            let view = gtk::TextView::builder()
+                .wrap_mode(gtk::WrapMode::WordChar)
+                .monospace(true)
+                .top_margin(6)
+                .bottom_margin(6)
+                .left_margin(6)
+                .right_margin(6)
+                .build();
+            view.buffer().set_text(&text.markdown);
+            let scrolled = gtk::ScrolledWindow::builder()
+                .child(&view)
+                .min_content_width(320)
+                .min_content_height(160)
+                .build();
+
+            let canvas = self.obj();
+            let zoom = self.notebook().zoom.get();
+            let popover = gtk::Popover::builder()
+                .child(&scrolled)
+                .position(gtk::PositionType::Bottom)
+                .pointing_to(&gdk::Rectangle::new(
+                    (f64::from(text.x) * zoom) as i32,
+                    (f64::from(text.y) * zoom) as i32,
+                    1,
+                    1,
+                ))
+                .build();
+            popover.set_parent(&*canvas);
+            popover.connect_closed(glib::clone!(
+                #[weak]
+                canvas,
+                move |_| canvas.imp().close_editor()
+            ));
+            self.state.borrow_mut().editor = Some(TextEditor {
+                popover: popover.clone(),
+                view: view.clone(),
+                index,
+                text,
+            });
+            popover.popup();
+            view.grab_focus();
+        }
+
+        /// Takes over what was typed and closes the editor. An emptied text
+        /// box is removed; every change can be undone.
+        fn close_editor(&self) {
+            let Some(editor) = self.state.borrow_mut().editor.take() else {
+                return;
+            };
+            let buffer = editor.view.buffer();
+            let markdown = buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                .to_string();
+            // Unparenting while the popover still closes is fine, but it
+            // must not close again and land here twice; `take` above
+            // prevents that.
+            editor.popover.popdown();
+            editor.popover.unparent();
+
+            let page = self.page_index.get();
+            let empty = markdown.trim().is_empty();
+            {
+                let mut document = self.document().borrow_mut();
+                match editor.index {
+                    None if empty => return,
+                    None => {
+                        document.add_text(
+                            page,
+                            TextBox {
+                                markdown,
+                                ..editor.text
+                            },
+                        );
+                    }
+                    Some(index) if empty => document.remove_text(page, index),
+                    Some(index) => document.set_text(
+                        page,
+                        index,
+                        TextBox {
+                            markdown,
+                            ..editor.text
+                        },
+                    ),
+                }
+            }
             self.notebook().changed(Changed::Page(page));
             self.redraw();
         }

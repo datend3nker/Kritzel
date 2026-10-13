@@ -25,3 +25,4 @@ kritzel-ink = { path = "../ink" }
 kritzel-io = { path = "../io" }
 kritzel-pdf = { path = "../pdf" }
 kritzel-render = { path = "../render" }
+kritzel-text = { path = "../text" }

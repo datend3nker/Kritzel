@@ -1,5 +1,5 @@
 //! The tools in the middle of the notebook's header bar: pen, highlighter,
-//! eraser or lasso, and color and width of the pen.
+//! eraser, lasso or text, and color and width of the pen.
 
 use std::rc::Rc;
 
@@ -19,6 +19,8 @@ pub enum Tool {
     Eraser,
     /// Selects strokes to move or delete them.
     Lasso,
+    /// Adds and edits text boxes.
+    Text,
 }
 
 /// What the pen draws with.
@@ -172,6 +174,13 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
     tools.append(&highlighter_tool);
     tools.append(&eraser_tool);
     tools.append(&lasso_tool);
+    tools.append(&tool_button(
+        notebook,
+        Tool::Text,
+        &gtk::Image::from_icon_name("format-text-rich-symbolic"),
+        &gettext("Text"),
+        Some(&pen_tool),
+    ));
 
     let colors = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let mut group: Option<gtk::ToggleButton> = None;

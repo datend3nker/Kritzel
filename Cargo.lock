@@ -937,6 +937,7 @@ dependencies = [
  "kritzel-io",
  "kritzel-pdf",
  "kritzel-render",
+ "kritzel-text",
  "libadwaita",
 ]
 
