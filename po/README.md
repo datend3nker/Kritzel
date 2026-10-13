@@ -48,7 +48,8 @@ po/update-pot.sh
 CI fails if `po/kritzel.pot` does not match the sources, and if a `.po` file
 does not compile.
 
-Rust support in `xgettext` needs GNU gettext 0.24 or newer.
+The script reads the sources as C, because the gettext in Ubuntu 26.04 has
+no Rust support yet; see the comment in the script for what that means.
 
 A comment starting with `// Translators:` right above a string is copied
 into the template, so translators see it. Use it when a string is ambiguous
