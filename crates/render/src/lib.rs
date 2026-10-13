@@ -58,11 +58,20 @@ impl Raster {
     }
 
     /// `page` with everything on it, drawn `width` pixels wide and as high
-    /// as its proportions ask. For previews of a page.
-    pub fn for_page(page: &Page, width: u32) -> Option<Self> {
-        let scale = width as f32 / page.size.width;
-        let height = (page.size.height * scale).round() as u32;
-        let mut raster = Self::new(width, height, scale)?;
+    /// as its proportions ask (see `height_for`). For previews of a page.
+    ///
+    /// `background` is the page's PDF background, already rendered, as for
+    /// `draw_background`: pixels, width and height.
+    pub fn for_page(
+        page: &Page,
+        width: u32,
+        background: Option<(&[u8], u32, u32)>,
+    ) -> Option<Self> {
+        let height = height_for(page.size, width);
+        let mut raster = Self::new(width, height, width as f32 / page.size.width)?;
+        if let Some((pixels, width, height)) = background {
+            raster.draw_background(pixels, width, height);
+        }
         raster.draw_paper(page.size, page.paper);
         raster.draw_strokes(&page.strokes);
         Some(raster)
@@ -304,6 +313,11 @@ impl Raster {
     }
 }
 
+/// How many pixels high a page of `size` is when drawn `width` pixels wide.
+pub fn height_for(size: PageSize, width: u32) -> u32 {
+    (size.height * width as f32 / size.width).round() as u32
+}
+
 /// The positions `start`, `start + step`, … that are less than `end`.
 fn steps(start: f32, end: f32, step: f32) -> impl Iterator<Item = f32> {
     (0..)
@@ -462,7 +476,7 @@ mod tests {
         stroke.push(point(50.0, 100.0, 1.0));
         page.strokes.push(stroke);
 
-        let raster = Raster::for_page(&page, 50).unwrap();
+        let raster = Raster::for_page(&page, 50, None).unwrap();
         assert_eq!((raster.width(), raster.height()), (50, 100));
         assert!(has_ink(&raster, 25, 50));
     }

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: https://github.com/datend3nker/Kritzel/issues\n"
-"POT-Creation-Date: 2026-10-13 23:06+0200\n"
+"POT-Creation-Date: 2026-10-13 23:22+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -24,6 +24,10 @@ msgstr ""
 #. Translators: the name of a new folder in the library.
 #: crates/app-gtk/src/library.rs
 msgid "New Folder"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Import PDF…"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs
@@ -89,6 +93,19 @@ msgid "Create"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs
+msgid "PDF Files"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Import PDF"
+msgstr ""
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "Could not read “{name}”"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
 msgid "Could not create a notebook"
 msgstr ""
 
@@ -136,6 +153,21 @@ msgstr ""
 #. Translators: {name} is the name of a notebook.
 #: crates/app-gtk/src/library.rs
 msgid "Could not open “{name}”"
+msgstr ""
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is not a PDF file or is damaged"
+msgstr ""
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is protected and cannot be opened"
+msgstr ""
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” has no pages"
 msgstr ""
 
 #. Translators: {name} is the name of a folder or notebook.

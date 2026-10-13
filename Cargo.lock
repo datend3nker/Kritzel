@@ -866,6 +866,7 @@ dependencies = [
  "kritzel-core",
  "kritzel-ink",
  "kritzel-io",
+ "kritzel-pdf",
  "kritzel-render",
  "libadwaita",
 ]

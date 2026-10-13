@@ -30,6 +30,11 @@ const LOG_DOMAIN: &str = "kritzel";
 /// pressure gives these devices a clearly visible line.
 const PRESSURE_WITHOUT_AXIS: f32 = 1.0;
 
+/// How long the page size must stay the same before a PDF background is
+/// rendered again at the new size. While zooming, the old rendering is
+/// stretched instead, since rendering a PDF page takes time.
+const BACKGROUND_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// Radius of the eraser on screen, in logical pixels. It stays the same
 /// size on screen at every zoom.
 const ERASER_RADIUS: f64 = 8.0;
@@ -58,6 +63,13 @@ impl Canvas {
     /// outside the canvas, for example by undo.
     pub fn redraw(&self) {
         self.imp().redraw();
+    }
+
+    /// Renders the page's PDF background at the current size, if the page
+    /// has one, is on screen and shows an older rendering. Called when the
+    /// pages scroll.
+    pub fn refresh_background(&self) {
+        self.imp().refresh_background();
     }
 
     /// Forgets the lasso selection on this page.
@@ -119,6 +131,11 @@ mod imp {
         /// While the selection is dragged: where the drag started and how
         /// far it has moved, in points on the page.
         drag: Option<Drag>,
+        /// The page's PDF background, rendered at some size; stretched to the
+        /// page until it is rendered again at the current size.
+        background: Option<kritzel_pdf::Image>,
+        /// A pending rendering of the background, see `BACKGROUND_DELAY`.
+        background_timer: Option<glib::SourceId>,
         /// Pixels of the page with everything drawn on it. `None` until the
         /// widget has a size.
         raster: Option<Raster>,
@@ -236,6 +253,7 @@ mod imp {
             );
             self.state.borrow_mut().raster = raster;
             self.redraw();
+            self.schedule_background();
         }
 
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
@@ -299,6 +317,9 @@ mod imp {
                 raster.clear();
                 let document = self.document().borrow();
                 let page = &document.pages()[self.page_index.get()];
+                if let Some(image) = &state.background {
+                    raster.draw_background(&image.pixels, image.width, image.height);
+                }
                 raster.draw_paper(page.size, page.paper);
                 let erased = state.erased.as_deref().unwrap_or_default();
                 // While the selection is dragged, it is drawn at its new
@@ -325,6 +346,74 @@ mod imp {
             }
             state.texture = None;
             self.obj().queue_draw();
+        }
+
+        /// Renders the background again after `BACKGROUND_DELAY`, replacing
+        /// a rendering that is already planned.
+        fn schedule_background(&self) {
+            if let Some(timer) = self.state.borrow_mut().background_timer.take() {
+                timer.remove();
+            }
+            let canvas = self.obj().downgrade();
+            let timer = glib::timeout_add_local_once(BACKGROUND_DELAY, move || {
+                if let Some(canvas) = canvas.upgrade() {
+                    canvas.imp().state.borrow_mut().background_timer = None;
+                    canvas.imp().refresh_background();
+                }
+            });
+            self.state.borrow_mut().background_timer = Some(timer);
+        }
+
+        pub(super) fn refresh_background(&self) {
+            let Some(background) =
+                self.document().borrow().pages()[self.page_index.get()].background
+            else {
+                return;
+            };
+            let Some(size) = self
+                .state
+                .borrow()
+                .raster
+                .as_ref()
+                .map(|raster| (raster.width(), raster.height()))
+            else {
+                return;
+            };
+            let current = self
+                .state
+                .borrow()
+                .background
+                .as_ref()
+                .is_some_and(|image| (image.width, image.height) == size);
+            // Pages off screen wait until they are scrolled into view.
+            if current || !self.is_on_screen() {
+                return;
+            }
+            let notebook = self.notebook();
+            let Some(pdf) = notebook.pdf(background.pdf) else {
+                return;
+            };
+            let image = pdf.render_page(background.page, size.0, size.1);
+            self.state.borrow_mut().background = image;
+            self.redraw();
+        }
+
+        /// Whether any part of the page is inside the visible part of the
+        /// scrolled window around the pages.
+        fn is_on_screen(&self) -> bool {
+            let canvas = self.obj();
+            let Some(scrolled) = canvas
+                .ancestor(gtk::ScrolledWindow::static_type())
+                .and_downcast::<gtk::ScrolledWindow>()
+            else {
+                return false;
+            };
+            let Some(bounds) = canvas.compute_bounds(&scrolled) else {
+                return false;
+            };
+            let visible =
+                graphene::Rect::new(0.0, 0.0, scrolled.width() as f32, scrolled.height() as f32);
+            bounds.intersection(&visible).is_some()
         }
 
         /// The frame around the selection, in points on the page, moved
