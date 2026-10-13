@@ -5,7 +5,7 @@
 //! platform. Coordinates are plain numbers; which unit they use is up to the
 //! caller.
 
-use kritzel_core::{Stroke, StrokePoint};
+use kritzel_core::{Brush, Stroke, StrokePoint};
 
 /// Share of the full stroke width that is left at zero pressure.
 ///
@@ -16,9 +16,13 @@ const MIN_WIDTH_FACTOR: f32 = 0.3;
 
 /// Width of `stroke` at the given pressure.
 ///
-/// Grows linearly from `MIN_WIDTH_FACTOR * stroke.width` at no pressure to
-/// the full width at full pressure. Pressure outside 0.0..=1.0 is clamped.
+/// A pen stroke grows linearly from `MIN_WIDTH_FACTOR * stroke.width` at no
+/// pressure to the full width at full pressure; pressure outside 0.0..=1.0
+/// is clamped. A highlighter, like a real marker, is always full width.
 pub fn width_at(stroke: &Stroke, pressure: f32) -> f32 {
+    if stroke.brush == Brush::Highlighter {
+        return stroke.width;
+    }
     let pressure = pressure.clamp(0.0, 1.0);
     stroke.width * (MIN_WIDTH_FACTOR + (1.0 - MIN_WIDTH_FACTOR) * pressure)
 }
@@ -128,5 +132,12 @@ mod tests {
     #[test]
     fn empty_stroke_is_never_hit() {
         assert!(!hits(&Stroke::new(2.0, Color::BLACK), 0.0, 0.0, 10.0));
+    }
+
+    #[test]
+    fn highlighter_ignores_pressure() {
+        let mut stroke = Stroke::new(10.0, Color::BLACK);
+        stroke.brush = Brush::Highlighter;
+        assert_eq!(width_at(&stroke, 0.1), 10.0);
     }
 }

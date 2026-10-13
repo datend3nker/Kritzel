@@ -8,4 +8,4 @@ mod document;
 mod stroke;
 
 pub use document::{Changed, Document, Page, PageSize};
-pub use stroke::{Color, Stroke, StrokePoint};
+pub use stroke::{Brush, Color, Stroke, StrokePoint};
