@@ -1,0 +1,17 @@
+[package]
+name = "kritzel-pdf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Renders PDF pages in safe Rust, see ADR 0009. 0.7 shares its PDF parser
+# (`hayro-syntax`) with the krilla version below.
+hayro = "0.7"
+kritzel-core = { path = "../core" }
+
+[dev-dependencies]
+# Writes the sample PDFs the tests read.
+krilla = { version = "0.8.2", default-features = false, features = ["pdf"] }
