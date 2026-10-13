@@ -43,8 +43,9 @@ const MAX_PDF_SIZE: u64 = 1024 * 1024 * 1024;
 /// Most attached PDFs a notebook may have.
 const MAX_PDFS: u32 = 256;
 
-/// Largest page side accepted, in points (about 3.5 m).
-const MAX_PAGE_SIDE: f32 = 10_000.0;
+/// Largest page side accepted, in points: the largest a PDF page may be
+/// (about 5 m), so every imported PDF page fits.
+const MAX_PAGE_SIDE: f32 = 14_400.0;
 
 /// Why a file could not be opened.
 #[derive(Debug)]
