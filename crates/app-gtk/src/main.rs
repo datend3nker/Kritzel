@@ -4,13 +4,13 @@
 //! and the only one that produces user-visible text.
 
 mod canvas;
+mod library;
 mod notebook;
 mod toolbar;
 
 use adw::gtk::glib;
 use adw::prelude::*;
 use gettextrs::gettext;
-use kritzel_core::{Document, PageSize};
 
 /// Identifies Kritzel to the desktop: Flatpak, desktop file, D-Bus and
 /// settings all use it. Changing it later breaks existing installations.
@@ -58,9 +58,17 @@ fn init_translations() {
 }
 
 fn build_window(app: &adw::Application) {
-    // An `adw::ApplicationWindow` has no title bar of its own; the header bar
-    // in the notebook view provides it, including the window controls.
-    let notebook = notebook::new(Document::new(PageSize::A4));
+    // An `adw::ApplicationWindow` has no title bar of its own; each page of
+    // the navigation view brings a header bar, including the window
+    // controls and the back button.
+    let navigation = adw::NavigationView::new();
+    // Translators: the top folder of the library, shown as its title.
+    let library_title = gettext("Library");
+    navigation.add(&library::page(
+        &navigation,
+        &library::library_dir(),
+        vec![library_title],
+    ));
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -68,7 +76,7 @@ fn build_window(app: &adw::Application) {
         .title(gettext("Kritzel"))
         .default_width(800)
         .default_height(600)
-        .content(&notebook)
+        .content(&navigation)
         .build();
     window.present();
 }

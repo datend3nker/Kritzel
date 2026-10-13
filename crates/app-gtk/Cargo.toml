@@ -21,4 +21,5 @@ adw = { package = "libadwaita", version = "0.9", features = ["v1_4", "gtk_v4_10"
 # bundled copy.
 gettext-rs = { version = "0.8", features = ["gettext-system"] }
 kritzel-core = { path = "../core" }
+kritzel-io = { path = "../io" }
 kritzel-render = { path = "../render" }

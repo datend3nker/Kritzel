@@ -473,6 +473,7 @@ version = "0.0.0"
 dependencies = [
  "gettext-rs",
  "kritzel-core",
+ "kritzel-io",
  "kritzel-render",
  "libadwaita",
 ]
