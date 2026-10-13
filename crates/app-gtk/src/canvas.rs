@@ -180,6 +180,13 @@ mod imp {
 
         fn pen_down(&self, gesture: &gtk::GestureStylus, x: f64, y: f64) {
             log_pen_event(gesture, "down", x, y);
+            // Fingers scroll and zoom; they never write. Denying the touch
+            // hands it to the scrolled window around the pages. This also
+            // keeps a hand resting on a touch screen from leaving ink.
+            if is_touch(gesture) {
+                gesture.set_state(gtk::EventSequenceState::Denied);
+                return;
+            }
             // The eraser is not implemented yet; it must not draw.
             if is_eraser(gesture) {
                 return;
@@ -256,6 +263,12 @@ mod imp {
         )
         .upcast()
     }
+}
+
+fn is_touch(gesture: &gtk::GestureStylus) -> bool {
+    gesture
+        .current_event_device()
+        .is_some_and(|device| device.source() == gdk::InputSource::Touchscreen)
 }
 
 fn is_eraser(gesture: &gtk::GestureStylus) -> bool {

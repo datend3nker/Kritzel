@@ -44,7 +44,8 @@ motion events GTK merged into this one since the last frame; the canvas does
 not draw them yet.
 
 A mouse can draw too, so the canvas can be tried without a pen. It has no
-pressure axis and always draws at full width.
+pressure axis and always draws at full width. Fingers on a touch screen
+never draw; they scroll the pages.
 
 ## Everyday commands
 
