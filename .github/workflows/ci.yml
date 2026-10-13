@@ -19,10 +19,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Install GTK, libadwaita and gettext
+      - name: Install GTK, libadwaita, gettext and the desktop file tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev gettext
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev gettext \
+            appstream desktop-file-utils
 
       # Installs the version pinned in rust-toolchain.toml, with rustfmt and
       # clippy.
@@ -43,3 +44,9 @@ jobs:
         run: |
           po/update-pot.sh
           git diff --exit-code -I '^"POT-Creation-Date:' po/kritzel.pot
+
+      # Software centers and Flathub reject broken metadata.
+      - name: Desktop file and AppStream metadata are valid
+        run: |
+          desktop-file-validate data/io.github.datend3nker.Kritzel.desktop
+          appstreamcli validate --no-net data/io.github.datend3nker.Kritzel.metainfo.xml

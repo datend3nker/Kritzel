@@ -21,3 +21,11 @@ xgettext --language=C --from-code=UTF-8 --keyword=gettext --force-po \
     --msgid-bugs-address=https://github.com/datend3nker/Kritzel/issues \
     --output=po/kritzel.pot \
     $(find crates/app-gtk -name '*.rs' | sort)
+
+# The desktop file and the AppStream metadata, appended to the same
+# template. xgettext recognizes both by their file name.
+xgettext --from-code=UTF-8 --join-existing \
+    --add-comments=Translators: --add-location=file \
+    --output=po/kritzel.pot \
+    data/io.github.datend3nker.Kritzel.desktop \
+    data/io.github.datend3nker.Kritzel.metainfo.xml

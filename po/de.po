@@ -6,8 +6,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
-"Report-Msgid-Bugs-To: https://github.com/datend3nker/Kritzel/issues\n"
-"POT-Creation-Date: 2026-10-13 23:25+0200\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-10-13 23:30+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -207,7 +207,8 @@ msgid "Library"
 msgstr "Bibliothek"
 
 #. Translators: the name of the app, usually left untranslated.
-#: crates/app-gtk/src/main.rs
+#: crates/app-gtk/src/main.rs data/io.github.datend3nker.Kritzel.desktop
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
 msgid "Kritzel"
 msgstr "Kritzel"
 
@@ -308,3 +309,51 @@ msgstr "Radierer"
 #: crates/app-gtk/src/toolbar.rs
 msgid "Lasso"
 msgstr "Lasso"
+
+#: data/io.github.datend3nker.Kritzel.desktop
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Write notes by hand with a pen"
+msgstr "Notizen von Hand mit einem Stift schreiben"
+
+#. Translators: search terms, separated and ended by semicolons. Do not translate or localize the semicolons.
+#: data/io.github.datend3nker.Kritzel.desktop
+msgid "notes;handwriting;notebook;pen;stylus;tablet;drawing;PDF;annotate;"
+msgstr "Notizen;Handschrift;Notizbuch;Stift;Eingabestift;Tablet;Zeichnen;PDF;Anmerkungen;notes;handwriting;notebook;pen;stylus;annotate;"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid ""
+"Kritzel is a notebook for pen tablets and pen displays. Write and draw by "
+"hand, with lines that follow the pressure of the pen."
+msgstr ""
+"Kritzel ist ein Notizbuch für Grafiktabletts und Stift-Displays. Schreiben "
+"und zeichnen Sie von Hand, mit Linien, die dem Druck des Stifts folgen."
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Keep notebooks in folders, as normal files you can back up and sync"
+msgstr ""
+"Notizbücher in Ordnern ablegen, als normale Dateien, die Sie sichern und "
+"synchronisieren können"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Write on blank, lined, squared or dotted paper"
+msgstr "Auf blankem, liniertem, kariertem oder gepunktetem Papier schreiben"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Highlight, erase, and move strokes with the lasso"
+msgstr "Markieren, radieren und Striche mit dem Lasso verschieben"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Import PDF files to write on them, and export notebooks as PDF"
+msgstr ""
+"PDF-Dateien importieren, um darauf zu schreiben, und Notizbücher als PDF "
+"exportieren"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Scroll and zoom with your fingers while the pen writes"
+msgstr "Mit den Fingern blättern und zoomen, während der Stift schreibt"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Kritzel is in early development. Its file format may still change."
+msgstr ""
+"Kritzel befindet sich in einer frühen Entwicklungsphase. Das Dateiformat "
+"kann sich noch ändern."

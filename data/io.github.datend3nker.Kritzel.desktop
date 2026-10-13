@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Kritzel
+Comment=Write notes by hand with a pen
+# Translators: search terms, separated and ended by semicolons. Do not translate or localize the semicolons.
+Keywords=notes;handwriting;notebook;pen;stylus;tablet;drawing;PDF;annotate;
+Exec=kritzel
+Icon=io.github.datend3nker.Kritzel
+Terminal=false
+Categories=Office;Education;
+StartupNotify=true
