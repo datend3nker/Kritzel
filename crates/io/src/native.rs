@@ -29,6 +29,11 @@ const FORMAT_VERSION: u32 = 1;
 /// that unpack to far more than they claim ("ZIP bombs").
 const MAX_DOCUMENT_SIZE: u64 = 512 * 1024 * 1024;
 
+/// Largest `preview.png` that is read, in bytes. Previews are small; this
+/// keeps a broken or hostile file from filling memory while the library
+/// lists it.
+const MAX_PREVIEW_SIZE: u64 = 4 * 1024 * 1024;
+
 /// Largest page side accepted, in points (about 3.5 m).
 const MAX_PAGE_SIDE: f32 = 10_000.0;
 
@@ -109,14 +114,16 @@ struct FileVersion {
     version: u32,
 }
 
-/// Saves `document` to `path`, replacing any file there.
+/// Saves `document` to `path`, replacing any file there. `preview` is a PNG
+/// image of the first page for the library, see `read_preview`.
 ///
 /// The new content is written to a temporary file in the same folder and
 /// then renamed over the old file, so `path` always holds a complete
 /// notebook, even if Kritzel crashes while saving.
-pub fn save(document: &Document, path: &Path) -> io::Result<()> {
+pub fn save(document: &Document, preview: Option<&[u8]>, path: &Path) -> io::Result<()> {
     let temporary = temporary_path(path);
-    let result = write_file(document, &temporary).and_then(|()| fs::rename(&temporary, path));
+    let result =
+        write_file(document, preview, &temporary).and_then(|()| fs::rename(&temporary, path));
     if result.is_err() {
         // Best effort: the error that matters is the one being returned.
         let _ = fs::remove_file(&temporary);
@@ -130,7 +137,7 @@ fn temporary_path(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{name}.saving"))
 }
 
-fn write_file(document: &Document, path: &Path) -> io::Result<()> {
+fn write_file(document: &Document, preview: Option<&[u8]>, path: &Path) -> io::Result<()> {
     let mut zip = ZipWriter::new(File::create(path)?);
     // The type comes first and uncompressed, so it can be read without
     // unpacking, as in OpenDocument files.
@@ -148,9 +155,37 @@ fn write_file(document: &Document, path: &Path) -> io::Result<()> {
     .map_err(io::Error::other)?;
     ciborium::into_writer(&to_file(document), &mut zip).map_err(io::Error::other)?;
 
+    if let Some(preview) = preview {
+        // PNG is compressed already.
+        zip.start_file(
+            "preview.png",
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        )
+        .map_err(io::Error::other)?;
+        zip.write_all(preview)?;
+    }
+
     let file = zip.finish().map_err(io::Error::other)?;
     // On disk before the rename, so the rename never exposes an empty file.
     file.sync_all()
+}
+
+/// The preview image of the notebook at `path` as PNG, without reading the
+/// rest of the notebook. `None` if there is none or the file cannot be read;
+/// the library then shows an icon instead.
+pub fn read_preview(path: &Path) -> Option<Vec<u8>> {
+    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
+    let mut entry = zip.by_name("preview.png").ok()?;
+    if entry.size() > MAX_PREVIEW_SIZE {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    entry
+        .by_ref()
+        .take(MAX_PREVIEW_SIZE + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= MAX_PREVIEW_SIZE).then_some(bytes)
 }
 
 /// Opens the notebook at `path`.
@@ -311,7 +346,11 @@ mod tests {
         let dir = TestDir::new("roundtrip");
         let path = dir.0.join("notes.kritzel");
         let document = sample_document();
-        save(&document, &path).unwrap();
+        save(&document, Some(b"not really a PNG"), &path).unwrap();
+        assert_eq!(
+            read_preview(&path).as_deref(),
+            Some(&b"not really a PNG"[..])
+        );
         let loaded = load(&path).unwrap();
         assert_eq!(loaded.pages(), document.pages());
         assert!(!loaded.can_undo());
@@ -321,8 +360,8 @@ mod tests {
     fn saving_replaces_the_old_file_and_leaves_nothing_behind() {
         let dir = TestDir::new("replace");
         let path = dir.0.join("notes.kritzel");
-        save(&Document::new(PageSize::A4), &path).unwrap();
-        save(&sample_document(), &path).unwrap();
+        save(&Document::new(PageSize::A4), None, &path).unwrap();
+        save(&sample_document(), None, &path).unwrap();
         assert_eq!(load(&path).unwrap().pages().len(), 2);
         let names: Vec<_> = fs::read_dir(&dir.0)
             .unwrap()
@@ -387,5 +426,14 @@ mod tests {
         let mut bytes = Vec::new();
         ciborium::into_writer(value, &mut bytes).unwrap();
         bytes
+    }
+
+    #[test]
+    fn notebook_without_preview_has_none() {
+        let dir = TestDir::new("no-preview");
+        let path = dir.0.join("notes.kritzel");
+        save(&sample_document(), None, &path).unwrap();
+        assert_eq!(read_preview(&path), None);
+        assert_eq!(read_preview(&dir.0.join("missing.kritzel")), None);
     }
 }

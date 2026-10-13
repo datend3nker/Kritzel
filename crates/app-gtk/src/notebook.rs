@@ -98,7 +98,7 @@ impl Drop for Notebook {
             timer.remove();
         }
         if self.unsaved.get()
-            && let Err(error) = kritzel_io::native::save(&self.document.borrow(), &self.path)
+            && let Err(error) = kritzel_io::native::save(&self.document.borrow(), None, &self.path)
         {
             glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
         }
@@ -147,7 +147,7 @@ impl Notebook {
         if !self.unsaved.get() {
             return;
         }
-        match kritzel_io::native::save(&self.document.borrow(), &self.path) {
+        match kritzel_io::native::save(&self.document.borrow(), None, &self.path) {
             Ok(()) => self.unsaved.set(false),
             Err(error) => {
                 glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());

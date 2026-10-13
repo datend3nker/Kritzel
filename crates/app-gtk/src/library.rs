@@ -208,7 +208,7 @@ impl Place {
         let path = kritzel_io::new_notebook_path(&self.dir, &gettext("Untitled Notebook"));
         let document = Document::new(PageSize::A4);
         let created = std::fs::create_dir_all(&self.dir)
-            .and_then(|()| kritzel_io::native::save(&document, &path));
+            .and_then(|()| kritzel_io::native::save(&document, None, &path));
         match created {
             Ok(()) => self.show_notebook(document, path),
             Err(error) => {
