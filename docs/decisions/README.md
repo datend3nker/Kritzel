@@ -20,3 +20,4 @@ behind it is forgotten.
 | [0007](0007-library-as-folders-and-files.md) | Library as folders and files | proposed |
 | [0008](0008-native-format-zip-with-cbor.md) | Native format as ZIP with CBOR | proposed |
 | [0009](0009-pdf-with-hayro-and-krilla.md) | PDF with hayro and krilla | proposed |
+| [0010](0010-text-with-cosmic-text.md) | Text boxes with cosmic-text and pulldown-cmark | proposed |
