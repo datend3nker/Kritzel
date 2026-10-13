@@ -44,6 +44,12 @@ impl Canvas {
         imp.page_index.set(page_index);
         canvas
     }
+
+    /// Draws the page again from the document, after its strokes changed
+    /// outside the canvas, for example by undo.
+    pub fn redraw(&self) {
+        self.imp().redraw();
+    }
 }
 
 /// The widget's internals. GTK splits a custom widget into this part, which
@@ -158,23 +164,15 @@ mod imp {
 
             let scale = self.obj().scale_factor();
             let zoom = self.notebook().zoom.get();
-            let mut state = self.state.borrow_mut();
-            let state = &mut *state;
             // Points on the page to device pixels: zoom to logical pixels,
             // then the screen's scale factor to device pixels.
-            state.raster = Raster::new(
+            let raster = Raster::new(
                 (width * scale) as u32,
                 (height * scale) as u32,
                 (f64::from(scale) * zoom) as f32,
             );
-            if let Some(raster) = &mut state.raster {
-                let document = self.document().borrow();
-                let page = &document.pages()[self.page_index.get()];
-                for stroke in page.strokes.iter().chain(&state.current) {
-                    raster.draw_stroke(stroke);
-                }
-            }
-            state.texture = None;
+            self.state.borrow_mut().raster = raster;
+            self.redraw();
         }
 
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
@@ -198,6 +196,23 @@ mod imp {
 
         fn document(&self) -> &RefCell<Document> {
             &self.notebook().document
+        }
+
+        /// Draws every stroke of the page, and the one being written, into a
+        /// blank raster.
+        pub(super) fn redraw(&self) {
+            let mut state = self.state.borrow_mut();
+            let state = &mut *state;
+            if let Some(raster) = &mut state.raster {
+                raster.clear();
+                let document = self.document().borrow();
+                let page = &document.pages()[self.page_index.get()];
+                for stroke in page.strokes.iter().chain(&state.current) {
+                    raster.draw_stroke(stroke);
+                }
+            }
+            state.texture = None;
+            self.obj().queue_draw();
         }
 
         fn page_size(&self) -> PageSize {
@@ -246,6 +261,7 @@ mod imp {
                 self.document()
                     .borrow_mut()
                     .add_stroke(self.page_index.get(), stroke);
+                self.notebook().update_actions();
             }
         }
 

@@ -5,10 +5,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::gtk;
-use adw::gtk::glib;
+use adw::gtk::{gio, glib};
 use adw::prelude::*;
 use gettextrs::gettext;
-use kritzel_core::Document;
+use kritzel_core::{Changed, Document};
 
 use crate::canvas::Canvas;
 use crate::debug;
@@ -36,6 +36,20 @@ pub struct Notebook {
     pub zoom: Cell<f64>,
     /// Shows the latest pen sample, if the debug overlay is on.
     pub debug_overlay: Option<gtk::Label>,
+    /// The actions `notebook.undo` and `notebook.redo`. They are only
+    /// enabled while there is something to undo or redo.
+    undo_action: gio::SimpleAction,
+    redo_action: gio::SimpleAction,
+}
+
+impl Notebook {
+    /// Enables undo and redo to match the document's history. Call after
+    /// every change to the document.
+    pub fn update_actions(&self) {
+        let document = self.document.borrow();
+        self.undo_action.set_enabled(document.can_undo());
+        self.redo_action.set_enabled(document.can_redo());
+    }
 }
 
 /// Builds the view for `document`.
@@ -45,7 +59,10 @@ pub fn new(document: Document) -> adw::ToolbarView {
         pen: Cell::new(Pen::DEFAULT),
         zoom: Cell::new(1.0),
         debug_overlay: debug::options().overlay.then(debug::new_overlay_label),
+        undo_action: gio::SimpleAction::new("undo", None),
+        redo_action: gio::SimpleAction::new("redo", None),
     });
+    notebook.update_actions();
 
     let pages = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -69,6 +86,7 @@ pub fn new(document: Document) -> adw::ToolbarView {
         move |_| {
             let index = notebook.document.borrow_mut().add_page();
             pages.append(&Canvas::new(notebook.clone(), index));
+            notebook.update_actions();
         }
     });
 
@@ -77,10 +95,21 @@ pub fn new(document: Document) -> adw::ToolbarView {
     let header_bar = adw::HeaderBar::builder()
         .title_widget(&toolbar::new(&notebook))
         .build();
-    header_bar.pack_start(&add_page);
+    header_bar.pack_start(&history_button(
+        "edit-undo-symbolic",
+        &gettext("Undo"),
+        "notebook.undo",
+    ));
+    header_bar.pack_start(&history_button(
+        "edit-redo-symbolic",
+        &gettext("Redo"),
+        "notebook.redo",
+    ));
+    header_bar.pack_end(&add_page);
 
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header_bar);
+    add_history_actions(&notebook, &pages, &view);
     let scrolled = gtk::ScrolledWindow::builder()
         .child(&pages)
         .css_classes(["notebook-desk"])
@@ -95,6 +124,87 @@ pub fn new(document: Document) -> adw::ToolbarView {
         None => view.set_content(Some(&scrolled)),
     }
     view
+}
+
+/// A header bar button that triggers `action`.
+fn history_button(icon_name: &str, label: &str, action: &str) -> gtk::Button {
+    let button = gtk::Button::builder()
+        .icon_name(icon_name)
+        .tooltip_text(label)
+        .action_name(action)
+        .build();
+    button.update_property(&[gtk::accessible::Property::Label(label)]);
+    button
+}
+
+/// Connects the undo and redo actions to the document and the pages, and
+/// adds their keyboard shortcuts to `view`.
+fn add_history_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::ToolbarView) {
+    notebook.undo_action.connect_activate({
+        let notebook = notebook.clone();
+        let pages = pages.clone();
+        move |_, _| {
+            let changed = notebook.document.borrow_mut().undo();
+            show_change(&notebook, &pages, changed);
+        }
+    });
+    notebook.redo_action.connect_activate({
+        let notebook = notebook.clone();
+        let pages = pages.clone();
+        move |_, _| {
+            let changed = notebook.document.borrow_mut().redo();
+            show_change(&notebook, &pages, changed);
+        }
+    });
+    let actions = gio::SimpleActionGroup::new();
+    actions.add_action(&notebook.undo_action);
+    actions.add_action(&notebook.redo_action);
+    view.insert_action_group("notebook", Some(&actions));
+
+    // Global scope: the shortcuts work wherever the focus is in the window,
+    // as long as the notebook is shown.
+    let shortcuts = gtk::ShortcutController::new();
+    shortcuts.set_scope(gtk::ShortcutScope::Global);
+    for (trigger, action) in [
+        ("<Control>z", "notebook.undo"),
+        ("<Control><Shift>z", "notebook.redo"),
+        ("<Control>y", "notebook.redo"),
+    ] {
+        shortcuts.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string(trigger),
+            Some(gtk::NamedAction::new(action)),
+        ));
+    }
+    view.add_controller(shortcuts);
+}
+
+/// Updates the pages after undo or redo changed the document.
+fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Changed>) {
+    match changed {
+        None => {}
+        Some(Changed::Page(index)) => {
+            if let Some(canvas) = canvas_at(pages, index) {
+                canvas.redraw();
+            }
+        }
+        Some(Changed::PageAdded(index)) => pages.append(&Canvas::new(notebook.clone(), index)),
+        // Only the last page can be added or removed.
+        Some(Changed::PageRemoved(_)) => {
+            if let Some(last) = pages.last_child() {
+                pages.remove(&last);
+            }
+        }
+    }
+    notebook.update_actions();
+}
+
+/// The canvas of the page at `index`.
+fn canvas_at(pages: &gtk::Box, index: usize) -> Option<Canvas> {
+    let mut child = pages.first_child();
+    for _ in 0..index {
+        child = child?.next_sibling();
+    }
+    child?.downcast().ok()
 }
 
 /// Lets the user zoom: pinch with two fingers on a touch screen or touchpad,
