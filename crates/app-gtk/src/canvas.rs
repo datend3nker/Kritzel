@@ -5,8 +5,8 @@
 //! result as a texture. Every pen event is also logged, so we can see which
 //! values a device actually delivers.
 //!
-//! The canvas is as large as its page: one point on the page is one logical
-//! pixel on screen. Zooming comes with roadmap E3.7.
+//! The canvas is as large as its page times the notebook's zoom: at zoom 1,
+//! one point on the page is one logical pixel on screen.
 
 use std::rc::Rc;
 
@@ -117,29 +117,33 @@ mod imp {
     }
 
     impl WidgetImpl for Canvas {
-        /// Asks for exactly the size of the page.
+        /// Asks for exactly the size of the page at the current zoom.
         fn measure(&self, orientation: gtk::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
             let size = self.page_size();
             let length = match orientation {
                 gtk::Orientation::Horizontal => size.width,
                 _ => size.height,
             };
-            let length = length.ceil() as i32;
+            let length = (f64::from(length) * self.notebook().zoom.get()).ceil() as i32;
             (length, length, -1, -1)
         }
 
-        /// Called when the widget gets a new size. The raster must match the
-        /// size in device pixels, so it is rebuilt and everything redrawn.
+        /// Called when the widget gets a new size, for example after
+        /// zooming. The raster must match the size in device pixels, so it
+        /// is rebuilt and everything redrawn at the new resolution.
         fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
             self.parent_size_allocate(width, height, baseline);
 
             let scale = self.obj().scale_factor();
+            let zoom = self.notebook().zoom.get();
             let mut state = self.state.borrow_mut();
             let state = &mut *state;
+            // Points on the page to device pixels: zoom to logical pixels,
+            // then the screen's scale factor to device pixels.
             state.raster = Raster::new(
                 (width * scale) as u32,
                 (height * scale) as u32,
-                scale as f32,
+                (f64::from(scale) * zoom) as f32,
             );
             if let Some(raster) = &mut state.raster {
                 let document = self.document().borrow();
@@ -224,13 +228,17 @@ mod imp {
         }
 
         /// Adds a point to the current stroke and draws the new piece.
+        ///
+        /// `x` and `y` are in widget coordinates; dividing by the zoom turns
+        /// them into points on the page.
         fn add_point(&self, gesture: &gtk::GestureStylus, x: f64, y: f64) {
             let pressure = gesture
                 .axis(gdk::AxisUse::Pressure)
                 .map_or(PRESSURE_WITHOUT_AXIS, |pressure| pressure as f32);
+            let zoom = self.notebook().zoom.get();
             let point = StrokePoint {
-                x: x as f32,
-                y: y as f32,
+                x: (x / zoom) as f32,
+                y: (y / zoom) as f32,
                 pressure,
             };
 

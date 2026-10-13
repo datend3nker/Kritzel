@@ -45,7 +45,8 @@ not draw them yet.
 
 A mouse can draw too, so the canvas can be tried without a pen. It has no
 pressure axis and always draws at full width. Fingers on a touch screen
-never draw; they scroll the pages.
+never draw; they scroll the pages, and two fingers zoom. Without a touch
+screen, hold Ctrl and turn the scroll wheel to zoom.
 
 ## Everyday commands
 
