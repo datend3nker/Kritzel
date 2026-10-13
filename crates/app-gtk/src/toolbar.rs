@@ -1,4 +1,5 @@
-//! The tool bar below the header bar: color and width of the pen.
+//! The pen tools in the middle of the notebook's header bar: color and
+//! width of the pen.
 //!
 //! Eraser, highlighter and lasso join it once they exist (roadmap E3.3,
 //! E3.5 and E3.8).
@@ -29,7 +30,7 @@ impl Pen {
 }
 
 struct ColorPreset {
-    /// Used in the CSS class of the swatch, see `install_css`.
+    /// Used in the CSS class of the swatch, see `swatch_css`.
     css_name: &'static str,
     label: String,
     color: Color,
@@ -92,13 +93,10 @@ fn width_presets() -> [WidthPreset; 3] {
     ]
 }
 
-/// Registers the styles of the tool bar buttons. Call once at startup.
-pub fn install_css() {
-    let mut css = String::from(
-        ".pen-swatch, .pen-width { border-radius: 9999px; }\n\
-         .pen-swatch { box-shadow: inset 0 0 0 1px alpha(currentColor, 0.3); }\n\
-         .pen-width { background-color: currentColor; }\n",
-    );
+/// The CSS for the color swatches, generated from the presets so each color
+/// is defined only once. The other tool styles are in `style.css`.
+pub fn swatch_css() -> String {
+    let mut css = String::new();
     for preset in color_presets() {
         let Color { red, green, blue } = preset.color;
         css.push_str(&format!(
@@ -106,20 +104,12 @@ pub fn install_css() {
             preset.css_name
         ));
     }
-
-    let provider = gtk::CssProvider::new();
-    provider.load_from_data(&css);
-    gtk::style_context_add_provider_for_display(
-        &gtk::gdk::Display::default().expect("GTK is initialized"),
-        &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-    );
+    css
 }
 
 /// Builds the tool bar. Choosing a button changes `notebook.pen`.
 pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
-    let colors = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    colors.add_css_class("linked");
+    let colors = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let mut group: Option<gtk::ToggleButton> = None;
     for preset in color_presets() {
         let swatch = gtk::Box::builder()
@@ -143,8 +133,7 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         group.get_or_insert(button);
     }
 
-    let widths = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    widths.add_css_class("linked");
+    let widths = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let mut group: Option<gtk::ToggleButton> = None;
     for preset in width_presets() {
         let dot = gtk::Box::builder()
@@ -170,13 +159,9 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         group.get_or_insert(button);
     }
 
-    let bar = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .spacing(12)
-        .halign(gtk::Align::Center)
-        .css_classes(["toolbar"])
-        .build();
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     bar.append(&colors);
+    bar.append(&gtk::Separator::new(gtk::Orientation::Vertical));
     bar.append(&widths);
     bar
 }
@@ -192,6 +177,7 @@ fn toggle_button(
     let button = gtk::ToggleButton::builder()
         .child(child)
         .tooltip_text(label)
+        .css_classes(["flat", "circular", "pen-tool"])
         .build();
     button.update_property(&[gtk::accessible::Property::Label(label)]);
     button.set_group(group);

@@ -1,5 +1,5 @@
 //! The notebook view: the pages of one document, one below the other, with
-//! a header bar and the tool bar above them.
+//! a header bar above them that holds the pen tools.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -68,13 +68,19 @@ pub fn new(document: Document) -> adw::ToolbarView {
         }
     });
 
-    let header_bar = adw::HeaderBar::new();
+    // The tools take the place of the title: one bar instead of two leaves
+    // more room for the page. The title is still the window title.
+    let header_bar = adw::HeaderBar::builder()
+        .title_widget(&toolbar::new(&notebook))
+        .build();
     header_bar.pack_start(&add_page);
 
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header_bar);
-    view.add_top_bar(&toolbar::new(&notebook));
-    let scrolled = gtk::ScrolledWindow::builder().child(&pages).build();
+    let scrolled = gtk::ScrolledWindow::builder()
+        .child(&pages)
+        .css_classes(["notebook-desk"])
+        .build();
     add_zoom_controllers(&notebook, &pages, &scrolled);
     view.set_content(Some(&scrolled));
     view

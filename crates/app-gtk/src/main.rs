@@ -8,7 +8,7 @@ mod library;
 mod notebook;
 mod toolbar;
 
-use adw::gtk::glib;
+use adw::gtk::{self, glib};
 use adw::prelude::*;
 use gettextrs::gettext;
 
@@ -29,7 +29,7 @@ fn main() -> glib::ExitCode {
     init_translations();
 
     let app = adw::Application::builder().application_id(APP_ID).build();
-    app.connect_startup(|_| toolbar::install_css());
+    app.connect_startup(|_| install_css());
     app.connect_activate(build_window);
     app.run()
 }
@@ -55,6 +55,18 @@ fn init_translations() {
     if let Err(error) = gettextrs::textdomain(GETTEXT_DOMAIN) {
         glib::g_warning!("kritzel", "Could not select translations: {error}");
     }
+}
+
+/// Registers the styles of Kritzel's own widgets for the whole app.
+fn install_css() {
+    let css = format!("{}{}", include_str!("style.css"), toolbar::swatch_css());
+    let provider = gtk::CssProvider::new();
+    provider.load_from_data(&css);
+    gtk::style_context_add_provider_for_display(
+        &gtk::gdk::Display::default().expect("GTK is initialized"),
+        &provider,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
 }
 
 fn build_window(app: &adw::Application) {

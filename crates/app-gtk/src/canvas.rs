@@ -90,6 +90,7 @@ mod imp {
             self.parent_constructed();
             let canvas = self.obj();
             canvas.set_halign(gtk::Align::Center);
+            canvas.add_css_class("page");
 
             // GestureStylus gives access to pressure and tilt. By default it
             // only reacts to tablet tools; turning that off lets a mouse draw
