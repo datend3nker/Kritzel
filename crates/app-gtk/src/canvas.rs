@@ -44,9 +44,10 @@ impl Canvas {
     pub fn new(notebook: Rc<Notebook>, page_index: usize) -> Self {
         let canvas: Self = glib::Object::new();
         let imp = canvas.imp();
-        imp.notebook
-            .set(notebook)
-            .expect("the notebook is only set once");
+        assert!(
+            imp.notebook.set(notebook).is_ok(),
+            "the notebook is only set once"
+        );
         imp.page_index.set(page_index);
         canvas
     }
@@ -64,7 +65,7 @@ impl Canvas {
 mod imp {
     use std::cell::{Cell, OnceCell, RefCell};
 
-    use kritzel_core::{Brush, Document, PageSize, Stroke, StrokePoint};
+    use kritzel_core::{Brush, Changed, Document, PageSize, Stroke, StrokePoint};
     use kritzel_render::Raster;
 
     use super::*;
@@ -302,7 +303,8 @@ mod imp {
                 self.document()
                     .borrow_mut()
                     .remove_strokes(self.page_index.get(), &erased);
-                self.notebook().update_actions();
+                self.notebook()
+                    .changed(Changed::Page(self.page_index.get()));
                 self.redraw();
                 return;
             }
@@ -315,7 +317,8 @@ mod imp {
                 self.document()
                     .borrow_mut()
                     .add_stroke(self.page_index.get(), stroke);
-                self.notebook().update_actions();
+                self.notebook()
+                    .changed(Changed::Page(self.page_index.get()));
             }
         }
 

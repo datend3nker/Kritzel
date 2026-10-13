@@ -28,7 +28,6 @@ const ZOOM_STEP: f64 = 1.1;
 
 /// What the notebook view and its pages share: the document, the tool and
 /// pen chosen in the tool bar, and the zoom.
-#[derive(Debug)]
 pub struct Notebook {
     pub document: RefCell<Document>,
     pub tool: Cell<Tool>,
@@ -41,15 +40,34 @@ pub struct Notebook {
     /// enabled while there is something to undo or redo.
     undo_action: gio::SimpleAction,
     redo_action: gio::SimpleAction,
+    /// Called after every change to the document, see `connect_changed`.
+    listeners: RefCell<Vec<Listener>>,
 }
 
+/// A function called with every change to the document.
+type Listener = Box<dyn Fn(Changed)>;
+
 impl Notebook {
-    /// Enables undo and redo to match the document's history. Call after
+    /// Tells everyone interested that the document changed. Call after
     /// every change to the document.
-    pub fn update_actions(&self) {
-        let document = self.document.borrow();
-        self.undo_action.set_enabled(document.can_undo());
-        self.redo_action.set_enabled(document.can_redo());
+    pub fn changed(&self, changed: Changed) {
+        {
+            let document = self.document.borrow();
+            self.undo_action.set_enabled(document.can_undo());
+            self.redo_action.set_enabled(document.can_redo());
+        }
+        for listener in self.listeners.borrow().iter() {
+            listener(changed);
+        }
+    }
+
+    /// Calls `listener` after every change to the document.
+    ///
+    /// The notebook keeps the listener as long as it lives, so a listener
+    /// should hold widgets only weakly; holding a widget that holds the
+    /// notebook would keep both alive forever.
+    pub fn connect_changed(&self, listener: impl Fn(Changed) + 'static) {
+        self.listeners.borrow_mut().push(Box::new(listener));
     }
 }
 
@@ -63,8 +81,10 @@ pub fn new(document: Document) -> adw::ToolbarView {
         debug_overlay: debug::options().overlay.then(debug::new_overlay_label),
         undo_action: gio::SimpleAction::new("undo", None),
         redo_action: gio::SimpleAction::new("redo", None),
+        listeners: RefCell::default(),
     });
-    notebook.update_actions();
+    notebook.undo_action.set_enabled(false);
+    notebook.redo_action.set_enabled(false);
 
     let pages = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -88,7 +108,7 @@ pub fn new(document: Document) -> adw::ToolbarView {
         move |_| {
             let index = notebook.document.borrow_mut().add_page();
             pages.append(&Canvas::new(notebook.clone(), index));
-            notebook.update_actions();
+            notebook.changed(Changed::PageAdded(index));
         }
     });
 
@@ -182,22 +202,24 @@ fn add_history_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::To
 
 /// Updates the pages after undo or redo changed the document.
 fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Changed>) {
+    let Some(changed) = changed else {
+        return;
+    };
     match changed {
-        None => {}
-        Some(Changed::Page(index)) => {
+        Changed::Page(index) => {
             if let Some(canvas) = canvas_at(pages, index) {
                 canvas.redraw();
             }
         }
-        Some(Changed::PageAdded(index)) => pages.append(&Canvas::new(notebook.clone(), index)),
+        Changed::PageAdded(index) => pages.append(&Canvas::new(notebook.clone(), index)),
         // Only the last page can be added or removed.
-        Some(Changed::PageRemoved(_)) => {
+        Changed::PageRemoved(_) => {
             if let Some(last) = pages.last_child() {
                 pages.remove(&last);
             }
         }
     }
-    notebook.update_actions();
+    notebook.changed(changed);
 }
 
 /// The canvas of the page at `index`.
