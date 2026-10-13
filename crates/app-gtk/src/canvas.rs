@@ -1,6 +1,6 @@
 //! One page of a notebook: the surface the user writes on.
 //!
-//! The canvas turns pen input into strokes on its page of the document,
+//! The canvas turns pen input into strokes on its page of the notebook,
 //! draws them with the portable renderer (`kritzel-render`) and shows the
 //! result as a texture. Every pen event is also logged, so we can see which
 //! values a device actually delivers.
@@ -8,21 +8,18 @@
 //! The canvas is as large as its page: one point on the page is one logical
 //! pixel on screen. Zooming comes with roadmap E3.7.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use adw::gtk;
 use adw::gtk::{gdk, glib, graphene};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
-use kritzel_core::Document;
+
+use crate::notebook::Notebook;
 
 /// GLib log domain for pen events. Show the messages with
 /// `G_MESSAGES_DEBUG=kritzel cargo run`.
 const LOG_DOMAIN: &str = "kritzel";
-
-/// Stroke width at full pressure, in points.
-const STROKE_WIDTH: f32 = 4.0;
 
 /// Pressure used for input without a pressure axis, such as a mouse. Full
 /// pressure gives these devices a clearly visible line.
@@ -36,13 +33,13 @@ glib::wrapper! {
 }
 
 impl Canvas {
-    /// Creates the canvas for the page at `page_index` of `document`.
-    pub fn new(document: Rc<RefCell<Document>>, page_index: usize) -> Self {
+    /// Creates the canvas for the page at `page_index` of `notebook`.
+    pub fn new(notebook: Rc<Notebook>, page_index: usize) -> Self {
         let canvas: Self = glib::Object::new();
         let imp = canvas.imp();
-        imp.document
-            .set(document)
-            .expect("the document is only set once");
+        imp.notebook
+            .set(notebook)
+            .expect("the notebook is only set once");
         imp.page_index.set(page_index);
         canvas
     }
@@ -52,18 +49,18 @@ impl Canvas {
 /// holds the state and implements the virtual methods, and the public
 /// wrapper type above.
 mod imp {
-    use std::cell::{Cell, OnceCell};
+    use std::cell::{Cell, OnceCell, RefCell};
 
-    use kritzel_core::{Color, PageSize, Stroke, StrokePoint};
+    use kritzel_core::{Document, PageSize, Stroke, StrokePoint};
     use kritzel_render::Raster;
 
     use super::*;
 
     #[derive(Default)]
     pub struct Canvas {
-        /// The document the page belongs to, shared with the other pages.
+        /// The notebook the page belongs to, shared with the other pages.
         /// Set once in `Canvas::new`.
-        pub(super) document: OnceCell<Rc<RefCell<Document>>>,
+        pub(super) notebook: OnceCell<Rc<Notebook>>,
         /// Which page of the document this canvas shows.
         pub(super) page_index: Cell<usize>,
         state: RefCell<State>,
@@ -169,8 +166,12 @@ mod imp {
     }
 
     impl Canvas {
-        fn document(&self) -> &Rc<RefCell<Document>> {
-            self.document.get().expect("set in Canvas::new")
+        fn notebook(&self) -> &Rc<Notebook> {
+            self.notebook.get().expect("set in Canvas::new")
+        }
+
+        fn document(&self) -> &RefCell<Document> {
+            &self.notebook().document
         }
 
         fn page_size(&self) -> PageSize {
@@ -183,7 +184,10 @@ mod imp {
             if is_eraser(gesture) {
                 return;
             }
-            self.state.borrow_mut().current = Some(Stroke::new(STROKE_WIDTH, Color::BLACK));
+            self.state.borrow_mut().current = {
+                let pen = self.notebook().pen.get();
+                Some(Stroke::new(pen.width, pen.color))
+            };
             self.add_point(gesture, x, y);
         }
 

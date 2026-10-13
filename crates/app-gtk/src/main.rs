@@ -5,9 +5,7 @@
 
 mod canvas;
 mod notebook;
-
-use std::cell::RefCell;
-use std::rc::Rc;
+mod toolbar;
 
 use adw::gtk::glib;
 use adw::prelude::*;
@@ -31,6 +29,7 @@ fn main() -> glib::ExitCode {
     init_translations();
 
     let app = adw::Application::builder().application_id(APP_ID).build();
+    app.connect_startup(|_| toolbar::install_css());
     app.connect_activate(build_window);
     app.run()
 }
@@ -61,8 +60,7 @@ fn init_translations() {
 fn build_window(app: &adw::Application) {
     // An `adw::ApplicationWindow` has no title bar of its own; the header bar
     // in the notebook view provides it, including the window controls.
-    let document = Rc::new(RefCell::new(Document::new(PageSize::A4)));
-    let notebook = notebook::new(document);
+    let notebook = notebook::new(Document::new(PageSize::A4));
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
