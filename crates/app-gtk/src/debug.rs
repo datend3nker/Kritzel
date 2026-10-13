@@ -115,6 +115,47 @@ pub fn add_simulator_keys(widget: &impl IsA<gtk::Widget>) {
     widget.add_controller(keys);
 }
 
+/// Creates the label of the overlay. It ignores input, so it never gets in
+/// the way of the pen.
+pub fn new_overlay_label() -> gtk::Label {
+    gtk::Label::builder()
+        .halign(gtk::Align::End)
+        .valign(gtk::Align::End)
+        .margin_end(12)
+        .margin_bottom(12)
+        .xalign(0.0)
+        .can_target(false)
+        .css_classes(["osd", "monospace"])
+        .label("waiting for pen input")
+        .build()
+}
+
+/// The overlay text for one sample: one value per line.
+pub fn overlay_text(phase: &str, sample: &PenSample, zoom: f64) -> String {
+    let optional = |value: Option<String>| value.unwrap_or_else(|| "none".to_owned());
+    let mut text = format!(
+        "pen {phase}\n\
+         device   {:?}\n\
+         position {:.1}, {:.1}\n\
+         pressure {}\n\
+         tilt     {}\n\
+         eraser   {}\n\
+         backlog  {}\n\
+         zoom     {zoom:.2}",
+        sample.device,
+        sample.x,
+        sample.y,
+        optional(sample.pressure.map(|pressure| format!("{pressure:.2}"))),
+        optional(sample.tilt.map(|(x, y)| format!("{x:.2}, {y:.2}"))),
+        sample.eraser,
+        sample.backlog,
+    );
+    if options().simulate_stylus {
+        text.push_str("\nkeys     1-0 pressure, e eraser");
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,5 +178,22 @@ mod tests {
         let (options, unknown) = parse("stylus,latency");
         assert!(options.simulate_stylus);
         assert_eq!(unknown, ["latency"]);
+    }
+
+    #[test]
+    fn overlay_shows_missing_values_as_none() {
+        let sample = PenSample {
+            x: 10.0,
+            y: 20.0,
+            pressure: None,
+            tilt: None,
+            eraser: false,
+            device: Device::Mouse,
+            backlog: 0,
+        };
+        let text = overlay_text("down", &sample, 1.0);
+        assert!(text.contains("pressure none"));
+        assert!(text.contains("tilt     none"));
+        assert!(text.contains("position 10.0, 20.0"));
     }
 }

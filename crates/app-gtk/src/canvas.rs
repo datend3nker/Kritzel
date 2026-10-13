@@ -15,6 +15,7 @@ use adw::gtk::{gdk, glib, graphene};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
+use crate::debug;
 use crate::notebook::Notebook;
 use crate::pen::{self, PenSample};
 
@@ -97,9 +98,13 @@ mod imp {
             // as well, which helps when no pen is at hand.
             let stylus = gtk::GestureStylus::new();
             stylus.set_stylus_only(false);
-            stylus.connect_proximity(|gesture, x, y| {
-                log_sample("proximity", &PenSample::from_gesture(gesture, x, y));
-            });
+            stylus.connect_proximity(glib::clone!(
+                #[weak]
+                canvas,
+                move |gesture, x, y| canvas
+                    .imp()
+                    .report("proximity", &PenSample::from_gesture(gesture, x, y))
+            ));
             stylus.connect_down(glib::clone!(
                 #[weak]
                 canvas,
@@ -199,8 +204,17 @@ mod imp {
             self.document().borrow().pages()[self.page_index.get()].size
         }
 
+        /// Logs the sample and shows it in the debug overlay, if it is on.
+        fn report(&self, phase: &str, sample: &PenSample) {
+            glib::g_debug!(LOG_DOMAIN, "pen {phase}: {}", sample.describe());
+            let notebook = self.notebook();
+            if let Some(label) = &notebook.debug_overlay {
+                label.set_text(&debug::overlay_text(phase, sample, notebook.zoom.get()));
+            }
+        }
+
         fn pen_down(&self, sample: &PenSample) {
-            log_sample("down", sample);
+            self.report("down", sample);
             // The eraser is not implemented yet; it must not draw.
             if sample.eraser {
                 return;
@@ -213,7 +227,7 @@ mod imp {
         }
 
         fn pen_motion(&self, sample: &PenSample) {
-            log_sample("motion", sample);
+            self.report("motion", sample);
             // Motion is also reported while the pen hovers; only draw while
             // a stroke is in progress.
             if self.state.borrow().current.is_some() {
@@ -222,7 +236,7 @@ mod imp {
         }
 
         fn pen_up(&self, sample: &PenSample) {
-            log_sample("up", sample);
+            self.report("up", sample);
             if self.state.borrow().current.is_none() {
                 return;
             }
@@ -281,10 +295,4 @@ mod imp {
         )
         .upcast()
     }
-}
-
-/// Logs one pen sample. Show the messages with
-/// `G_MESSAGES_DEBUG=kritzel cargo run`.
-fn log_sample(phase: &str, sample: &PenSample) {
-    glib::g_debug!(LOG_DOMAIN, "pen {phase}: {}", sample.describe());
 }

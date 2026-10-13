@@ -61,6 +61,12 @@ KRITZEL_DEBUG=stylus cargo run
   to 100 %, and `e` switches between the tip and the eraser end. Kritzel
   treats these samples exactly like those of a real pen; only GTK's own
   tablet handling is skipped. Tilt is not simulated.
+- **`overlay`:** the notebook shows the values of the latest pen event in a
+  corner: device, position, pressure, tilt, eraser end, backlog and zoom.
+
+For frame times, use the GTK Inspector instead of a tool of our own: start
+Kritzel with `GTK_DEBUG=interactive` and turn on the frame rate display in
+the Inspector's *Visual* tab.
 
 ## Everyday commands
 

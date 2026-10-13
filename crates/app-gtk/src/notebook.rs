@@ -11,6 +11,7 @@ use gettextrs::gettext;
 use kritzel_core::Document;
 
 use crate::canvas::Canvas;
+use crate::debug;
 use crate::toolbar::{self, Pen};
 
 /// Space around and between the pages, in logical pixels.
@@ -33,6 +34,8 @@ pub struct Notebook {
     pub pen: Cell<Pen>,
     /// Logical pixels per point on the page.
     pub zoom: Cell<f64>,
+    /// Shows the latest pen sample, if the debug overlay is on.
+    pub debug_overlay: Option<gtk::Label>,
 }
 
 /// Builds the view for `document`.
@@ -41,6 +44,7 @@ pub fn new(document: Document) -> adw::ToolbarView {
         document: RefCell::new(document),
         pen: Cell::new(Pen::DEFAULT),
         zoom: Cell::new(1.0),
+        debug_overlay: debug::options().overlay.then(debug::new_overlay_label),
     });
 
     let pages = gtk::Box::builder()
@@ -82,7 +86,14 @@ pub fn new(document: Document) -> adw::ToolbarView {
         .css_classes(["notebook-desk"])
         .build();
     add_zoom_controllers(&notebook, &pages, &scrolled);
-    view.set_content(Some(&scrolled));
+    match &notebook.debug_overlay {
+        Some(label) => {
+            let overlay = gtk::Overlay::builder().child(&scrolled).build();
+            overlay.add_overlay(label);
+            view.set_content(Some(&overlay));
+        }
+        None => view.set_content(Some(&scrolled)),
+    }
     view
 }
 
