@@ -14,7 +14,7 @@ env:
 
 jobs:
   check:
-    # 26.04 because xgettext needs gettext 0.24 or newer for Rust.
+    # The same Ubuntu release as in docs/development.md.
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v5
