@@ -5,8 +5,10 @@
 //! onto the window's navigation view, whose back button leads back. See
 //! `docs/ui.md` for the concept.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
 
 use adw::gtk;
 use adw::gtk::{gdk, gio, glib};
@@ -49,10 +51,8 @@ pub fn page(
     path: Vec<String>,
 ) -> adw::NavigationPage {
     let title = path.last().cloned().unwrap_or_default();
-    // The content is listed again every time the page is shown and after
-    // every change made here, so it includes notebooks created or renamed
-    // since. Watching the folder for changes made outside Kritzel comes
-    // with roadmap E5.8.
+    // The content is listed again every time the page is shown, after every
+    // change made here and when the folder changes on disk.
     let content = adw::Bin::new();
     let place = Rc::new(Place {
         navigation: navigation.downgrade(),
@@ -60,7 +60,10 @@ pub fn page(
         content: content.downgrade(),
         dir: dir.to_path_buf(),
         path: path.clone(),
+        monitor: RefCell::default(),
+        refresh_timer: RefCell::default(),
     });
+    place.watch();
 
     let new_menu = gio::Menu::new();
     new_menu.append(Some(&gettext("New Notebook")), Some("library.new-notebook"));
@@ -102,9 +105,60 @@ struct Place {
     content: glib::WeakRef<adw::Bin>,
     dir: PathBuf,
     path: Vec<String>,
+    /// Reports changes to the folder made by other programs, such as a file
+    /// manager or a sync tool. Kept here so it lives as long as the page.
+    monitor: RefCell<Option<gio::FileMonitor>>,
+    /// A pending refresh after changes on disk, see `watch`.
+    refresh_timer: RefCell<Option<glib::SourceId>>,
 }
 
+/// How long to wait after a change on disk before listing the folder
+/// again. Saving or syncing often changes several files at once; they are
+/// shown together.
+const REFRESH_DELAY: Duration = Duration::from_millis(300);
+
 impl Place {
+    /// Lists the folder again whenever it changes on disk.
+    ///
+    /// A folder that does not exist yet, like the library before the first
+    /// notebook, cannot be watched; it is listed when the page is shown.
+    fn watch(self: &Rc<Self>) {
+        let monitor = match gio::File::for_path(&self.dir).monitor_directory(
+            gio::FileMonitorFlags::WATCH_MOVES,
+            None::<&gio::Cancellable>,
+        ) {
+            Ok(monitor) => monitor,
+            Err(error) => {
+                glib::g_debug!("kritzel", "Not watching {}: {error}", self.dir.display());
+                return;
+            }
+        };
+        // Weak, since the place keeps the monitor.
+        let place = Rc::downgrade(self);
+        monitor.connect_changed(move |_, _, _, _| {
+            if let Some(place) = place.upgrade() {
+                place.refresh_soon();
+            }
+        });
+        self.monitor.replace(Some(monitor));
+    }
+
+    /// Lists the folder again after `REFRESH_DELAY`, unless that is already
+    /// planned.
+    fn refresh_soon(self: &Rc<Self>) {
+        if self.refresh_timer.borrow().is_some() {
+            return;
+        }
+        let place = Rc::downgrade(self);
+        let timer = glib::timeout_add_local_once(REFRESH_DELAY, move || {
+            if let Some(place) = place.upgrade() {
+                place.refresh_timer.take();
+                place.refresh();
+            }
+        });
+        self.refresh_timer.replace(Some(timer));
+    }
+
     /// The actions of the page, in the group `library`. Actions on one
     /// folder or notebook take its path as a string.
     fn actions(self: &Rc<Self>) -> gio::SimpleActionGroup {
