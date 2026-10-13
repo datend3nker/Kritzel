@@ -1,0 +1,125 @@
+//! The paper of a page: blank, or with lines, squares or dots printed on it.
+//!
+//! Only what the pattern looks like is defined here, in points on the page.
+//! The renderer and the PDF export both draw it from this description, so
+//! the screen and the exported PDF match.
+
+use crate::{Color, PageSize};
+
+/// The pattern printed on a page, under everything written on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Paper {
+    #[default]
+    Blank,
+    /// Horizontal lines, like a writing pad.
+    Lined,
+    /// A grid of squares, like a maths exercise book.
+    Squared,
+    /// A grid of dots, a quieter guide than squares.
+    Dotted,
+}
+
+/// Color of the printed pattern: a light blue-gray that guides the hand
+/// without competing with the ink.
+pub const PAPER_PATTERN_COLOR: Color = Color::rgb(190, 205, 225);
+
+/// Width of printed lines, in points.
+pub const PAPER_LINE_WIDTH: f32 = 0.5;
+
+/// Radius of the dots on dotted paper, in points.
+pub const PAPER_DOT_RADIUS: f32 = 0.7;
+
+/// One millimeter in points.
+const MM: f32 = 72.0 / 25.4;
+
+/// Distance between the lines of lined paper.
+const LINE_SPACING: f32 = 8.0 * MM;
+
+/// Size of a square on squared paper, and distance between dots.
+const GRID_SPACING: f32 = 5.0 * MM;
+
+/// The pattern of a paper on a page of a certain size, in points.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PaperPattern {
+    /// Straight lines from (x1, y1) to (x2, y2).
+    pub lines: Vec<(f32, f32, f32, f32)>,
+    /// Centers of dots.
+    pub dots: Vec<(f32, f32)>,
+}
+
+impl Paper {
+    /// Where the pattern goes on a page of `size`.
+    pub fn pattern(self, size: PageSize) -> PaperPattern {
+        let mut pattern = PaperPattern::default();
+        let horizontal = |y| (0.0, y, size.width, y);
+        match self {
+            Paper::Blank => {}
+            Paper::Lined => {
+                // The first lines are left out, leaving room for a title.
+                let rows = steps(2.0 * LINE_SPACING, size.height, LINE_SPACING);
+                pattern.lines.extend(rows.map(horizontal));
+            }
+            Paper::Squared => {
+                let rows = steps(GRID_SPACING, size.height, GRID_SPACING);
+                pattern.lines.extend(rows.map(horizontal));
+                let columns = steps(GRID_SPACING, size.width, GRID_SPACING);
+                pattern
+                    .lines
+                    .extend(columns.map(|x| (x, 0.0, x, size.height)));
+            }
+            Paper::Dotted => {
+                for y in steps(GRID_SPACING, size.height, GRID_SPACING) {
+                    let columns = steps(GRID_SPACING, size.width, GRID_SPACING);
+                    pattern.dots.extend(columns.map(|x| (x, y)));
+                }
+            }
+        }
+        pattern
+    }
+}
+
+/// The positions `start`, `start + step`, … that are less than `end`.
+fn steps(start: f32, end: f32, step: f32) -> impl Iterator<Item = f32> {
+    (0..)
+        .map(move |index| start + index as f32 * step)
+        .take_while(move |position| *position < end)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: PageSize = PageSize {
+        width: 100.0,
+        height: 100.0,
+    };
+
+    #[test]
+    fn blank_paper_has_no_pattern() {
+        assert_eq!(Paper::Blank.pattern(SIZE), PaperPattern::default());
+    }
+
+    #[test]
+    fn lined_paper_leaves_room_at_the_top() {
+        let pattern = Paper::Lined.pattern(SIZE);
+        assert!(pattern.dots.is_empty());
+        let first = pattern.lines[0];
+        assert_eq!(first, (0.0, 2.0 * LINE_SPACING, 100.0, 2.0 * LINE_SPACING));
+    }
+
+    #[test]
+    fn squared_paper_has_rows_and_columns() {
+        let pattern = Paper::Squared.pattern(SIZE);
+        let rows = pattern.lines.iter().filter(|line| line.1 == line.3).count();
+        let columns = pattern.lines.len() - rows;
+        assert_eq!(rows, columns);
+        assert!(rows > 0);
+    }
+
+    #[test]
+    fn dotted_paper_has_dots_on_the_grid() {
+        let pattern = Paper::Dotted.pattern(SIZE);
+        assert!(pattern.lines.is_empty());
+        assert_eq!(pattern.dots[0], (GRID_SPACING, GRID_SPACING));
+    }
+}

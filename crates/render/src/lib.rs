@@ -6,7 +6,10 @@
 //! (roadmap E2.3); the backend is decided in ADR 0006
 //! (`docs/decisions/0006-platforms-and-portable-rendering.md`).
 
-use kritzel_core::{Brush, Page, PageSize, Paper, Stroke, StrokePoint};
+use kritzel_core::{
+    Brush, Color as PageColor, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Page,
+    PageSize, Paper, Stroke, StrokePoint,
+};
 use tiny_skia::{
     BlendMode, Color, FillRule, FilterQuality, LineCap, LineJoin, Paint, PathBuilder, Pixmap,
     PixmapPaint, PixmapRef, Transform,
@@ -14,25 +17,6 @@ use tiny_skia::{
 
 /// Background color of the page.
 const PAPER: Color = Color::WHITE;
-
-/// Color of the lines, squares and dots printed on paper: a light blue-gray
-/// that guides the hand without competing with the ink.
-const PAPER_PATTERN: [u8; 3] = [190, 205, 225];
-
-/// One millimeter in points.
-const MM: f32 = 72.0 / 25.4;
-
-/// Distance between the lines of lined paper.
-const LINE_SPACING: f32 = 8.0 * MM;
-
-/// Size of a square on squared paper, and distance between dots.
-const GRID_SPACING: f32 = 5.0 * MM;
-
-/// Width of printed lines, in points.
-const PATTERN_LINE_WIDTH: f32 = 0.5;
-
-/// Radius of the dots on dotted paper, in points.
-const DOT_RADIUS: f32 = 0.7;
 
 /// A pixel buffer that strokes are drawn into.
 ///
@@ -129,50 +113,32 @@ impl Raster {
     /// Draws the pattern of `paper` on a page of `size`. Call right after
     /// `clear`, before the strokes.
     pub fn draw_paper(&mut self, size: PageSize, paper: Paper) {
-        let mut builder = PathBuilder::new();
-        match paper {
-            Paper::Blank => return,
-            Paper::Lined => {
-                // The first lines are left out, leaving room for a title.
-                for y in steps(2.0 * LINE_SPACING, size.height, LINE_SPACING) {
-                    builder.move_to(0.0, y);
-                    builder.line_to(size.width, y);
-                }
-            }
-            Paper::Squared => {
-                for y in steps(GRID_SPACING, size.height, GRID_SPACING) {
-                    builder.move_to(0.0, y);
-                    builder.line_to(size.width, y);
-                }
-                for x in steps(GRID_SPACING, size.width, GRID_SPACING) {
-                    builder.move_to(x, 0.0);
-                    builder.line_to(x, size.height);
-                }
-            }
-            Paper::Dotted => {
-                for y in steps(GRID_SPACING, size.height, GRID_SPACING) {
-                    for x in steps(GRID_SPACING, size.width, GRID_SPACING) {
-                        builder.push_circle(x, y, DOT_RADIUS);
-                    }
-                }
-            }
-        }
-        let Some(path) = builder.finish() else {
-            return;
-        };
+        let pattern = paper.pattern(size);
+        let PageColor { red, green, blue } = PAPER_PATTERN_COLOR;
         let mut paint = Paint::default();
-        let [red, green, blue] = PAPER_PATTERN;
         paint.set_color_rgba8(red, green, blue, 255);
-        if paper == Paper::Dotted {
-            self.pixmap
-                .fill_path(&path, &paint, FillRule::Winding, self.transform(), None);
-        } else {
+
+        let mut lines = PathBuilder::new();
+        for &(x1, y1, x2, y2) in &pattern.lines {
+            lines.move_to(x1, y1);
+            lines.line_to(x2, y2);
+        }
+        if let Some(path) = lines.finish() {
             let style = tiny_skia::Stroke {
-                width: PATTERN_LINE_WIDTH,
+                width: PAPER_LINE_WIDTH,
                 ..Default::default()
             };
             self.pixmap
                 .stroke_path(&path, &paint, &style, self.transform(), None);
+        }
+
+        let mut dots = PathBuilder::new();
+        for &(x, y) in &pattern.dots {
+            dots.push_circle(x, y, PAPER_DOT_RADIUS);
+        }
+        if let Some(path) = dots.finish() {
+            self.pixmap
+                .fill_path(&path, &paint, FillRule::Winding, self.transform(), None);
         }
     }
 
@@ -316,13 +282,6 @@ impl Raster {
 /// How many pixels high a page of `size` is when drawn `width` pixels wide.
 pub fn height_for(size: PageSize, width: u32) -> u32 {
     (size.height * width as f32 / size.width).round() as u32
-}
-
-/// The positions `start`, `start + step`, … that are less than `end`.
-fn steps(start: f32, end: f32, step: f32) -> impl Iterator<Item = f32> {
-    (0..)
-        .map(move |index| start + index as f32 * step)
-        .take_while(move |position| *position < end)
 }
 
 /// The paint that fills the line of `stroke`.
@@ -487,7 +446,7 @@ mod tests {
             width: 100.0,
             height: 100.0,
         };
-        let line_y = (2.0 * LINE_SPACING).round() as u32;
+        let line_y = Paper::Lined.pattern(size).lines[0].1.round() as u32;
 
         let mut lined = Raster::new(100, 100, 1.0).unwrap();
         lined.draw_paper(size, Paper::Lined);
@@ -509,7 +468,14 @@ mod tests {
             },
             Paper::Dotted,
         );
-        let grid = GRID_SPACING.round() as u32;
+        let (dot_x, dot_y) = Paper::Dotted
+            .pattern(PageSize {
+                width: 40.0,
+                height: 40.0,
+            })
+            .dots[0];
+        let grid = dot_x.round() as u32;
+        assert_eq!(dot_x, dot_y);
         assert!(has_ink(&raster, grid, grid));
         assert!(!has_ink(&raster, grid + 6, grid + 6));
     }

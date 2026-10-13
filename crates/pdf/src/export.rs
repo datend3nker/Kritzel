@@ -14,7 +14,10 @@ use krilla::page::PageSettings;
 use krilla::paint::{Fill, LineCap, LineJoin};
 use krilla::pdf::PdfDocument;
 use krilla::surface::Surface;
-use kritzel_core::{Brush, Document, Page, PageSize, Paper, Stroke, StrokePoint};
+use kritzel_core::{
+    Brush, Color, Document, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Page,
+    PageSize, Paper, Stroke, StrokePoint,
+};
 
 /// Why a notebook could not be exported. The text says what went wrong,
 /// for logs; it is not meant for users.
@@ -90,64 +93,37 @@ fn draw_page(surface: &mut Surface, page: &Page, pdfs: &[Option<Embedded>]) {
 
 /// Draws the pattern of the paper, as `kritzel_render` does on screen.
 fn draw_paper(surface: &mut Surface, size: PageSize, paper: Paper) {
-    // Must match `kritzel_render`; see there for the values.
-    const MM: f32 = 72.0 / 25.4;
-    const LINE_SPACING: f32 = 8.0 * MM;
-    const GRID_SPACING: f32 = 5.0 * MM;
-    const COLOR: (u8, u8, u8) = (190, 205, 225);
+    let pattern = paper.pattern(size);
+    let Color { red, green, blue } = PAPER_PATTERN_COLOR;
+    let paint: krilla::paint::Paint = rgb::Color::new(red, green, blue).into();
 
-    let steps = |start: f32, end: f32, step: f32| {
-        (0..)
-            .map(move |index| start + index as f32 * step)
-            .take_while(move |position| *position < end)
-    };
-    let mut builder = PathBuilder::new();
-    match paper {
-        Paper::Blank => return,
-        Paper::Lined => {
-            for y in steps(2.0 * LINE_SPACING, size.height, LINE_SPACING) {
-                builder.move_to(0.0, y);
-                builder.line_to(size.width, y);
-            }
-        }
-        Paper::Squared => {
-            for y in steps(GRID_SPACING, size.height, GRID_SPACING) {
-                builder.move_to(0.0, y);
-                builder.line_to(size.width, y);
-            }
-            for x in steps(GRID_SPACING, size.width, GRID_SPACING) {
-                builder.move_to(x, 0.0);
-                builder.line_to(x, size.height);
-            }
-        }
-        Paper::Dotted => {
-            for y in steps(GRID_SPACING, size.height, GRID_SPACING) {
-                for x in steps(GRID_SPACING, size.width, GRID_SPACING) {
-                    push_circle(&mut builder, x, y, 0.7);
-                }
-            }
-        }
+    let mut lines = PathBuilder::new();
+    for &(x1, y1, x2, y2) in &pattern.lines {
+        lines.move_to(x1, y1);
+        lines.line_to(x2, y2);
     }
-    let Some(path) = builder.finish() else {
-        return;
-    };
-    let (red, green, blue) = COLOR;
-    let paint = rgb::Color::new(red, green, blue).into();
-    if paper == Paper::Dotted {
+    if let Some(path) = lines.finish() {
+        surface.set_fill(None);
+        surface.set_stroke(Some(krilla::paint::Stroke {
+            paint: paint.clone(),
+            width: PAPER_LINE_WIDTH,
+            ..Default::default()
+        }));
+        surface.draw_path(&path);
+    }
+
+    let mut dots = PathBuilder::new();
+    for &(x, y) in &pattern.dots {
+        push_circle(&mut dots, x, y, PAPER_DOT_RADIUS);
+    }
+    if let Some(path) = dots.finish() {
+        surface.set_stroke(None);
         surface.set_fill(Some(Fill {
             paint,
             ..Default::default()
         }));
-        surface.set_stroke(None);
-    } else {
-        surface.set_fill(None);
-        surface.set_stroke(Some(krilla::paint::Stroke {
-            paint,
-            width: 0.5,
-            ..Default::default()
-        }));
+        surface.draw_path(&path);
     }
-    surface.draw_path(&path);
 }
 
 /// Draws a pen stroke as short lines along its smoothed curve, each as wide
@@ -242,7 +218,7 @@ fn push_circle(builder: &mut PathBuilder, x: f32, y: f32, radius: f32) {
 mod tests {
     use super::*;
     use crate::PdfFile;
-    use kritzel_core::{Background, Color};
+    use kritzel_core::Background;
 
     fn rgb_at(image: &crate::Image, x: u32, y: u32) -> (u8, u8, u8) {
         let start = ((y * image.width + x) * 4) as usize;

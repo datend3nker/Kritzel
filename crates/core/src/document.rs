@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use crate::Stroke;
+use crate::{Paper, Stroke};
 
 /// Width and height of a page, in points.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -27,19 +27,6 @@ impl PageSize {
         width: 612.0,
         height: 792.0,
     };
-}
-
-/// The pattern printed on a page, under everything written on it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Paper {
-    #[default]
-    Blank,
-    /// Horizontal lines, like a writing pad.
-    Lined,
-    /// A grid of squares, like a maths exercise book.
-    Squared,
-    /// A grid of dots, a quieter guide than squares.
-    Dotted,
 }
 
 /// A page of a PDF file attached to the document, shown under everything on
