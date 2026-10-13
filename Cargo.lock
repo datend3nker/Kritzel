@@ -489,6 +489,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "kritzel-io"
+version = "0.0.0"
+
+[[package]]
 name = "kritzel-render"
 version = "0.0.0"
 dependencies = [
