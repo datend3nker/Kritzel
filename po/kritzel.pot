@@ -21,3 +21,7 @@ msgstr ""
 #: crates/app-gtk/src/main.rs
 msgid "Kritzel"
 msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Add Page"
+msgstr ""

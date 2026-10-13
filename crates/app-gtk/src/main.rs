@@ -4,10 +4,15 @@
 //! and the only one that produces user-visible text.
 
 mod canvas;
+mod notebook;
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use adw::gtk::glib;
 use adw::prelude::*;
 use gettextrs::gettext;
+use kritzel_core::{Document, PageSize};
 
 /// Identifies Kritzel to the desktop: Flatpak, desktop file, D-Bus and
 /// settings all use it. Changing it later breaks existing installations.
@@ -55,10 +60,9 @@ fn init_translations() {
 
 fn build_window(app: &adw::Application) {
     // An `adw::ApplicationWindow` has no title bar of its own; the header bar
-    // in the toolbar view provides it, including the window controls.
-    let toolbar_view = adw::ToolbarView::new();
-    toolbar_view.add_top_bar(&adw::HeaderBar::new());
-    toolbar_view.set_content(Some(&canvas::Canvas::new()));
+    // in the notebook view provides it, including the window controls.
+    let document = Rc::new(RefCell::new(Document::new(PageSize::A4)));
+    let notebook = notebook::new(document);
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -66,7 +70,7 @@ fn build_window(app: &adw::Application) {
         .title(gettext("Kritzel"))
         .default_width(800)
         .default_height(600)
-        .content(&toolbar_view)
+        .content(&notebook)
         .build();
     window.present();
 }
