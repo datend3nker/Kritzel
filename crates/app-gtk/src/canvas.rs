@@ -14,6 +14,7 @@ use adw::gtk;
 use adw::gtk::{gdk, glib, graphene};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use kritzel_render::Raster;
 
 use crate::cursor::{self, Shape};
 use crate::debug;
@@ -66,7 +67,6 @@ mod imp {
     use std::cell::{Cell, OnceCell, RefCell};
 
     use kritzel_core::{Brush, Changed, Document, PageSize, Stroke, StrokePoint};
-    use kritzel_render::Raster;
 
     use super::*;
 
@@ -414,20 +414,20 @@ mod imp {
             }
         }
     }
+}
 
-    /// Copies the raster into a texture.
-    ///
-    /// This copies the whole raster on every frame, which may be too slow
-    /// for large windows. Measuring that is part of roadmap E2.4.
-    fn texture_from(raster: &Raster) -> gdk::Texture {
-        let bytes = glib::Bytes::from(raster.data());
-        gdk::MemoryTexture::new(
-            raster.width() as i32,
-            raster.height() as i32,
-            gdk::MemoryFormat::R8g8b8a8Premultiplied,
-            &bytes,
-            raster.width() as usize * 4,
-        )
-        .upcast()
-    }
+/// Copies the raster into a texture GTK can show.
+///
+/// The canvas does this on every frame after a change, which may be too
+/// slow for large windows. Measuring that is part of roadmap E2.4.
+pub fn texture_from(raster: &Raster) -> gdk::Texture {
+    let bytes = glib::Bytes::from(raster.data());
+    gdk::MemoryTexture::new(
+        raster.width() as i32,
+        raster.height() as i32,
+        gdk::MemoryFormat::R8g8b8a8Premultiplied,
+        &bytes,
+        raster.width() as usize * 4,
+    )
+    .upcast()
 }

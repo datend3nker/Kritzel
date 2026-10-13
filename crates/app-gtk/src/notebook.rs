@@ -12,6 +12,7 @@ use kritzel_core::{Changed, Document};
 
 use crate::canvas::Canvas;
 use crate::debug;
+use crate::sidebar;
 use crate::toolbar::{self, Pen, Tool};
 
 /// Space around and between the pages, in logical pixels.
@@ -137,14 +138,36 @@ pub fn new(document: Document) -> adw::ToolbarView {
         .css_classes(["notebook-desk"])
         .build();
     add_zoom_controllers(&notebook, &pages, &scrolled);
-    match &notebook.debug_overlay {
+    let content: gtk::Widget = match &notebook.debug_overlay {
         Some(label) => {
             let overlay = gtk::Overlay::builder().child(&scrolled).build();
             overlay.add_overlay(label);
-            view.set_content(Some(&overlay));
+            overlay.upcast()
         }
-        None => view.set_content(Some(&scrolled)),
-    }
+        None => scrolled.clone().upcast(),
+    };
+
+    let page_list = sidebar::new(&notebook, {
+        let pages = pages.clone();
+        move |index| scroll_to_page(&pages, &scrolled, index)
+    });
+    let split_view = adw::OverlaySplitView::builder()
+        .sidebar(&page_list)
+        .content(&content)
+        .show_sidebar(false)
+        .build();
+    let show_pages = gtk::ToggleButton::builder()
+        .icon_name("sidebar-show-symbolic")
+        .tooltip_text(gettext("Show Pages"))
+        .build();
+    show_pages.update_property(&[gtk::accessible::Property::Label(&gettext("Show Pages"))]);
+    show_pages
+        .bind_property("active", &split_view, "show-sidebar")
+        .bidirectional()
+        .build();
+    header_bar.pack_start(&show_pages);
+
+    view.set_content(Some(&split_view));
     view
 }
 
@@ -220,6 +243,19 @@ fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Change
         }
     }
     notebook.changed(changed);
+}
+
+/// Scrolls so that the page at `index` starts at the top, with the gap
+/// above it still visible.
+fn scroll_to_page(pages: &gtk::Box, scrolled: &gtk::ScrolledWindow, index: usize) {
+    let Some(canvas) = canvas_at(pages, index) else {
+        return;
+    };
+    // Page positions are relative to the box of pages, which starts below a
+    // gap; so the page's top, measured in the box, leaves that gap above it.
+    if let Some(bounds) = canvas.compute_bounds(pages) {
+        scrolled.vadjustment().set_value(f64::from(bounds.y()));
+    }
 }
 
 /// The canvas of the page at `index`.
