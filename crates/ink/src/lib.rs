@@ -5,7 +5,7 @@
 //! platform. Coordinates are plain numbers; which unit they use is up to the
 //! caller.
 
-use kritzel_core::Stroke;
+use kritzel_core::{Stroke, StrokePoint};
 
 /// Share of the full stroke width that is left at zero pressure.
 ///
@@ -21,6 +21,35 @@ const MIN_WIDTH_FACTOR: f32 = 0.3;
 pub fn width_at(stroke: &Stroke, pressure: f32) -> f32 {
     let pressure = pressure.clamp(0.0, 1.0);
     stroke.width * (MIN_WIDTH_FACTOR + (1.0 - MIN_WIDTH_FACTOR) * pressure)
+}
+
+/// Whether a circle at (`x`, `y`) with `radius` touches the line of
+/// `stroke`, including the line's width. Used by the eraser.
+pub fn hits(stroke: &Stroke, x: f32, y: f32, radius: f32) -> bool {
+    let touches = |a: StrokePoint, b: StrokePoint| {
+        let half_width = width_at(stroke, (a.pressure + b.pressure) / 2.0) / 2.0;
+        distance_to_segment(x, y, a, b) <= radius + half_width
+    };
+    match stroke.points.as_slice() {
+        [] => false,
+        [only] => touches(*only, *only),
+        points => points.windows(2).any(|pair| touches(pair[0], pair[1])),
+    }
+}
+
+/// Distance from (`x`, `y`) to the straight line between `a` and `b`.
+fn distance_to_segment(x: f32, y: f32, a: StrokePoint, b: StrokePoint) -> f32 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let length_squared = dx * dx + dy * dy;
+    // How far along the segment the closest point lies, from 0.0 at `a` to
+    // 1.0 at `b`. A segment of length zero is just the point `a`.
+    let t = if length_squared == 0.0 {
+        0.0
+    } else {
+        (((x - a.x) * dx + (y - a.y) * dy) / length_squared).clamp(0.0, 1.0)
+    };
+    let (closest_x, closest_y) = (a.x + t * dx, a.y + t * dy);
+    ((x - closest_x).powi(2) + (y - closest_y).powi(2)).sqrt()
 }
 
 #[cfg(test)]
@@ -51,5 +80,53 @@ mod tests {
         let stroke = Stroke::new(4.0, Color::BLACK);
         assert_eq!(width_at(&stroke, 1.5), width_at(&stroke, 1.0));
         assert_eq!(width_at(&stroke, -0.5), width_at(&stroke, 0.0));
+    }
+
+    /// A horizontal stroke from (0, 0) to (10, 0), 2 wide at full pressure.
+    fn line() -> Stroke {
+        let mut stroke = Stroke::new(2.0, Color::BLACK);
+        for x in [0.0, 10.0] {
+            stroke.push(StrokePoint {
+                x,
+                y: 0.0,
+                pressure: 1.0,
+            });
+        }
+        stroke
+    }
+
+    #[test]
+    fn eraser_on_the_line_hits() {
+        assert!(hits(&line(), 5.0, 0.0, 0.5));
+    }
+
+    #[test]
+    fn line_width_counts() {
+        // 1.0 is half the line width, 0.5 the eraser radius.
+        assert!(hits(&line(), 5.0, 1.4, 0.5));
+        assert!(!hits(&line(), 5.0, 1.6, 0.5));
+    }
+
+    #[test]
+    fn beyond_the_end_is_measured_to_the_end_point() {
+        assert!(hits(&line(), 11.0, 0.0, 0.5));
+        assert!(!hits(&line(), 12.0, 0.0, 0.5));
+    }
+
+    #[test]
+    fn single_point_stroke_can_be_hit() {
+        let mut stroke = Stroke::new(2.0, Color::BLACK);
+        stroke.push(StrokePoint {
+            x: 3.0,
+            y: 3.0,
+            pressure: 1.0,
+        });
+        assert!(hits(&stroke, 3.0, 4.0, 0.5));
+        assert!(!hits(&stroke, 3.0, 5.0, 0.5));
+    }
+
+    #[test]
+    fn empty_stroke_is_never_hit() {
+        assert!(!hits(&Stroke::new(2.0, Color::BLACK), 0.0, 0.0, 10.0));
     }
 }
