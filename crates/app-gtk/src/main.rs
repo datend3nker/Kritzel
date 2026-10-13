@@ -6,6 +6,7 @@
 mod canvas;
 mod library;
 mod notebook;
+mod pen;
 mod toolbar;
 
 use adw::gtk::{self, glib};

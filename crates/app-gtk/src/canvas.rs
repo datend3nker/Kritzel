@@ -1,9 +1,9 @@
 //! One page of a notebook: the surface the user writes on.
 //!
-//! The canvas turns pen input into strokes on its page of the notebook,
-//! draws them with the portable renderer (`kritzel-render`) and shows the
-//! result as a texture. Every pen event is also logged, so we can see which
-//! values a device actually delivers.
+//! The canvas turns pen samples (see `pen.rs`) into strokes on its page of
+//! the notebook, draws them with the portable renderer (`kritzel-render`)
+//! and shows the result as a texture. Every sample is also logged, so we can
+//! see which values a device actually delivers.
 //!
 //! The canvas is as large as its page times the notebook's zoom: at zoom 1,
 //! one point on the page is one logical pixel on screen.
@@ -16,9 +16,9 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use crate::notebook::Notebook;
+use crate::pen::{self, PenSample};
 
-/// GLib log domain for pen events. Show the messages with
-/// `G_MESSAGES_DEBUG=kritzel cargo run`.
+/// GLib log domain for pen samples.
 const LOG_DOMAIN: &str = "kritzel";
 
 /// Pressure used for input without a pressure axis, such as a mouse. Full
@@ -97,21 +97,37 @@ mod imp {
             // as well, which helps when no pen is at hand.
             let stylus = gtk::GestureStylus::new();
             stylus.set_stylus_only(false);
-            stylus.connect_proximity(|gesture, x, y| log_pen_event(gesture, "proximity", x, y));
+            stylus.connect_proximity(|gesture, x, y| {
+                log_sample("proximity", &PenSample::from_gesture(gesture, x, y));
+            });
             stylus.connect_down(glib::clone!(
                 #[weak]
                 canvas,
-                move |gesture, x, y| canvas.imp().pen_down(gesture, x, y)
+                move |gesture, x, y| {
+                    // Fingers scroll and zoom; they never write. Denying the
+                    // touch hands it to the scrolled window around the pages.
+                    // This also keeps a hand resting on a touch screen from
+                    // leaving ink.
+                    if pen::is_touch(gesture) {
+                        gesture.set_state(gtk::EventSequenceState::Denied);
+                        return;
+                    }
+                    canvas
+                        .imp()
+                        .pen_down(&PenSample::from_gesture(gesture, x, y));
+                }
             ));
             stylus.connect_motion(glib::clone!(
                 #[weak]
                 canvas,
-                move |gesture, x, y| canvas.imp().pen_motion(gesture, x, y)
+                move |gesture, x, y| canvas
+                    .imp()
+                    .pen_motion(&PenSample::from_gesture(gesture, x, y))
             ));
             stylus.connect_up(glib::clone!(
                 #[weak]
                 canvas,
-                move |gesture, x, y| canvas.imp().pen_up(gesture, x, y)
+                move |gesture, x, y| canvas.imp().pen_up(&PenSample::from_gesture(gesture, x, y))
             ));
             canvas.add_controller(stylus);
         }
@@ -183,41 +199,34 @@ mod imp {
             self.document().borrow().pages()[self.page_index.get()].size
         }
 
-        fn pen_down(&self, gesture: &gtk::GestureStylus, x: f64, y: f64) {
-            log_pen_event(gesture, "down", x, y);
-            // Fingers scroll and zoom; they never write. Denying the touch
-            // hands it to the scrolled window around the pages. This also
-            // keeps a hand resting on a touch screen from leaving ink.
-            if is_touch(gesture) {
-                gesture.set_state(gtk::EventSequenceState::Denied);
-                return;
-            }
+        fn pen_down(&self, sample: &PenSample) {
+            log_sample("down", sample);
             // The eraser is not implemented yet; it must not draw.
-            if is_eraser(gesture) {
+            if sample.eraser {
                 return;
             }
             self.state.borrow_mut().current = {
                 let pen = self.notebook().pen.get();
                 Some(Stroke::new(pen.width, pen.color))
             };
-            self.add_point(gesture, x, y);
+            self.add_point(sample);
         }
 
-        fn pen_motion(&self, gesture: &gtk::GestureStylus, x: f64, y: f64) {
-            log_pen_event(gesture, "motion", x, y);
+        fn pen_motion(&self, sample: &PenSample) {
+            log_sample("motion", sample);
             // Motion is also reported while the pen hovers; only draw while
             // a stroke is in progress.
             if self.state.borrow().current.is_some() {
-                self.add_point(gesture, x, y);
+                self.add_point(sample);
             }
         }
 
-        fn pen_up(&self, gesture: &gtk::GestureStylus, x: f64, y: f64) {
-            log_pen_event(gesture, "up", x, y);
+        fn pen_up(&self, sample: &PenSample) {
+            log_sample("up", sample);
             if self.state.borrow().current.is_none() {
                 return;
             }
-            self.add_point(gesture, x, y);
+            self.add_point(sample);
 
             if let Some(stroke) = self.state.borrow_mut().current.take() {
                 let mut document = self.document().borrow_mut();
@@ -230,16 +239,16 @@ mod imp {
 
         /// Adds a point to the current stroke and draws the new piece.
         ///
-        /// `x` and `y` are in widget coordinates; dividing by the zoom turns
+        /// The sample is in widget coordinates; dividing by the zoom turns
         /// them into points on the page.
-        fn add_point(&self, gesture: &gtk::GestureStylus, x: f64, y: f64) {
-            let pressure = gesture
-                .axis(gdk::AxisUse::Pressure)
+        fn add_point(&self, sample: &PenSample) {
+            let pressure = sample
+                .pressure
                 .map_or(PRESSURE_WITHOUT_AXIS, |pressure| pressure as f32);
             let zoom = self.notebook().zoom.get();
             let point = StrokePoint {
-                x: (x / zoom) as f32,
-                y: (y / zoom) as f32,
+                x: (sample.x / zoom) as f32,
+                y: (sample.y / zoom) as f32,
                 pressure,
             };
 
@@ -274,38 +283,8 @@ mod imp {
     }
 }
 
-fn is_touch(gesture: &gtk::GestureStylus) -> bool {
-    gesture
-        .current_event_device()
-        .is_some_and(|device| device.source() == gdk::InputSource::Touchscreen)
-}
-
-fn is_eraser(gesture: &gtk::GestureStylus) -> bool {
-    gesture
-        .device_tool()
-        .is_some_and(|tool| tool.tool_type() == gdk::DeviceToolType::Eraser)
-}
-
-/// Logs one pen event with every value the spike needs to look at.
-///
-/// Axes the device does not report are logged as `None`. `x` and `y` are in
-/// widget coordinates (logical pixels).
-fn log_pen_event(gesture: &gtk::GestureStylus, phase: &str, x: f64, y: f64) {
-    // GTK merges the motion events of one frame into one. The backlog holds
-    // the merged ones; its size tells how many samples drawing misses
-    // without reading it, which matters for the latency work in E2.4.
-    let backlog = gesture.backlog().map_or(0, |events| events.len());
-    glib::g_debug!(
-        LOG_DOMAIN,
-        "pen {}: x={:.1} y={:.1} pressure={:?} tilt=({:?}, {:?}) tool={:?} eraser={} backlog={}",
-        phase,
-        x,
-        y,
-        gesture.axis(gdk::AxisUse::Pressure),
-        gesture.axis(gdk::AxisUse::Xtilt),
-        gesture.axis(gdk::AxisUse::Ytilt),
-        gesture.device_tool().map(|tool| tool.tool_type()),
-        is_eraser(gesture),
-        backlog,
-    );
+/// Logs one pen sample. Show the messages with
+/// `G_MESSAGES_DEBUG=kritzel cargo run`.
+fn log_sample(phase: &str, sample: &PenSample) {
+    glib::g_debug!(LOG_DOMAIN, "pen {phase}: {}", sample.describe());
 }
