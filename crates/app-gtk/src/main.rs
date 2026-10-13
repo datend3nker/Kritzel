@@ -4,6 +4,7 @@
 //! and the only one that produces user-visible text.
 
 mod canvas;
+mod cursor;
 mod debug;
 mod library;
 mod notebook;

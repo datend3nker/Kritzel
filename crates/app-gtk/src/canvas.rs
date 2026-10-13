@@ -15,10 +15,11 @@ use adw::gtk::{gdk, glib, graphene};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
+use crate::cursor::{self, Shape};
 use crate::debug;
 use crate::notebook::Notebook;
 use crate::pen::{self, PenSample};
-use crate::toolbar::Tool;
+use crate::toolbar::{Pen, Tool};
 
 /// GLib log domain for pen samples.
 const LOG_DOMAIN: &str = "kritzel";
@@ -86,6 +87,9 @@ mod imp {
         /// are hidden at once and removed from the document when the eraser
         /// lifts, so one eraser stroke is one undo step.
         erased: Option<Vec<usize>>,
+        /// Tool, pen and zoom the current cursor was made for, so it is only
+        /// made again when one of them changes.
+        cursor_for: Option<(Tool, Pen, f64)>,
         /// Pixels of the page with everything drawn on it. `None` until the
         /// widget has a size.
         raster: Option<Raster>,
@@ -150,6 +154,21 @@ mod imp {
                 move |gesture, x, y| canvas.imp().pen_up(&PenSample::from_gesture(gesture, x, y))
             ));
             canvas.add_controller(stylus);
+
+            // Shows the tool as cursor whenever the pointer or pen hovers
+            // the page, so changes in the tool bar or zoom show up there.
+            let hover = gtk::EventControllerMotion::new();
+            hover.connect_enter(glib::clone!(
+                #[weak]
+                canvas,
+                move |_, _, _| canvas.imp().update_cursor()
+            ));
+            hover.connect_motion(glib::clone!(
+                #[weak]
+                canvas,
+                move |_, _, _| canvas.imp().update_cursor()
+            ));
+            canvas.add_controller(hover);
         }
     }
 
@@ -293,6 +312,24 @@ mod imp {
                     .add_stroke(self.page_index.get(), stroke);
                 self.notebook().update_actions();
             }
+        }
+
+        /// Sets a cursor that previews the chosen tool at the current zoom:
+        /// a dot as wide as the pen's stroke, or a ring as large as the
+        /// eraser.
+        fn update_cursor(&self) {
+            let notebook = self.notebook();
+            let key = (notebook.tool.get(), notebook.pen.get(), notebook.zoom.get());
+            if self.state.borrow().cursor_for == Some(key) {
+                return;
+            }
+            let (tool, pen, zoom) = key;
+            let cursor = match tool {
+                Tool::Pen => cursor::new(Shape::Dot(pen.color), f64::from(pen.width) * zoom),
+                Tool::Eraser => cursor::new(Shape::Ring, ERASER_RADIUS * 2.0),
+            };
+            self.obj().set_cursor(Some(&cursor));
+            self.state.borrow_mut().cursor_for = Some(key);
         }
 
         /// Hides every stroke the eraser touches at the sample's position.
