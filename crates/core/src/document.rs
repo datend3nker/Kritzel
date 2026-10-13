@@ -388,6 +388,7 @@ mod tests {
             x: 1.0,
             y: 2.0,
             pressure: 1.0,
+            time_ms: 0,
         });
         document.add_stroke(0, moved);
         document.move_strokes(0, &[0], 10.0, 20.0);

@@ -215,7 +215,12 @@ mod tests {
     use super::*;
 
     fn point(x: f32, y: f32, pressure: f32) -> StrokePoint {
-        StrokePoint { x, y, pressure }
+        StrokePoint {
+            x,
+            y,
+            pressure,
+            time_ms: 0,
+        }
     }
 
     /// Whether the pixel at (`x`, `y`) in device pixels has any ink on it.

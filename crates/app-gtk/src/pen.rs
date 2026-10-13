@@ -38,6 +38,9 @@ pub struct PenSample {
     /// frame. The canvas does not draw them yet; the latency work in E2.4
     /// needs the number.
     pub backlog: usize,
+    /// When the event happened, in milliseconds on GTK's event clock. Only
+    /// differences between samples are meaningful.
+    pub time_ms: u32,
 }
 
 impl PenSample {
@@ -65,6 +68,7 @@ impl PenSample {
             eraser: tool == Some(gdk::DeviceToolType::Eraser),
             device,
             backlog: gesture.backlog().map_or(0, |events| events.len()),
+            time_ms: gesture.current_event_time(),
         };
         if sample.device == Device::Mouse && debug::options().simulate_stylus {
             debug::simulate_stylus(sample)

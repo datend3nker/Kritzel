@@ -102,6 +102,9 @@ mod imp {
     struct State {
         /// The stroke being written right now, if the pen is down.
         current: Option<Stroke>,
+        /// GTK's event time of the first sample of `current`, to give every
+        /// point its time since the stroke started.
+        current_started_ms: u32,
         /// While the eraser is down: indices of the strokes it touched. They
         /// are hidden at once and removed from the document when the eraser
         /// lifts, so one eraser stroke is one undo step.
@@ -379,7 +382,7 @@ mod imp {
                 self.lasso_down(sample);
                 return;
             }
-            let stroke = if tool == Tool::Highlighter {
+            let mut stroke = if tool == Tool::Highlighter {
                 let pen = Pen::HIGHLIGHTER;
                 let mut stroke = Stroke::new(pen.width, pen.color);
                 stroke.brush = Brush::Highlighter;
@@ -388,7 +391,11 @@ mod imp {
                 let pen = self.notebook().pen.get();
                 Stroke::new(pen.width, pen.color)
             };
-            self.state.borrow_mut().current = Some(stroke);
+            stroke.started_at_ms = now_ms();
+            let mut state = self.state.borrow_mut();
+            state.current = Some(stroke);
+            state.current_started_ms = sample.time_ms;
+            drop(state);
             self.add_point(sample);
         }
 
@@ -595,10 +602,13 @@ mod imp {
                 .pressure
                 .map_or(PRESSURE_WITHOUT_AXIS, |pressure| pressure as f32);
             let zoom = self.notebook().zoom.get();
+            let started_ms = self.state.borrow().current_started_ms;
             let point = StrokePoint {
                 x: (sample.x / zoom) as f32,
                 y: (sample.y / zoom) as f32,
                 pressure,
+                // GTK's event clock wraps around after about 49 days.
+                time_ms: sample.time_ms.wrapping_sub(started_ms),
             };
 
             let drawn_piece = {
@@ -653,4 +663,12 @@ fn moved(stroke: &kritzel_core::Stroke, dx: f32, dy: f32) -> kritzel_core::Strok
         point.y += dy;
     }
     stroke
+}
+
+/// The current time in milliseconds since 1970-01-01 UTC, or zero if the
+/// system clock is set before that.
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
 }

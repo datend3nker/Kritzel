@@ -35,6 +35,9 @@ pub struct StrokePoint {
     pub y: f32,
     /// Pen pressure from 0.0 (barely touching) to 1.0 (full pressure).
     pub pressure: f32,
+    /// When the point was sampled, in milliseconds after the stroke
+    /// started. Lets the ink be replayed as it was written.
+    pub time_ms: u32,
 }
 
 /// A line drawn in one go, from putting the pen down to lifting it.
@@ -44,6 +47,9 @@ pub struct Stroke {
     pub width: f32,
     pub color: Color,
     pub brush: Brush,
+    /// When the stroke was started, in milliseconds since 1970-01-01 UTC.
+    /// Zero if unknown.
+    pub started_at_ms: u64,
     pub points: Vec<StrokePoint>,
 }
 
@@ -55,6 +61,7 @@ impl Stroke {
             width,
             color,
             brush: Brush::Pen,
+            started_at_ms: 0,
             points: Vec::new(),
         }
     }

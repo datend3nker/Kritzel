@@ -190,6 +190,7 @@ mod tests {
             eraser: false,
             device: Device::Mouse,
             backlog: 0,
+            time_ms: 0,
         };
         let text = overlay_text("down", &sample, 1.0);
         assert!(text.contains("pressure none"));

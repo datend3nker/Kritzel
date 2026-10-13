@@ -40,7 +40,7 @@ const MAX_CURVE_PIECES: usize = 32;
 /// The curve is a Catmull-Rom spline: it passes through every sample and
 /// bends according to the neighbors `before` and `after`. At the start or
 /// end of a stroke, pass `from` as `before` or `to` as `after`. Pressure
-/// changes evenly along the curve.
+/// and time change evenly along the curve.
 ///
 /// The samples themselves stay as the pen delivered them; only drawing uses
 /// the curve, so smoothing adds no delay and loses no data.
@@ -59,6 +59,8 @@ pub fn curve(
                 x: catmull_rom(before.x, from.x, to.x, after.x, t),
                 y: catmull_rom(before.y, from.y, to.y, after.y, t),
                 pressure: from.pressure + (to.pressure - from.pressure) * t,
+                time_ms: from.time_ms
+                    + ((to.time_ms.saturating_sub(from.time_ms)) as f32 * t).round() as u32,
             }
         })
         .collect()
@@ -217,6 +219,7 @@ mod tests {
                 x,
                 y: 0.0,
                 pressure: 1.0,
+                time_ms: 0,
             });
         }
         stroke
@@ -247,6 +250,7 @@ mod tests {
             x: 3.0,
             y: 3.0,
             pressure: 1.0,
+            time_ms: 0,
         });
         assert!(hits(&stroke, 3.0, 4.0, 0.5));
         assert!(!hits(&stroke, 3.0, 5.0, 0.5));
@@ -269,6 +273,7 @@ mod tests {
             x,
             y,
             pressure: 0.5,
+            time_ms: 0,
         }
     }
 
