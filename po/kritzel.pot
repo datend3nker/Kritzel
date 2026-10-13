@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: https://github.com/datend3nker/Kritzel/issues\n"
-"POT-Creation-Date: 2026-10-13 23:22+0200\n"
+"POT-Creation-Date: 2026-10-13 23:25+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -229,11 +229,33 @@ msgid "Redo"
 msgstr ""
 
 #: crates/app-gtk/src/notebook.rs
+msgid "Export as PDF…"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Main Menu"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
 msgid "Show Pages"
 msgstr ""
 
 #: crates/app-gtk/src/notebook.rs
 msgid "Delete"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Export as PDF"
+msgstr ""
+
+#. Translators: {name} is the name of the exported PDF file.
+#: crates/app-gtk/src/notebook.rs
+msgid "Exported “{name}”"
+msgstr ""
+
+#. Translators: {name} is the name of the PDF file to export to.
+#: crates/app-gtk/src/notebook.rs
+msgid "Could not export “{name}”"
 msgstr ""
 
 #. Translators: below the preview of a page; {number} is the page number.

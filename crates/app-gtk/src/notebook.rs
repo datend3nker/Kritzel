@@ -349,11 +349,23 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
         &gettext("Redo"),
         "notebook.redo",
     ));
+    let main_menu = gio::Menu::new();
+    main_menu.append(
+        Some(&gettext("Export as PDF…")),
+        Some("notebook.export-pdf"),
+    );
+    header_bar.pack_end(
+        &gtk::MenuButton::builder()
+            .icon_name("open-menu-symbolic")
+            .tooltip_text(gettext("Main Menu"))
+            .menu_model(&main_menu)
+            .build(),
+    );
     header_bar.pack_end(&add_page);
 
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header_bar);
-    add_history_actions(&notebook, &pages, &view);
+    add_actions(&notebook, &pages, &view);
     let scrolled = gtk::ScrolledWindow::builder()
         .child(&pages)
         .css_classes(["notebook-desk"])
@@ -446,9 +458,9 @@ fn history_button(icon_name: &str, label: &str, action: &str) -> gtk::Button {
     button
 }
 
-/// Connects the undo and redo actions to the document and the pages, and
-/// adds their keyboard shortcuts to `view`.
-fn add_history_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::ToolbarView) {
+/// Connects the notebook's actions (undo, redo, delete, export) to the
+/// document and the pages, and adds their keyboard shortcuts to `view`.
+fn add_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::ToolbarView) {
     notebook.delete_action.connect_activate({
         let notebook = notebook.clone();
         move |_, _| {
@@ -485,6 +497,12 @@ fn add_history_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::To
     actions.add_action(&notebook.undo_action);
     actions.add_action(&notebook.redo_action);
     actions.add_action(&notebook.delete_action);
+    let export = gio::SimpleAction::new("export-pdf", None);
+    export.connect_activate({
+        let notebook = notebook.clone();
+        move |_, _| ask_where_to_export(&notebook)
+    });
+    actions.add_action(&export);
     view.insert_action_group("notebook", Some(&actions));
 
     // Global scope: the shortcuts work wherever the focus is in the window,
@@ -504,6 +522,46 @@ fn add_history_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::To
         ));
     }
     view.add_controller(shortcuts);
+}
+
+/// Asks where to save the notebook as PDF, then exports it there.
+fn ask_where_to_export(notebook: &Rc<Notebook>) {
+    let Some(toasts) = notebook.toasts.upgrade() else {
+        return;
+    };
+    let window = toasts.root().and_downcast::<gtk::Window>();
+    let dialog = gtk::FileDialog::builder()
+        .title(gettext("Export as PDF"))
+        .initial_name(format!("{}.pdf", file_title(&notebook.path)))
+        .modal(true)
+        .build();
+    let notebook = notebook.clone();
+    dialog.save(window.as_ref(), None::<&gio::Cancellable>, move |result| {
+        // Cancelling the dialog is an error too; there is nothing to do.
+        if let Some(target) = result.ok().and_then(|file| file.path()) {
+            export_to(&notebook, &target);
+        }
+    });
+}
+
+/// Exports the notebook as PDF to `target` and tells the user how it went.
+fn export_to(notebook: &Notebook, target: &std::path::Path) {
+    let name = file_title(target);
+    let result = kritzel_pdf::export(&notebook.document.borrow())
+        .map_err(|error| error.0)
+        .and_then(|bytes| std::fs::write(target, bytes).map_err(|error| error.to_string()));
+    let message = match result {
+        // Translators: {name} is the name of the exported PDF file.
+        Ok(()) => gettext("Exported “{name}”"),
+        Err(error) => {
+            glib::g_warning!("kritzel", "Could not export {}: {error}", target.display());
+            // Translators: {name} is the name of the PDF file to export to.
+            gettext("Could not export “{name}”")
+        }
+    };
+    if let Some(toasts) = notebook.toasts.upgrade() {
+        toasts.add_toast(adw::Toast::new(&message.replace("{name}", &name)));
+    }
 }
 
 /// Updates the pages after undo or redo changed the document.
