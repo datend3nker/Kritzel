@@ -12,7 +12,7 @@ use kritzel_core::{Changed, Document};
 
 use crate::canvas::Canvas;
 use crate::debug;
-use crate::toolbar::{self, Pen};
+use crate::toolbar::{self, Pen, Tool};
 
 /// Space around and between the pages, in logical pixels.
 const PAGE_GAP: i32 = 24;
@@ -26,11 +26,12 @@ const MAX_ZOOM: f64 = 2.0;
 /// How much one step of the scroll wheel zooms with Ctrl held.
 const ZOOM_STEP: f64 = 1.1;
 
-/// What the notebook view and its pages share: the document, the pen
-/// chosen in the tool bar and the zoom.
+/// What the notebook view and its pages share: the document, the tool and
+/// pen chosen in the tool bar, and the zoom.
 #[derive(Debug)]
 pub struct Notebook {
     pub document: RefCell<Document>,
+    pub tool: Cell<Tool>,
     pub pen: Cell<Pen>,
     /// Logical pixels per point on the page.
     pub zoom: Cell<f64>,
@@ -56,6 +57,7 @@ impl Notebook {
 pub fn new(document: Document) -> adw::ToolbarView {
     let notebook = Rc::new(Notebook {
         document: RefCell::new(document),
+        tool: Cell::new(Tool::Pen),
         pen: Cell::new(Pen::DEFAULT),
         zoom: Cell::new(1.0),
         debug_overlay: debug::options().overlay.then(debug::new_overlay_label),

@@ -18,6 +18,7 @@ use gtk::subclass::prelude::*;
 use crate::debug;
 use crate::notebook::Notebook;
 use crate::pen::{self, PenSample};
+use crate::toolbar::Tool;
 
 /// GLib log domain for pen samples.
 const LOG_DOMAIN: &str = "kritzel";
@@ -25,6 +26,10 @@ const LOG_DOMAIN: &str = "kritzel";
 /// Pressure used for input without a pressure axis, such as a mouse. Full
 /// pressure gives these devices a clearly visible line.
 const PRESSURE_WITHOUT_AXIS: f32 = 1.0;
+
+/// Radius of the eraser on screen, in logical pixels. It stays the same
+/// size on screen at every zoom.
+const ERASER_RADIUS: f64 = 8.0;
 
 glib::wrapper! {
     /// The canvas widget. See the module comment.
@@ -77,6 +82,10 @@ mod imp {
     struct State {
         /// The stroke being written right now, if the pen is down.
         current: Option<Stroke>,
+        /// While the eraser is down: indices of the strokes it touched. They
+        /// are hidden at once and removed from the document when the eraser
+        /// lifts, so one eraser stroke is one undo step.
+        erased: Option<Vec<usize>>,
         /// Pixels of the page with everything drawn on it. `None` until the
         /// widget has a size.
         raster: Option<Raster>,
@@ -207,7 +216,14 @@ mod imp {
                 raster.clear();
                 let document = self.document().borrow();
                 let page = &document.pages()[self.page_index.get()];
-                for stroke in page.strokes.iter().chain(&state.current) {
+                let erased = state.erased.as_deref().unwrap_or_default();
+                let kept = page
+                    .strokes
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| !erased.contains(index))
+                    .map(|(_, stroke)| stroke);
+                for stroke in kept.chain(&state.current) {
                     raster.draw_stroke(stroke);
                 }
             }
@@ -230,8 +246,9 @@ mod imp {
 
         fn pen_down(&self, sample: &PenSample) {
             self.report("down", sample);
-            // The eraser is not implemented yet; it must not draw.
-            if sample.eraser {
+            if sample.eraser || self.notebook().tool.get() == Tool::Eraser {
+                self.state.borrow_mut().erased = Some(Vec::new());
+                self.erase_at(sample);
                 return;
             }
             self.state.borrow_mut().current = {
@@ -243,6 +260,10 @@ mod imp {
 
         fn pen_motion(&self, sample: &PenSample) {
             self.report("motion", sample);
+            if self.state.borrow().erased.is_some() {
+                self.erase_at(sample);
+                return;
+            }
             // Motion is also reported while the pen hovers; only draw while
             // a stroke is in progress.
             if self.state.borrow().current.is_some() {
@@ -252,6 +273,15 @@ mod imp {
 
         fn pen_up(&self, sample: &PenSample) {
             self.report("up", sample);
+            let erased = self.state.borrow_mut().erased.take();
+            if let Some(erased) = erased {
+                self.document()
+                    .borrow_mut()
+                    .remove_strokes(self.page_index.get(), &erased);
+                self.notebook().update_actions();
+                self.redraw();
+                return;
+            }
             if self.state.borrow().current.is_none() {
                 return;
             }
@@ -262,6 +292,32 @@ mod imp {
                     .borrow_mut()
                     .add_stroke(self.page_index.get(), stroke);
                 self.notebook().update_actions();
+            }
+        }
+
+        /// Hides every stroke the eraser touches at the sample's position.
+        fn erase_at(&self, sample: &PenSample) {
+            let zoom = self.notebook().zoom.get();
+            let (x, y) = ((sample.x / zoom) as f32, (sample.y / zoom) as f32);
+            let radius = (ERASER_RADIUS / zoom) as f32;
+
+            let touched_new = {
+                let mut state = self.state.borrow_mut();
+                let Some(erased) = &mut state.erased else {
+                    return;
+                };
+                let document = self.document().borrow();
+                let page = &document.pages()[self.page_index.get()];
+                let before = erased.len();
+                for (index, stroke) in page.strokes.iter().enumerate() {
+                    if !erased.contains(&index) && kritzel_ink::hits(stroke, x, y, radius) {
+                        erased.push(index);
+                    }
+                }
+                erased.len() > before
+            };
+            if touched_new {
+                self.redraw();
             }
         }
 
