@@ -78,10 +78,14 @@ fn build_window(app: &adw::Application) {
     // the navigation view brings a header bar, including the window
     // controls and the back button.
     let navigation = adw::NavigationView::new();
+    // Short messages, for example when saving fails, appear over every page.
+    let toasts = adw::ToastOverlay::new();
+    toasts.set_child(Some(&navigation));
     // Translators: the top folder of the library, shown as its title.
     let library_title = gettext("Library");
     navigation.add(&library::page(
         &navigation,
+        &toasts,
         &library::library_dir(),
         vec![library_title],
     ));
@@ -92,8 +96,12 @@ fn build_window(app: &adw::Application) {
         .title(gettext("Kritzel"))
         .default_width(800)
         .default_height(600)
-        .content(&navigation)
+        .content(&toasts)
         .build();
+    window.connect_close_request(|_| {
+        notebook::save_all();
+        glib::Propagation::Proceed
+    });
     if debug::options().simulate_stylus {
         debug::add_simulator_keys(&window);
     }
