@@ -38,3 +38,11 @@ cargo test                                   # test
 ```
 
 Run all three before every commit, see [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Dependency updates
+
+Dependabot opens pull requests for new versions of Cargo crates and GitHub
+Actions once a week (`.github/dependabot.yml`). Minor and patch updates come
+bundled in one pull request, major updates one at a time. Before merging,
+check that CI passes and that no updated crate changed to a license that is
+not compatible with GPL-3.0.
