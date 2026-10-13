@@ -6,6 +6,10 @@
 //! are not listed yet, because the native format is still to be decided
 //! (roadmap E4).
 
+pub mod native;
+#[cfg(test)]
+mod test_dir;
+
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -50,24 +54,7 @@ pub fn list_folders(dir: &Path) -> io::Result<Vec<Folder>> {
 mod tests {
     use super::*;
 
-    /// A fresh, empty folder for one test, removed when dropped.
-    struct TestDir(PathBuf);
-
-    impl TestDir {
-        fn new(test_name: &str) -> Self {
-            let path =
-                std::env::temp_dir().join(format!("kritzel-io-{}-{test_name}", std::process::id()));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).unwrap();
-            Self(path)
-        }
-    }
-
-    impl Drop for TestDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::test_dir::TestDir;
 
     fn names(folders: &[Folder]) -> Vec<&str> {
         folders.iter().map(|folder| folder.name.as_str()).collect()
