@@ -10,8 +10,11 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use kritzel_core::{Brush, Color, Document, Page, PageSize, Paper, Stroke, StrokePoint};
+use kritzel_core::{
+    Background, Brush, Color, Document, Page, PageSize, Paper, Stroke, StrokePoint,
+};
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -33,6 +36,12 @@ const MAX_DOCUMENT_SIZE: u64 = 512 * 1024 * 1024;
 /// keeps a broken or hostile file from filling memory while the library
 /// lists it.
 const MAX_PREVIEW_SIZE: u64 = 4 * 1024 * 1024;
+
+/// Largest attached PDF that is read, in bytes.
+const MAX_PDF_SIZE: u64 = 1024 * 1024 * 1024;
+
+/// Most attached PDFs a notebook may have.
+const MAX_PDFS: u32 = 256;
 
 /// Largest page side accepted, in points (about 3.5 m).
 const MAX_PAGE_SIDE: f32 = 10_000.0;
@@ -80,6 +89,10 @@ fn damaged(reason: impl Into<String>) -> LoadError {
 struct FileDocument {
     version: u32,
     pages: Vec<FilePage>,
+    /// How many PDF files are attached, stored as `pdfs/0.pdf`, `pdfs/1.pdf`
+    /// and so on. Missing in files from before PDF import.
+    #[serde(default)]
+    pdfs: u32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -89,6 +102,10 @@ struct FilePage {
     /// Missing in files from before paper existed; those are blank.
     #[serde(default)]
     paper: FilePaper,
+    /// Index of the attached PDF and of the page in it, if the page shows
+    /// one underneath.
+    #[serde(default)]
+    background: Option<(u32, u32)>,
     strokes: Vec<FileStroke>,
 }
 
@@ -168,6 +185,19 @@ fn write_file(document: &Document, preview: Option<&[u8]>, path: &Path) -> io::R
     .map_err(io::Error::other)?;
     ciborium::into_writer(&to_file(document), &mut zip).map_err(io::Error::other)?;
 
+    // PDF files are compressed inside already. Note that every save writes
+    // them again, which takes time for large files.
+    for (index, pdf) in document.pdfs().iter().enumerate() {
+        zip.start_file(
+            pdf_entry(index),
+            SimpleFileOptions::default()
+                .compression_method(CompressionMethod::Stored)
+                .large_file(pdf.len() as u64 >= u32::MAX as u64),
+        )
+        .map_err(io::Error::other)?;
+        zip.write_all(pdf)?;
+    }
+
     if let Some(preview) = preview {
         // PNG is compressed already.
         zip.start_file(
@@ -220,28 +250,51 @@ fn load_from(file: impl Read + io::Seek) -> Result<Document, LoadError> {
         return Err(LoadError::NotANotebook);
     }
 
+    let bytes = read_entry(&mut zip, "document.cbor", MAX_DOCUMENT_SIZE)?;
+    let file = parse(&bytes)?;
+    if file.pdfs > MAX_PDFS {
+        return Err(damaged("too many PDF files"));
+    }
+    let pdfs = (0..file.pdfs as usize)
+        .map(|index| read_entry(&mut zip, &pdf_entry(index), MAX_PDF_SIZE).map(Arc::from))
+        .collect::<Result<_, _>>()?;
+    from_file(file, pdfs)
+}
+
+/// The name of the ZIP entry of the attached PDF at `index`.
+fn pdf_entry(index: usize) -> String {
+    format!("pdfs/{index}.pdf")
+}
+
+/// Reads the entry `name`, which must exist and be at most `limit` bytes.
+fn read_entry(
+    zip: &mut ZipArchive<impl Read + io::Seek>,
+    name: &str,
+    limit: u64,
+) -> Result<Vec<u8>, LoadError> {
     let mut entry = zip
-        .by_name("document.cbor")
-        .map_err(|_| damaged("document.cbor is missing"))?;
-    if entry.size() > MAX_DOCUMENT_SIZE {
-        return Err(damaged("document.cbor is too large"));
+        .by_name(name)
+        .map_err(|_| damaged(format!("{name} is missing")))?;
+    if entry.size() > limit {
+        return Err(damaged(format!("{name} is too large")));
     }
     let mut bytes = Vec::new();
     // The file was opened already, so a failure here means the compressed
     // data is broken.
     entry
         .by_ref()
-        .take(MAX_DOCUMENT_SIZE + 1)
+        .take(limit + 1)
         .read_to_end(&mut bytes)
-        .map_err(|error| damaged(format!("document.cbor cannot be unpacked: {error}")))?;
-    if bytes.len() as u64 > MAX_DOCUMENT_SIZE {
-        return Err(damaged("document.cbor is too large"));
+        .map_err(|error| damaged(format!("{name} cannot be unpacked: {error}")))?;
+    if bytes.len() as u64 > limit {
+        return Err(damaged(format!("{name} is too large")));
     }
-    parse(&bytes)
+    Ok(bytes)
 }
 
-/// Turns the bytes of `document.cbor` into a document.
-fn parse(bytes: &[u8]) -> Result<Document, LoadError> {
+/// Turns the bytes of `document.cbor` into the file's description of the
+/// document.
+fn parse(bytes: &[u8]) -> Result<FileDocument, LoadError> {
     let FileVersion { version } =
         ciborium::from_reader(bytes).map_err(|error| damaged(format!("no version: {error}")))?;
     if version > FORMAT_VERSION {
@@ -249,9 +302,7 @@ fn parse(bytes: &[u8]) -> Result<Document, LoadError> {
     }
     // Version 1 is the only one so far. Older versions will be migrated
     // here once there are any (roadmap E4.3).
-    let file: FileDocument =
-        ciborium::from_reader(bytes).map_err(|error| damaged(error.to_string()))?;
-    from_file(file)
+    ciborium::from_reader(bytes).map_err(|error| damaged(error.to_string()))
 }
 
 fn to_file(document: &Document) -> FileDocument {
@@ -267,12 +318,16 @@ fn to_file(document: &Document) -> FileDocument {
                 Paper::Squared => FilePaper::Squared,
                 Paper::Dotted => FilePaper::Dotted,
             },
+            background: page
+                .background
+                .map(|background| (background.pdf as u32, background.page as u32)),
             strokes: page.strokes.iter().map(stroke_to_file).collect(),
         })
         .collect();
     FileDocument {
         version: FORMAT_VERSION,
         pages,
+        pdfs: document.pdfs().len() as u32,
     }
 }
 
@@ -293,8 +348,9 @@ fn stroke_to_file(stroke: &Stroke) -> FileStroke {
     }
 }
 
-/// Checks the file content and turns it into a document.
-fn from_file(file: FileDocument) -> Result<Document, LoadError> {
+/// Checks the file content and turns it into a document, with the attached
+/// PDF files in `pdfs`.
+fn from_file(file: FileDocument, pdfs: Vec<Arc<[u8]>>) -> Result<Document, LoadError> {
     let mut pages = Vec::with_capacity(file.pages.len());
     for (number, file_page) in file.pages.into_iter().enumerate() {
         let size = PageSize {
@@ -312,6 +368,10 @@ fn from_file(file: FileDocument) -> Result<Document, LoadError> {
             FilePaper::Squared => Paper::Squared,
             FilePaper::Dotted => Paper::Dotted,
         };
+        page.background = file_page.background.map(|(pdf, page)| Background {
+            pdf: pdf as usize,
+            page: page as usize,
+        });
         for file_stroke in file_page.strokes {
             page.strokes
                 .push(stroke_from_file(file_stroke).ok_or_else(|| {
@@ -320,7 +380,8 @@ fn from_file(file: FileDocument) -> Result<Document, LoadError> {
         }
         pages.push(page);
     }
-    Document::from_pages(pages).ok_or_else(|| damaged("no pages"))
+    Document::from_parts(pages, pdfs)
+        .ok_or_else(|| damaged("no pages, or a page shows a PDF that is missing"))
 }
 
 /// The stroke, or `None` if a number is not finite or out of range.
@@ -352,6 +413,11 @@ fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The document in the bytes of a `document.cbor` without attached PDFs.
+    fn parse_document(bytes: &[u8]) -> Result<Document, LoadError> {
+        from_file(parse(bytes)?, Vec::new())
+    }
     use crate::test_dir::TestDir;
 
     fn sample_document() -> Document {
@@ -417,7 +483,10 @@ mod tests {
             version: 2,
             pages: "whatever".into(),
         });
-        assert!(matches!(parse(&bytes), Err(LoadError::NewerVersion(2))));
+        assert!(matches!(
+            parse_document(&bytes),
+            Err(LoadError::NewerVersion(2))
+        ));
     }
 
     #[test]
@@ -425,25 +494,32 @@ mod tests {
         let bytes = cbor(&FileDocument {
             version: 1,
             pages: Vec::new(),
+            pdfs: 0,
         });
-        assert!(matches!(parse(&bytes), Err(LoadError::Damaged(_))));
+        assert!(matches!(parse_document(&bytes), Err(LoadError::Damaged(_))));
     }
 
     #[test]
     fn invalid_numbers_are_damaged() {
         let mut file = to_file(&sample_document());
         file.pages[0].strokes[0].points[1].0 = f32::NAN;
-        assert!(matches!(parse(&cbor(&file)), Err(LoadError::Damaged(_))));
+        assert!(matches!(
+            parse_document(&cbor(&file)),
+            Err(LoadError::Damaged(_))
+        ));
 
         let mut file = to_file(&sample_document());
         file.pages[0].width = -1.0;
-        assert!(matches!(parse(&cbor(&file)), Err(LoadError::Damaged(_))));
+        assert!(matches!(
+            parse_document(&cbor(&file)),
+            Err(LoadError::Damaged(_))
+        ));
     }
 
     #[test]
     fn garbage_is_damaged_not_a_crash() {
         assert!(matches!(
-            parse(&[0xff, 0x00, 0x13]),
+            parse_document(&[0xff, 0x00, 0x13]),
             Err(LoadError::Damaged(_))
         ));
     }
@@ -491,7 +567,7 @@ mod tests {
                 strokes: Vec::new(),
             }],
         };
-        let document = parse(&cbor(&old)).unwrap();
+        let document = parse_document(&cbor(&old)).unwrap();
         assert_eq!(document.pages()[0].paper, Paper::Blank);
     }
 
@@ -549,7 +625,30 @@ mod tests {
         let mut random = Random(0x4b72_6974_7a65_6c21);
         for _ in 0..20_000 {
             let _ = load_from(io::Cursor::new(mutate(&file, &mut random)));
-            let _ = parse(&mutate(&cbor_bytes, &mut random));
+            let _ = parse_document(&mutate(&cbor_bytes, &mut random));
         }
+    }
+
+    #[test]
+    fn attached_pdfs_are_saved_and_opened() {
+        let dir = TestDir::new("pdfs");
+        let path = dir.0.join("slides.kritzel");
+        let mut page = Page::new(PageSize::A4);
+        page.background = Some(Background { pdf: 0, page: 2 });
+        let pdf: Arc<[u8]> = Arc::from(&b"%PDF-1.7 pretend"[..]);
+        let document = Document::from_parts(vec![page], vec![pdf]).unwrap();
+
+        save(&document, None, &path).unwrap();
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded.pages(), document.pages());
+        assert_eq!(loaded.pdfs(), document.pdfs());
+    }
+
+    #[test]
+    fn missing_pdf_is_damaged() {
+        let mut file = to_file(&sample_document());
+        file.pages[0].background = Some((0, 0));
+        let result = from_file(parse(&cbor(&file)).unwrap(), Vec::new());
+        assert!(matches!(result, Err(LoadError::Damaged(_))));
     }
 }
