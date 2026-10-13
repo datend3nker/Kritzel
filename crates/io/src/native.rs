@@ -11,7 +11,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use kritzel_core::{Brush, Color, Document, Page, PageSize, Stroke, StrokePoint};
+use kritzel_core::{Brush, Color, Document, Page, PageSize, Paper, Stroke, StrokePoint};
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -86,7 +86,20 @@ struct FileDocument {
 struct FilePage {
     width: f32,
     height: f32,
+    /// Missing in files from before paper existed; those are blank.
+    #[serde(default)]
+    paper: FilePaper,
     strokes: Vec<FileStroke>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+enum FilePaper {
+    #[default]
+    Blank,
+    Lined,
+    Squared,
+    Dotted,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -240,6 +253,12 @@ fn to_file(document: &Document) -> FileDocument {
         .map(|page| FilePage {
             width: page.size.width,
             height: page.size.height,
+            paper: match page.paper {
+                Paper::Blank => FilePaper::Blank,
+                Paper::Lined => FilePaper::Lined,
+                Paper::Squared => FilePaper::Squared,
+                Paper::Dotted => FilePaper::Dotted,
+            },
             strokes: page.strokes.iter().map(stroke_to_file).collect(),
         })
         .collect();
@@ -279,6 +298,12 @@ fn from_file(file: FileDocument) -> Result<Document, LoadError> {
             return Err(damaged(format!("page {number} has an invalid size")));
         }
         let mut page = Page::new(size);
+        page.paper = match file_page.paper {
+            FilePaper::Blank => Paper::Blank,
+            FilePaper::Lined => Paper::Lined,
+            FilePaper::Squared => Paper::Squared,
+            FilePaper::Dotted => Paper::Dotted,
+        };
         for file_stroke in file_page.strokes {
             page.strokes
                 .push(stroke_from_file(file_stroke).ok_or_else(|| {
@@ -322,7 +347,7 @@ mod tests {
     use crate::test_dir::TestDir;
 
     fn sample_document() -> Document {
-        let mut document = Document::new(PageSize::A4);
+        let mut document = Document::with_paper(PageSize::A4, Paper::Squared);
         let mut stroke = Stroke::new(3.0, Color::rgb(10, 20, 30));
         stroke.started_at_ms = 1_700_000_000_000;
         for (index, x) in [1.0, 2.0, 3.0].into_iter().enumerate() {
@@ -435,5 +460,30 @@ mod tests {
         save(&sample_document(), None, &path).unwrap();
         assert_eq!(read_preview(&path), None);
         assert_eq!(read_preview(&dir.0.join("missing.kritzel")), None);
+    }
+
+    #[test]
+    fn pages_without_paper_are_blank() {
+        #[derive(Serialize)]
+        struct OldPage {
+            width: f32,
+            height: f32,
+            strokes: Vec<FileStroke>,
+        }
+        #[derive(Serialize)]
+        struct OldDocument {
+            version: u32,
+            pages: Vec<OldPage>,
+        }
+        let old = OldDocument {
+            version: 1,
+            pages: vec![OldPage {
+                width: 100.0,
+                height: 100.0,
+                strokes: Vec::new(),
+            }],
+        };
+        let document = parse(&cbor(&old)).unwrap();
+        assert_eq!(document.pages()[0].paper, Paper::Blank);
     }
 }

@@ -299,6 +299,7 @@ mod imp {
                 raster.clear();
                 let document = self.document().borrow();
                 let page = &document.pages()[self.page_index.get()];
+                raster.draw_paper(page.size, page.paper);
                 let erased = state.erased.as_deref().unwrap_or_default();
                 // While the selection is dragged, it is drawn at its new
                 // place; the document changes only when the drag ends.
