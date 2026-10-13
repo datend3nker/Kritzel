@@ -4,6 +4,8 @@
 //! uses, so imported PDF pages and exported files line up without
 //! conversion. The origin is the top left corner of the page.
 
+use std::sync::Arc;
+
 use crate::Stroke;
 
 /// Width and height of a page, in points.
@@ -40,11 +42,22 @@ pub enum Paper {
     Dotted,
 }
 
+/// A page of a PDF file attached to the document, shown under everything on
+/// a page, for example lecture slides to write on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Background {
+    /// Index into `Document::pdfs`.
+    pub pdf: usize,
+    /// Index of the page in that PDF file, starting at 0.
+    pub page: usize,
+}
+
 /// One page of a document with everything written on it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Page {
     pub size: PageSize,
     pub paper: Paper,
+    pub background: Option<Background>,
     /// Strokes in the order they were drawn; later ones are on top.
     pub strokes: Vec<Stroke>,
 }
@@ -55,6 +68,7 @@ impl Page {
         Self {
             size,
             paper: Paper::Blank,
+            background: None,
             strokes: Vec::new(),
         }
     }
@@ -68,6 +82,10 @@ impl Page {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Document {
     pages: Vec<Page>,
+    /// PDF files attached to the document, unchanged, as backgrounds of
+    /// pages. Kept inside the notebook so it stays complete when the
+    /// original file is gone.
+    pdfs: Vec<Arc<[u8]>>,
     /// Changes that can be undone, the most recent last.
     undo: Vec<Change>,
     /// Undone changes that can be redone, the most recently undone last.
@@ -120,6 +138,7 @@ impl Document {
         page.paper = paper;
         Self {
             pages: vec![page],
+            pdfs: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
         }
@@ -129,14 +148,31 @@ impl Document {
     /// file, with an empty history. Returns `None` without pages, since a
     /// document always has one.
     pub fn from_pages(pages: Vec<Page>) -> Option<Self> {
-        if pages.is_empty() {
+        Self::from_parts(pages, Vec::new())
+    }
+
+    /// Creates a document from pages and the PDF files their backgrounds
+    /// come from, with an empty history. Returns `None` without pages, or if
+    /// a background refers to a PDF that is not there.
+    pub fn from_parts(pages: Vec<Page>, pdfs: Vec<Arc<[u8]>>) -> Option<Self> {
+        let backgrounds_exist = pages
+            .iter()
+            .filter_map(|page| page.background)
+            .all(|background| background.pdf < pdfs.len());
+        if pages.is_empty() || !backgrounds_exist {
             return None;
         }
         Some(Self {
             pages,
+            pdfs,
             undo: Vec::new(),
             redo: Vec::new(),
         })
+    }
+
+    /// The attached PDF files, see `Background`.
+    pub fn pdfs(&self) -> &[Arc<[u8]>] {
+        &self.pdfs
     }
 
     pub fn pages(&self) -> &[Page] {
@@ -455,5 +491,26 @@ mod tests {
         let document = Document::from_pages(vec![Page::new(PageSize::A4)]).unwrap();
         assert_eq!(document.pages().len(), 1);
         assert!(!document.can_undo());
+    }
+
+    #[test]
+    fn backgrounds_must_refer_to_an_attached_pdf() {
+        let mut page = Page::new(PageSize::A4);
+        page.background = Some(Background { pdf: 0, page: 3 });
+        assert!(Document::from_parts(vec![page.clone()], Vec::new()).is_none());
+
+        let pdf: Arc<[u8]> = Arc::from(&b"%PDF"[..]);
+        let document = Document::from_parts(vec![page], vec![pdf]).unwrap();
+        assert_eq!(document.pdfs().len(), 1);
+    }
+
+    #[test]
+    fn added_pages_have_no_background() {
+        let mut page = Page::new(PageSize::A4);
+        page.background = Some(Background { pdf: 0, page: 0 });
+        let pdf: Arc<[u8]> = Arc::from(&b"%PDF"[..]);
+        let mut document = Document::from_parts(vec![page], vec![pdf]).unwrap();
+        let added = document.add_page();
+        assert_eq!(document.pages()[added].background, None);
     }
 }
