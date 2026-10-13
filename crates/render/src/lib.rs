@@ -8,7 +8,8 @@
 
 use kritzel_core::{Brush, Page, PageSize, Paper, Stroke, StrokePoint};
 use tiny_skia::{
-    BlendMode, Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Transform,
+    BlendMode, Color, FillRule, FilterQuality, LineCap, LineJoin, Paint, PathBuilder, Pixmap,
+    PixmapPaint, PixmapRef, Transform,
 };
 
 /// Background color of the page.
@@ -93,6 +94,27 @@ impl Raster {
     /// Erases everything drawn so far.
     pub fn clear(&mut self) {
         self.pixmap.fill(PAPER);
+    }
+
+    /// Draws an image over the whole raster, stretched to fit, for example a
+    /// rendered PDF page as background. `pixels` are premultiplied RGBA,
+    /// 4 bytes per pixel, row by row. Does nothing if they do not match
+    /// `width` × `height`. Call right after `clear`, before paper and
+    /// strokes.
+    pub fn draw_background(&mut self, pixels: &[u8], width: u32, height: u32) {
+        let Some(image) = PixmapRef::from_bytes(pixels, width, height) else {
+            return;
+        };
+        let transform = Transform::from_scale(
+            self.width() as f32 / width as f32,
+            self.height() as f32 / height as f32,
+        );
+        let paint = PixmapPaint {
+            quality: FilterQuality::Bilinear,
+            ..Default::default()
+        };
+        self.pixmap
+            .draw_pixmap(0, 0, image, &paint, transform, None);
     }
 
     /// Draws the pattern of `paper` on a page of `size`. Call right after
@@ -476,5 +498,24 @@ mod tests {
         let grid = GRID_SPACING.round() as u32;
         assert!(has_ink(&raster, grid, grid));
         assert!(!has_ink(&raster, grid + 6, grid + 6));
+    }
+
+    #[test]
+    fn background_is_stretched_over_the_raster() {
+        // A 2 × 1 image: red on the left, blue on the right.
+        let pixels = [255, 0, 0, 255, 0, 0, 255, 255];
+        let mut raster = Raster::new(20, 10, 1.0).unwrap();
+        raster.draw_background(&pixels, 2, 1);
+        let left = raster.pixmap.pixel(2, 5).unwrap();
+        let right = raster.pixmap.pixel(17, 5).unwrap();
+        assert_eq!((left.red(), left.blue()), (255, 0));
+        assert_eq!((right.red(), right.blue()), (0, 255));
+    }
+
+    #[test]
+    fn background_of_the_wrong_size_is_ignored() {
+        let mut raster = Raster::new(4, 4, 1.0).unwrap();
+        raster.draw_background(&[0; 7], 2, 1);
+        assert!(!has_ink(&raster, 1, 1));
     }
 }
