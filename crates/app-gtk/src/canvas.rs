@@ -32,7 +32,7 @@ glib::wrapper! {
     /// The canvas widget. See the module comment.
     pub struct Canvas(ObjectSubclass<imp::Canvas>)
         @extends gtk::Widget,
-        @implements gtk::Buildable, gtk::ConstraintTarget;
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
 impl Canvas {
@@ -96,10 +96,9 @@ mod imp {
 
             // GestureStylus gives access to pressure and tilt. By default it
             // only reacts to tablet tools; turning that off lets a mouse draw
-            // as well, which helps when no pen is at hand. The property is
-            // set by name because the typed setter needs GTK 4.10 bindings.
+            // as well, which helps when no pen is at hand.
             let stylus = gtk::GestureStylus::new();
-            stylus.set_property("stylus-only", false);
+            stylus.set_stylus_only(false);
             stylus.connect_proximity(|gesture, x, y| log_pen_event(gesture, "proximity", x, y));
             stylus.connect_down(glib::clone!(
                 #[weak]
