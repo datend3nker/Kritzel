@@ -53,6 +53,13 @@ impl Raster {
         self.pixmap.data()
     }
 
+    /// The pixels as a PNG image, for example to store a page preview.
+    pub fn encode_png(&self) -> Vec<u8> {
+        self.pixmap
+            .encode_png()
+            .expect("encoding an in-memory pixmap as PNG does not fail")
+    }
+
     /// Erases everything drawn so far.
     pub fn clear(&mut self) {
         self.pixmap.fill(PAPER);
@@ -327,5 +334,12 @@ mod tests {
         );
         let marked = raster.pixmap.pixel(4, 10).unwrap();
         assert_eq!((marked.red(), marked.green(), marked.blue()), (255, 255, 0));
+    }
+
+    #[test]
+    fn encodes_as_png() {
+        let raster = Raster::new(4, 4, 1.0).unwrap();
+        let png = raster.encode_png();
+        assert_eq!(&png[1..4], b"PNG");
     }
 }
