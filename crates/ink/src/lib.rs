@@ -26,28 +26,29 @@ pub fn width_at(stroke: &Stroke, pressure: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kritzel_core::Color;
 
     #[test]
     fn full_pressure_gives_full_width() {
-        let stroke = Stroke::new(4.0);
+        let stroke = Stroke::new(4.0, Color::BLACK);
         assert_eq!(width_at(&stroke, 1.0), 4.0);
     }
 
     #[test]
     fn harder_pressure_gives_wider_line() {
-        let stroke = Stroke::new(4.0);
+        let stroke = Stroke::new(4.0, Color::BLACK);
         assert!(width_at(&stroke, 0.8) > width_at(&stroke, 0.2));
     }
 
     #[test]
     fn no_pressure_still_gives_visible_line() {
-        let stroke = Stroke::new(4.0);
+        let stroke = Stroke::new(4.0, Color::BLACK);
         assert_eq!(width_at(&stroke, 0.0), 4.0 * MIN_WIDTH_FACTOR);
     }
 
     #[test]
     fn pressure_out_of_range_is_clamped() {
-        let stroke = Stroke::new(4.0);
+        let stroke = Stroke::new(4.0, Color::BLACK);
         assert_eq!(width_at(&stroke, 1.5), width_at(&stroke, 1.0));
         assert_eq!(width_at(&stroke, -0.5), width_at(&stroke, 0.0));
     }

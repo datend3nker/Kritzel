@@ -83,6 +83,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Color;
 
     #[test]
     fn new_document_has_one_empty_page() {
@@ -103,7 +104,11 @@ mod tests {
     fn strokes_are_kept_on_their_page() {
         let mut document = Document::new(PageSize::A4);
         document.add_page();
-        document.page_mut(1).unwrap().strokes.push(Stroke::new(2.0));
+        document
+            .page_mut(1)
+            .unwrap()
+            .strokes
+            .push(Stroke::new(2.0, Color::BLACK));
         assert!(document.pages()[0].strokes.is_empty());
         assert_eq!(document.pages()[1].strokes.len(), 1);
     }

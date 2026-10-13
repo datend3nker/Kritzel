@@ -12,9 +12,6 @@ use tiny_skia::{Color, FillRule, LineCap, Paint, PathBuilder, Pixmap, Transform}
 /// Background color of the page.
 const PAPER: Color = Color::WHITE;
 
-/// Color of every stroke, until strokes get their own color.
-const INK: Color = Color::BLACK;
-
 /// A pixel buffer that strokes are drawn into.
 ///
 /// Strokes are given in logical units (for GTK: logical pixels). The raster
@@ -89,7 +86,7 @@ impl Raster {
         };
         self.pixmap.fill_path(
             &circle,
-            &ink_paint(),
+            &paint_for(stroke),
             FillRule::Winding,
             self.transform(),
             None,
@@ -116,7 +113,7 @@ impl Raster {
             ..Default::default()
         };
         self.pixmap
-            .stroke_path(&line, &ink_paint(), &style, self.transform(), None);
+            .stroke_path(&line, &paint_for(stroke), &style, self.transform(), None);
     }
 
     /// Converts logical units to device pixels.
@@ -125,9 +122,11 @@ impl Raster {
     }
 }
 
-fn ink_paint() -> Paint<'static> {
+/// The paint that fills the line of `stroke`.
+fn paint_for(stroke: &Stroke) -> Paint<'static> {
+    let color = stroke.color;
     let mut paint = Paint::default();
-    paint.set_color(INK);
+    paint.set_color_rgba8(color.red, color.green, color.blue, 255);
     paint
 }
 
@@ -158,7 +157,7 @@ mod tests {
     #[test]
     fn stroke_leaves_ink_along_its_line() {
         let mut raster = Raster::new(100, 20, 1.0).unwrap();
-        let mut stroke = Stroke::new(4.0);
+        let mut stroke = Stroke::new(4.0, kritzel_core::Color::BLACK);
         stroke.push(point(10.0, 10.0, 1.0));
         stroke.push(point(90.0, 10.0, 1.0));
 
@@ -171,10 +170,10 @@ mod tests {
     #[test]
     fn harder_pressure_draws_wider_line() {
         let mut raster = Raster::new(100, 40, 1.0).unwrap();
-        let mut light = Stroke::new(10.0);
+        let mut light = Stroke::new(10.0, kritzel_core::Color::BLACK);
         light.push(point(10.0, 10.0, 0.0));
         light.push(point(90.0, 10.0, 0.0));
-        let mut hard = Stroke::new(10.0);
+        let mut hard = Stroke::new(10.0, kritzel_core::Color::BLACK);
         hard.push(point(10.0, 30.0, 1.0));
         hard.push(point(90.0, 30.0, 1.0));
 
@@ -189,7 +188,7 @@ mod tests {
     #[test]
     fn scale_maps_logical_units_to_device_pixels() {
         let mut raster = Raster::new(200, 40, 2.0).unwrap();
-        let mut stroke = Stroke::new(2.0);
+        let mut stroke = Stroke::new(2.0, kritzel_core::Color::BLACK);
         stroke.push(point(10.0, 10.0, 1.0));
         stroke.push(point(90.0, 10.0, 1.0));
 
@@ -201,11 +200,23 @@ mod tests {
     #[test]
     fn single_point_draws_a_dot() {
         let mut raster = Raster::new(20, 20, 1.0).unwrap();
-        let mut stroke = Stroke::new(4.0);
+        let mut stroke = Stroke::new(4.0, kritzel_core::Color::BLACK);
         stroke.push(point(10.0, 10.0, 1.0));
 
         raster.draw_stroke_end(&stroke);
 
         assert!(has_ink(&raster, 10, 10));
+    }
+
+    #[test]
+    fn stroke_is_drawn_in_its_color() {
+        let mut raster = Raster::new(20, 20, 1.0).unwrap();
+        let mut stroke = Stroke::new(6.0, kritzel_core::Color::rgb(255, 0, 0));
+        stroke.push(point(2.0, 10.0, 1.0));
+        stroke.push(point(18.0, 10.0, 1.0));
+        raster.draw_stroke(&stroke);
+
+        let pixel = raster.pixmap.pixel(10, 10).unwrap();
+        assert_eq!((pixel.red(), pixel.green(), pixel.blue()), (255, 0, 0));
     }
 }

@@ -54,7 +54,7 @@ impl Canvas {
 mod imp {
     use std::cell::{Cell, OnceCell};
 
-    use kritzel_core::{PageSize, Stroke, StrokePoint};
+    use kritzel_core::{Color, PageSize, Stroke, StrokePoint};
     use kritzel_render::Raster;
 
     use super::*;
@@ -184,7 +184,7 @@ mod imp {
             if is_eraser(gesture) {
                 return;
             }
-            self.state.borrow_mut().current = Some(Stroke::new(STROKE_WIDTH));
+            self.state.borrow_mut().current = Some(Stroke::new(STROKE_WIDTH, Color::BLACK));
             self.add_point(gesture, x, y);
         }
 

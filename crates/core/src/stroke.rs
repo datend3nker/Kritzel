@@ -3,6 +3,22 @@
 //! Only the data lives here. How a stroke's width follows the pressure is
 //! ink logic and belongs to the `ink` crate.
 
+/// An opaque color in sRGB, 8 bits per channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Color {
+    pub red: u8,
+    pub green: u8,
+    pub blue: u8,
+}
+
+impl Color {
+    pub const BLACK: Color = Color::rgb(0, 0, 0);
+
+    pub const fn rgb(red: u8, green: u8, blue: u8) -> Self {
+        Self { red, green, blue }
+    }
+}
+
 /// One sampled position of the pen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StrokePoint {
@@ -17,14 +33,16 @@ pub struct StrokePoint {
 pub struct Stroke {
     /// Width of the line at full pressure.
     pub width: f32,
+    pub color: Color,
     pub points: Vec<StrokePoint>,
 }
 
 impl Stroke {
     /// Creates an empty stroke that is `width` wide at full pressure.
-    pub fn new(width: f32) -> Self {
+    pub fn new(width: f32, color: Color) -> Self {
         Self {
             width,
+            color,
             points: Vec::new(),
         }
     }
