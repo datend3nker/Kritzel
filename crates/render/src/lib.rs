@@ -6,7 +6,7 @@
 //! (roadmap E2.3); the backend is decided in ADR 0006
 //! (`docs/decisions/0006-platforms-and-portable-rendering.md`).
 
-use kritzel_ink::{Stroke, StrokePoint};
+use kritzel_core::{Stroke, StrokePoint};
 use tiny_skia::{Color, FillRule, LineCap, Paint, PathBuilder, Pixmap, Transform};
 
 /// Background color of the page.
@@ -83,7 +83,7 @@ impl Raster {
 
     /// Draws a round dot, so a stroke is visible even before the pen moves.
     fn draw_dot(&mut self, stroke: &Stroke, point: StrokePoint) {
-        let radius = stroke.width_at(point.pressure) / 2.0;
+        let radius = kritzel_ink::width_at(stroke, point.pressure) / 2.0;
         let Some(circle) = PathBuilder::from_circle(point.x, point.y, radius) else {
             return;
         };
@@ -111,7 +111,7 @@ impl Raster {
         };
 
         let style = tiny_skia::Stroke {
-            width: stroke.width_at((from.pressure + to.pressure) / 2.0),
+            width: kritzel_ink::width_at(stroke, (from.pressure + to.pressure) / 2.0),
             line_cap: LineCap::Round,
             ..Default::default()
         };

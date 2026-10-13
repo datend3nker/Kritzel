@@ -18,5 +18,5 @@ adw = { package = "libadwaita", version = "0.9", features = ["v1_4"] }
 # `gettext-system` uses the gettext built into glibc instead of compiling a
 # bundled copy.
 gettext-rs = { version = "0.8", features = ["gettext-system"] }
-kritzel-ink = { path = "../ink" }
+kritzel-core = { path = "../core" }
 kritzel-render = { path = "../render" }

@@ -40,7 +40,7 @@ impl Canvas {
 mod imp {
     use std::cell::RefCell;
 
-    use kritzel_ink::{Stroke, StrokePoint};
+    use kritzel_core::{Stroke, StrokePoint};
     use kritzel_render::Raster;
 
     use super::*;

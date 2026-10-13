@@ -472,7 +472,7 @@ name = "kritzel-app-gtk"
 version = "0.0.0"
 dependencies = [
  "gettext-rs",
- "kritzel-ink",
+ "kritzel-core",
  "kritzel-render",
  "libadwaita",
 ]
@@ -484,11 +484,15 @@ version = "0.0.0"
 [[package]]
 name = "kritzel-ink"
 version = "0.0.0"
+dependencies = [
+ "kritzel-core",
+]
 
 [[package]]
 name = "kritzel-render"
 version = "0.0.0"
 dependencies = [
+ "kritzel-core",
  "kritzel-ink",
  "tiny-skia",
 ]
