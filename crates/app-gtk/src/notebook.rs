@@ -41,6 +41,12 @@ pub struct Notebook {
     /// enabled while there is something to undo or redo.
     undo_action: gio::SimpleAction,
     redo_action: gio::SimpleAction,
+    /// The action `notebook.delete-selection`, enabled while strokes are
+    /// selected.
+    delete_action: gio::SimpleAction,
+    /// The page that holds the lasso selection. Only one page has a
+    /// selection at a time.
+    selection_owner: RefCell<Option<glib::WeakRef<Canvas>>>,
     /// Called after every change to the document, see `connect_changed`.
     listeners: RefCell<Vec<Listener>>,
 }
@@ -60,6 +66,34 @@ impl Notebook {
         for listener in self.listeners.borrow().iter() {
             listener(changed);
         }
+    }
+
+    /// Makes `canvas` the page with the selection, and clears the selection
+    /// on the page that had it before.
+    pub fn take_selection(&self, canvas: &Canvas) {
+        let previous = self.selection_owner.replace(Some(canvas.downgrade()));
+        if let Some(previous) = previous.and_then(|weak| weak.upgrade())
+            && previous != *canvas
+        {
+            previous.clear_selection();
+        }
+    }
+
+    /// Clears the selection, wherever it is.
+    pub fn clear_selection(&self) {
+        let owner = self
+            .selection_owner
+            .borrow()
+            .as_ref()
+            .and_then(|weak| weak.upgrade());
+        if let Some(owner) = owner {
+            owner.clear_selection();
+        }
+    }
+
+    /// Enables deleting the selection while there is one.
+    pub fn selection_changed(&self, has_selection: bool) {
+        self.delete_action.set_enabled(has_selection);
     }
 
     /// Calls `listener` after every change to the document.
@@ -82,10 +116,13 @@ pub fn new(document: Document) -> adw::ToolbarView {
         debug_overlay: debug::options().overlay.then(debug::new_overlay_label),
         undo_action: gio::SimpleAction::new("undo", None),
         redo_action: gio::SimpleAction::new("redo", None),
+        delete_action: gio::SimpleAction::new("delete-selection", None),
+        selection_owner: RefCell::default(),
         listeners: RefCell::default(),
     });
     notebook.undo_action.set_enabled(false);
     notebook.redo_action.set_enabled(false);
+    notebook.delete_action.set_enabled(false);
 
     let pages = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -138,14 +175,11 @@ pub fn new(document: Document) -> adw::ToolbarView {
         .css_classes(["notebook-desk"])
         .build();
     add_zoom_controllers(&notebook, &pages, &scrolled);
-    let content: gtk::Widget = match &notebook.debug_overlay {
-        Some(label) => {
-            let overlay = gtk::Overlay::builder().child(&scrolled).build();
-            overlay.add_overlay(label);
-            overlay.upcast()
-        }
-        None => scrolled.clone().upcast(),
-    };
+    let content = gtk::Overlay::builder().child(&scrolled).build();
+    content.add_overlay(&selection_bar(&notebook));
+    if let Some(label) = &notebook.debug_overlay {
+        content.add_overlay(label);
+    }
 
     let page_list = sidebar::new(&notebook, {
         let pages = pages.clone();
@@ -171,6 +205,39 @@ pub fn new(document: Document) -> adw::ToolbarView {
     view
 }
 
+/// A floating button at the bottom of the pages that deletes the selection.
+/// It slides in while strokes are selected; on a tablet there may be no
+/// Delete key.
+fn selection_bar(notebook: &Notebook) -> gtk::Revealer {
+    let delete = gtk::Button::builder()
+        .child(
+            &adw::ButtonContent::builder()
+                .icon_name("user-trash-symbolic")
+                .label(gettext("Delete"))
+                .build(),
+        )
+        .action_name("notebook.delete-selection")
+        .css_classes(["pill", "osd"])
+        .build();
+    let revealer = gtk::Revealer::builder()
+        .child(&delete)
+        .transition_type(gtk::RevealerTransitionType::SlideUp)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::End)
+        .margin_bottom(24)
+        .reveal_child(false)
+        .build();
+    let weak_revealer = revealer.downgrade();
+    notebook
+        .delete_action
+        .connect_enabled_notify(move |action| {
+            if let Some(revealer) = weak_revealer.upgrade() {
+                revealer.set_reveal_child(action.is_enabled());
+            }
+        });
+    revealer
+}
+
 /// A header bar button that triggers `action`.
 fn history_button(icon_name: &str, label: &str, action: &str) -> gtk::Button {
     let button = gtk::Button::builder()
@@ -185,10 +252,25 @@ fn history_button(icon_name: &str, label: &str, action: &str) -> gtk::Button {
 /// Connects the undo and redo actions to the document and the pages, and
 /// adds their keyboard shortcuts to `view`.
 fn add_history_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::ToolbarView) {
+    notebook.delete_action.connect_activate({
+        let notebook = notebook.clone();
+        move |_, _| {
+            let owner = notebook
+                .selection_owner
+                .borrow()
+                .as_ref()
+                .and_then(|weak| weak.upgrade());
+            if let Some(owner) = owner {
+                owner.delete_selection();
+            }
+        }
+    });
     notebook.undo_action.connect_activate({
         let notebook = notebook.clone();
         let pages = pages.clone();
         move |_, _| {
+            // The selection would point at the wrong strokes afterwards.
+            notebook.clear_selection();
             let changed = notebook.document.borrow_mut().undo();
             show_change(&notebook, &pages, changed);
         }
@@ -197,6 +279,7 @@ fn add_history_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::To
         let notebook = notebook.clone();
         let pages = pages.clone();
         move |_, _| {
+            notebook.clear_selection();
             let changed = notebook.document.borrow_mut().redo();
             show_change(&notebook, &pages, changed);
         }
@@ -204,6 +287,7 @@ fn add_history_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::To
     let actions = gio::SimpleActionGroup::new();
     actions.add_action(&notebook.undo_action);
     actions.add_action(&notebook.redo_action);
+    actions.add_action(&notebook.delete_action);
     view.insert_action_group("notebook", Some(&actions));
 
     // Global scope: the shortcuts work wherever the focus is in the window,
@@ -214,6 +298,8 @@ fn add_history_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::To
         ("<Control>z", "notebook.undo"),
         ("<Control><Shift>z", "notebook.redo"),
         ("<Control>y", "notebook.redo"),
+        ("Delete", "notebook.delete-selection"),
+        ("BackSpace", "notebook.delete-selection"),
     ] {
         shortcuts.add_shortcut(gtk::Shortcut::new(
             gtk::ShortcutTrigger::parse_string(trigger),
