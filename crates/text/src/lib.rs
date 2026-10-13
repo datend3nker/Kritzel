@@ -6,6 +6,7 @@
 //! code blocks. Everything else shows as plain text. A single line break
 //! breaks the line, as people expect in notes.
 
+use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 use cosmic_text::{
@@ -46,8 +47,31 @@ pub struct Layout {
 static FONTS: LazyLock<Mutex<(FontSystem, SwashCache)>> =
     LazyLock::new(|| Mutex::new((FontSystem::new(), SwashCache::new())));
 
+/// Layouts made recently, by text and width. Pages are drawn again often,
+/// for example after every stroke, while their text rarely changes.
+static LAYOUTS: LazyLock<Mutex<HashMap<(String, u32), Layout>>> = LazyLock::new(Mutex::default);
+
+/// How many layouts `LAYOUTS` keeps before it starts over.
+const MAX_CACHED_LAYOUTS: usize = 256;
+
 /// Lays out `markdown` to wrap at `width` points.
 pub fn layout(markdown: &str, width: f32) -> Layout {
+    let key = (markdown.to_owned(), width.to_bits());
+    let mut layouts = LAYOUTS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(layout) = layouts.get(&key) {
+        return layout.clone();
+    }
+    let layout = layout_uncached(markdown, width);
+    if layouts.len() >= MAX_CACHED_LAYOUTS {
+        layouts.clear();
+    }
+    layouts.insert(key, layout.clone());
+    layout
+}
+
+fn layout_uncached(markdown: &str, width: f32) -> Layout {
     let spans = spans(markdown);
     let mut guard = FONTS
         .lock()

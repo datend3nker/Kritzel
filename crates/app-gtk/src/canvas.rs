@@ -343,6 +343,7 @@ mod imp {
                     None => Vec::new(),
                 };
                 raster.draw_strokes(kept.chain(&moved).chain(&state.current));
+                raster.draw_texts(&page.texts);
             }
             state.texture = None;
             self.obj().queue_draw();

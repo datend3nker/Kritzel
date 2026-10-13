@@ -8,8 +8,9 @@
 
 use kritzel_core::{
     Brush, Color as PageColor, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Page,
-    PageSize, Paper, Stroke, StrokePoint,
+    PageSize, Paper, Stroke, StrokePoint, TextBox,
 };
+use kritzel_text::PathCommand;
 use tiny_skia::{
     BlendMode, Color, FillRule, FilterQuality, LineCap, LineJoin, Paint, PathBuilder, Pixmap,
     PixmapPaint, PixmapRef, Transform,
@@ -58,6 +59,7 @@ impl Raster {
         }
         raster.draw_paper(page.size, page.paper);
         raster.draw_strokes(&page.strokes);
+        raster.draw_texts(&page.texts);
         Some(raster)
     }
 
@@ -139,6 +141,38 @@ impl Raster {
         if let Some(path) = dots.finish() {
             self.pixmap
                 .fill_path(&path, &paint, FillRule::Winding, self.transform(), None);
+        }
+    }
+
+    /// Draws text boxes in ink black, on top of everything drawn so far.
+    pub fn draw_texts(&mut self, texts: &[TextBox]) {
+        let mut paint = Paint::default();
+        paint.set_color(Color::BLACK);
+        for text in texts {
+            let layout = kritzel_text::layout(&text.markdown, text.width);
+            let mut builder = PathBuilder::new();
+            for command in &layout.outline {
+                match *command {
+                    PathCommand::MoveTo(x, y) => builder.move_to(text.x + x, text.y + y),
+                    PathCommand::LineTo(x, y) => builder.line_to(text.x + x, text.y + y),
+                    PathCommand::QuadTo(cx, cy, x, y) => {
+                        builder.quad_to(text.x + cx, text.y + cy, text.x + x, text.y + y)
+                    }
+                    PathCommand::CurveTo(ax, ay, bx, by, x, y) => builder.cubic_to(
+                        text.x + ax,
+                        text.y + ay,
+                        text.x + bx,
+                        text.y + by,
+                        text.x + x,
+                        text.y + y,
+                    ),
+                    PathCommand::Close => builder.close(),
+                }
+            }
+            if let Some(path) = builder.finish() {
+                self.pixmap
+                    .fill_path(&path, &paint, FillRule::Winding, self.transform(), None);
+            }
         }
     }
 
@@ -497,5 +531,22 @@ mod tests {
         let mut raster = Raster::new(4, 4, 1.0).unwrap();
         raster.draw_background(&[0; 7], 2, 1);
         assert!(!has_ink(&raster, 1, 1));
+    }
+
+    #[test]
+    fn text_boxes_are_drawn() {
+        let mut raster = Raster::new(200, 60, 1.0).unwrap();
+        raster.draw_texts(&[TextBox {
+            x: 10.0,
+            y: 10.0,
+            width: 180.0,
+            markdown: "# MMMM".to_owned(),
+        }]);
+        let inked = (0..200)
+            .flat_map(|x| (0..60).map(move |y| (x, y)))
+            .filter(|&(x, y)| has_ink(&raster, x, y))
+            .count();
+        assert!(inked > 50, "only {inked} pixels inked");
+        assert!(!has_ink(&raster, 5, 5));
     }
 }
