@@ -269,9 +269,13 @@ fn is_eraser(gesture: &gtk::GestureStylus) -> bool {
 /// Axes the device does not report are logged as `None`. `x` and `y` are in
 /// widget coordinates (logical pixels).
 fn log_pen_event(gesture: &gtk::GestureStylus, phase: &str, x: f64, y: f64) {
+    // GTK merges the motion events of one frame into one. The backlog holds
+    // the merged ones; its size tells how many samples drawing misses
+    // without reading it, which matters for the latency work in E2.4.
+    let backlog = gesture.backlog().map_or(0, |events| events.len());
     glib::g_debug!(
         LOG_DOMAIN,
-        "pen {}: x={:.1} y={:.1} pressure={:?} tilt=({:?}, {:?}) tool={:?} eraser={}",
+        "pen {}: x={:.1} y={:.1} pressure={:?} tilt=({:?}, {:?}) tool={:?} eraser={} backlog={}",
         phase,
         x,
         y,
@@ -280,5 +284,6 @@ fn log_pen_event(gesture: &gtk::GestureStylus, phase: &str, x: f64, y: f64) {
         gesture.axis(gdk::AxisUse::Ytilt),
         gesture.device_tool().map(|tool| tool.tool_type()),
         is_eraser(gesture),
+        backlog,
     );
 }
