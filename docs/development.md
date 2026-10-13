@@ -48,6 +48,20 @@ pressure axis and always draws at full width. Fingers on a touch screen
 never draw; they scroll the pages, and two fingers zoom. Without a touch
 screen, hold Ctrl and turn the scroll wheel to zoom.
 
+## Debug tools
+
+Debug tools are switched on with `KRITZEL_DEBUG`, a comma-separated list:
+
+```sh
+KRITZEL_DEBUG=stylus cargo run
+```
+
+- **`stylus`:** the mouse acts as a pen, for working without a tablet (for
+  example under WSL). Keys `1` to `9` set the pressure to 10 % to 90 %, `0`
+  to 100 %, and `e` switches between the tip and the eraser end. Kritzel
+  treats these samples exactly like those of a real pen; only GTK's own
+  tablet handling is skipped. Tilt is not simulated.
+
 ## Everyday commands
 
 ```sh

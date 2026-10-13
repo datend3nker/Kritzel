@@ -4,6 +4,7 @@
 //! and the only one that produces user-visible text.
 
 mod canvas;
+mod debug;
 mod library;
 mod notebook;
 mod pen;
@@ -91,6 +92,9 @@ fn build_window(app: &adw::Application) {
         .default_height(600)
         .content(&navigation)
         .build();
+    if debug::options().simulate_stylus {
+        debug::add_simulator_keys(&window);
+    }
     window.present();
 }
 

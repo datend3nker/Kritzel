@@ -3,9 +3,12 @@
 //! GTK delivers pen input through `GestureStylus`. The canvas does not read
 //! the gesture itself; it gets a `PenSample` built here. Everything after
 //! this point treats every source the same way, so a source that is not a
-//! real pen only has to produce samples.
+//! real pen only has to produce samples, like the stylus simulator in
+//! `debug.rs`.
 
 use adw::gtk::{self, gdk, prelude::*};
+
+use crate::debug;
 
 /// What produced a sample.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +17,8 @@ pub enum Device {
     Stylus,
     /// A mouse or touchpad.
     Mouse,
+    /// The mouse acting as a pen, see `debug::simulate_stylus`.
+    SimulatedStylus,
 }
 
 /// One position of the pen with everything the device reported about it.
@@ -37,6 +42,8 @@ pub struct PenSample {
 
 impl PenSample {
     /// Reads the current event of `gesture` at (`x`, `y`).
+    ///
+    /// With the stylus simulator on, mouse samples come back as pen samples.
     pub fn from_gesture(gesture: &gtk::GestureStylus, x: f64, y: f64) -> Self {
         let tool = gesture.device_tool().map(|tool| tool.tool_type());
         let source = gesture.current_event_device().map(|device| device.source());
@@ -50,7 +57,7 @@ impl PenSample {
         let tilt = gesture
             .axis(gdk::AxisUse::Xtilt)
             .zip(gesture.axis(gdk::AxisUse::Ytilt));
-        Self {
+        let sample = Self {
             x,
             y,
             pressure: gesture.axis(gdk::AxisUse::Pressure),
@@ -58,6 +65,11 @@ impl PenSample {
             eraser: tool == Some(gdk::DeviceToolType::Eraser),
             device,
             backlog: gesture.backlog().map_or(0, |events| events.len()),
+        };
+        if sample.device == Device::Mouse && debug::options().simulate_stylus {
+            debug::simulate_stylus(sample)
+        } else {
+            sample
         }
     }
 
