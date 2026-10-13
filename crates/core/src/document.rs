@@ -45,13 +45,45 @@ impl Page {
     }
 }
 
-/// A notebook: a list of pages.
+/// A notebook: a list of pages, and the history of changes to undo and redo.
 ///
 /// A document always has at least one page, so there is always somewhere to
-/// write.
+/// write. Every change goes through a method of `Document`, so it is
+/// recorded and can be undone.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Document {
     pages: Vec<Page>,
+    /// Changes that can be undone, the most recent last.
+    undo: Vec<Change>,
+    /// Undone changes that can be redone, the most recently undone last.
+    /// Cleared by every new change.
+    redo: Vec<Change>,
+}
+
+/// One change to a document, with everything needed to apply and revert it.
+#[derive(Debug, Clone, PartialEq)]
+enum Change {
+    /// An empty page was added at the end.
+    AddPage { size: PageSize },
+    /// A stroke was added on top of `page`.
+    AddStroke { page: usize, stroke: Stroke },
+    /// Strokes were removed from `page`. Each comes with the index it had,
+    /// in ascending order, so they can be put back in their place.
+    RemoveStrokes {
+        page: usize,
+        removed: Vec<(usize, Stroke)>,
+    },
+}
+
+/// What undo or redo changed, so a view knows what to update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Changed {
+    /// The page at this index was added.
+    PageAdded(usize),
+    /// The page at this index was removed.
+    PageRemoved(usize),
+    /// Strokes on the page at this index changed.
+    Page(usize),
 }
 
 impl Document {
@@ -59,6 +91,8 @@ impl Document {
     pub fn new(page_size: PageSize) -> Self {
         Self {
             pages: vec![Page::new(page_size)],
+            undo: Vec::new(),
+            redo: Vec::new(),
         }
     }
 
@@ -66,17 +100,117 @@ impl Document {
         &self.pages
     }
 
-    /// The page at `index`, or `None` if there is no such page.
-    pub fn page_mut(&mut self, index: usize) -> Option<&mut Page> {
-        self.pages.get_mut(index)
-    }
-
     /// Adds an empty page at the end, with the size of the last page, and
     /// returns its index.
     pub fn add_page(&mut self) -> usize {
         let size = self.pages.last().expect("a document has a page").size;
-        self.pages.push(Page::new(size));
+        self.record(Change::AddPage { size });
         self.pages.len() - 1
+    }
+
+    /// Adds `stroke` on top of the page at `page`.
+    ///
+    /// Panics if there is no such page.
+    pub fn add_stroke(&mut self, page: usize, stroke: Stroke) {
+        assert!(page < self.pages.len(), "no page {page}");
+        self.record(Change::AddStroke { page, stroke });
+    }
+
+    /// Removes the strokes at `indices` from the page at `page`, as one
+    /// change. Indices may come in any order; duplicates count once. Does
+    /// nothing if `indices` is empty.
+    ///
+    /// Panics if there is no such page or stroke.
+    pub fn remove_strokes(&mut self, page: usize, indices: &[usize]) {
+        let mut indices = indices.to_vec();
+        indices.sort_unstable();
+        indices.dedup();
+        if indices.is_empty() {
+            return;
+        }
+        let strokes = &self.pages[page].strokes;
+        let removed = indices
+            .into_iter()
+            .map(|index| (index, strokes[index].clone()))
+            .collect();
+        self.record(Change::RemoveStrokes { page, removed });
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Reverts the most recent change. Returns what changed, or `None` if
+    /// there is nothing to undo.
+    pub fn undo(&mut self) -> Option<Changed> {
+        let change = self.undo.pop()?;
+        let changed = self.revert(&change);
+        self.redo.push(change);
+        Some(changed)
+    }
+
+    /// Applies the most recently undone change again. Returns what changed,
+    /// or `None` if there is nothing to redo.
+    pub fn redo(&mut self) -> Option<Changed> {
+        let change = self.redo.pop()?;
+        let changed = self.apply(&change);
+        self.undo.push(change);
+        Some(changed)
+    }
+
+    /// Applies a new change and makes it undoable. Anything undone before
+    /// can no longer be redone.
+    fn record(&mut self, change: Change) {
+        self.apply(&change);
+        self.undo.push(change);
+        self.redo.clear();
+    }
+
+    fn apply(&mut self, change: &Change) -> Changed {
+        match change {
+            Change::AddPage { size } => {
+                self.pages.push(Page::new(*size));
+                Changed::PageAdded(self.pages.len() - 1)
+            }
+            Change::AddStroke { page, stroke } => {
+                self.pages[*page].strokes.push(stroke.clone());
+                Changed::Page(*page)
+            }
+            Change::RemoveStrokes { page, removed } => {
+                // From the back, so the remaining indices stay valid.
+                let strokes = &mut self.pages[*page].strokes;
+                for (index, _) in removed.iter().rev() {
+                    strokes.remove(*index);
+                }
+                Changed::Page(*page)
+            }
+        }
+    }
+
+    /// Undoes `change`. The document must be in the state right after it.
+    fn revert(&mut self, change: &Change) -> Changed {
+        match change {
+            Change::AddPage { .. } => {
+                self.pages.pop();
+                Changed::PageRemoved(self.pages.len())
+            }
+            Change::AddStroke { page, .. } => {
+                self.pages[*page].strokes.pop();
+                Changed::Page(*page)
+            }
+            Change::RemoveStrokes { page, removed } => {
+                // From the front, so each stroke lands at its old index.
+                let strokes = &mut self.pages[*page].strokes;
+                for (index, stroke) in removed {
+                    strokes.insert(*index, stroke.clone());
+                }
+                Changed::Page(*page)
+            }
+        }
     }
 }
 
@@ -85,11 +219,25 @@ mod tests {
     use super::*;
     use crate::Color;
 
+    fn stroke(width: f32) -> Stroke {
+        Stroke::new(width, Color::BLACK)
+    }
+
+    fn widths(document: &Document, page: usize) -> Vec<f32> {
+        document.pages()[page]
+            .strokes
+            .iter()
+            .map(|stroke| stroke.width)
+            .collect()
+    }
+
     #[test]
     fn new_document_has_one_empty_page() {
         let document = Document::new(PageSize::A4);
         assert_eq!(document.pages().len(), 1);
         assert!(document.pages()[0].strokes.is_empty());
+        assert!(!document.can_undo());
+        assert!(!document.can_redo());
     }
 
     #[test]
@@ -104,18 +252,69 @@ mod tests {
     fn strokes_are_kept_on_their_page() {
         let mut document = Document::new(PageSize::A4);
         document.add_page();
-        document
-            .page_mut(1)
-            .unwrap()
-            .strokes
-            .push(Stroke::new(2.0, Color::BLACK));
+        document.add_stroke(1, stroke(2.0));
         assert!(document.pages()[0].strokes.is_empty());
-        assert_eq!(document.pages()[1].strokes.len(), 1);
+        assert_eq!(widths(&document, 1), [2.0]);
     }
 
     #[test]
-    fn missing_page_is_none() {
+    fn undo_and_redo_a_stroke() {
         let mut document = Document::new(PageSize::A4);
-        assert!(document.page_mut(1).is_none());
+        document.add_stroke(0, stroke(1.0));
+
+        assert_eq!(document.undo(), Some(Changed::Page(0)));
+        assert!(document.pages()[0].strokes.is_empty());
+        assert!(document.can_redo());
+
+        assert_eq!(document.redo(), Some(Changed::Page(0)));
+        assert_eq!(widths(&document, 0), [1.0]);
+    }
+
+    #[test]
+    fn undo_and_redo_a_page() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_page();
+        assert_eq!(document.undo(), Some(Changed::PageRemoved(1)));
+        assert_eq!(document.pages().len(), 1);
+        assert_eq!(document.redo(), Some(Changed::PageAdded(1)));
+        assert_eq!(document.pages().len(), 2);
+    }
+
+    #[test]
+    fn removed_strokes_come_back_in_their_place() {
+        let mut document = Document::new(PageSize::A4);
+        for width in [1.0, 2.0, 3.0, 4.0] {
+            document.add_stroke(0, stroke(width));
+        }
+        document.remove_strokes(0, &[3, 1, 1]);
+        assert_eq!(widths(&document, 0), [1.0, 3.0]);
+
+        document.undo();
+        assert_eq!(widths(&document, 0), [1.0, 2.0, 3.0, 4.0]);
+        document.redo();
+        assert_eq!(widths(&document, 0), [1.0, 3.0]);
+    }
+
+    #[test]
+    fn removing_nothing_is_not_a_change() {
+        let mut document = Document::new(PageSize::A4);
+        document.remove_strokes(0, &[]);
+        assert!(!document.can_undo());
+    }
+
+    #[test]
+    fn a_new_change_clears_redo() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_stroke(0, stroke(1.0));
+        document.undo();
+        document.add_stroke(0, stroke(2.0));
+        assert!(!document.can_redo());
+        assert_eq!(document.redo(), None);
+    }
+
+    #[test]
+    fn nothing_to_undo_gives_none() {
+        let mut document = Document::new(PageSize::A4);
+        assert_eq!(document.undo(), None);
     }
 }

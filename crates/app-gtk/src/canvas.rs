@@ -243,11 +243,9 @@ mod imp {
             self.add_point(sample);
 
             if let Some(stroke) = self.state.borrow_mut().current.take() {
-                let mut document = self.document().borrow_mut();
-                let page = document
-                    .page_mut(self.page_index.get())
-                    .expect("the page of a canvas exists");
-                page.strokes.push(stroke);
+                self.document()
+                    .borrow_mut()
+                    .add_stroke(self.page_index.get(), stroke);
             }
         }
 
