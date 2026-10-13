@@ -6,7 +6,16 @@ set -eu
 
 # Only file names, no line numbers: otherwise every edit that moves code
 # would change the template.
-xgettext --language=Rust --from-code=UTF-8 --keyword=gettext \
+#
+# The sources are read as C: Rust support needs gettext 0.24, but Ubuntu
+# 26.04 ships 0.23. Plain `gettext("…")` calls look the same in both
+# languages. Lifetimes like `'static` cause harmless warnings about
+# character constants. Raw strings (`r"…"`) are not understood, so do not
+# use them for translatable text.
+#
+# `--force-po` writes the template even when no string is left; otherwise
+# the old template would silently stay in place.
+xgettext --language=C --from-code=UTF-8 --keyword=gettext --force-po \
     --add-comments=Translators: --add-location=file \
     --package-name=Kritzel \
     --msgid-bugs-address=https://github.com/datend3nker/Kritzel/issues \
