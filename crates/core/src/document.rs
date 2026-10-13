@@ -73,6 +73,13 @@ enum Change {
         page: usize,
         removed: Vec<(usize, Stroke)>,
     },
+    /// The strokes at `indices` on `page` were moved by (`dx`, `dy`).
+    MoveStrokes {
+        page: usize,
+        indices: Vec<usize>,
+        dx: f32,
+        dy: f32,
+    },
 }
 
 /// What undo or redo changed, so a view knows what to update.
@@ -136,6 +143,32 @@ impl Document {
         self.record(Change::RemoveStrokes { page, removed });
     }
 
+    /// Moves the strokes at `indices` on the page at `page` by (`dx`, `dy`)
+    /// points, as one change. Duplicates count once. Does nothing if
+    /// `indices` is empty or the distance is zero.
+    ///
+    /// Panics if there is no such page or stroke.
+    pub fn move_strokes(&mut self, page: usize, indices: &[usize], dx: f32, dy: f32) {
+        let mut indices = indices.to_vec();
+        indices.sort_unstable();
+        indices.dedup();
+        if indices.is_empty() || (dx == 0.0 && dy == 0.0) {
+            return;
+        }
+        assert!(
+            indices
+                .iter()
+                .all(|&index| index < self.pages[page].strokes.len()),
+            "no such stroke on page {page}"
+        );
+        self.record(Change::MoveStrokes {
+            page,
+            indices,
+            dx,
+            dy,
+        });
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
@@ -188,6 +221,15 @@ impl Document {
                 }
                 Changed::Page(*page)
             }
+            Change::MoveStrokes {
+                page,
+                indices,
+                dx,
+                dy,
+            } => {
+                self.shift(*page, indices, *dx, *dy);
+                Changed::Page(*page)
+            }
         }
     }
 
@@ -209,6 +251,26 @@ impl Document {
                     strokes.insert(*index, stroke.clone());
                 }
                 Changed::Page(*page)
+            }
+            Change::MoveStrokes {
+                page,
+                indices,
+                dx,
+                dy,
+            } => {
+                self.shift(*page, indices, -dx, -dy);
+                Changed::Page(*page)
+            }
+        }
+    }
+
+    /// Moves every point of the strokes at `indices` by (`dx`, `dy`).
+    fn shift(&mut self, page: usize, indices: &[usize], dx: f32, dy: f32) {
+        let strokes = &mut self.pages[page].strokes;
+        for &index in indices {
+            for point in &mut strokes[index].points {
+                point.x += dx;
+                point.y += dy;
             }
         }
     }
@@ -316,5 +378,33 @@ mod tests {
     fn nothing_to_undo_gives_none() {
         let mut document = Document::new(PageSize::A4);
         assert_eq!(document.undo(), None);
+    }
+
+    #[test]
+    fn move_strokes_and_undo() {
+        let mut document = Document::new(PageSize::A4);
+        let mut moved = stroke(1.0);
+        moved.push(crate::StrokePoint {
+            x: 1.0,
+            y: 2.0,
+            pressure: 1.0,
+        });
+        document.add_stroke(0, moved);
+        document.move_strokes(0, &[0], 10.0, 20.0);
+        let point = document.pages()[0].strokes[0].points[0];
+        assert_eq!((point.x, point.y), (11.0, 22.0));
+
+        document.undo();
+        let point = document.pages()[0].strokes[0].points[0];
+        assert_eq!((point.x, point.y), (1.0, 2.0));
+    }
+
+    #[test]
+    fn moving_by_nothing_is_not_a_change() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_stroke(0, stroke(1.0));
+        document.move_strokes(0, &[0], 0.0, 0.0);
+        document.undo();
+        assert!(!document.can_undo());
     }
 }
