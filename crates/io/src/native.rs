@@ -203,7 +203,12 @@ pub fn read_preview(path: &Path) -> Option<Vec<u8>> {
 
 /// Opens the notebook at `path`.
 pub fn load(path: &Path) -> Result<Document, LoadError> {
-    let mut zip = ZipArchive::new(File::open(path)?).map_err(|_| LoadError::NotANotebook)?;
+    load_from(File::open(path)?)
+}
+
+/// Reads a notebook from `file`, the content of a `.kritzel` file.
+fn load_from(file: impl Read + io::Seek) -> Result<Document, LoadError> {
+    let mut zip = ZipArchive::new(file).map_err(|_| LoadError::NotANotebook)?;
 
     let mut mimetype = String::new();
     zip.by_name("mimetype")
@@ -222,10 +227,13 @@ pub fn load(path: &Path) -> Result<Document, LoadError> {
         return Err(damaged("document.cbor is too large"));
     }
     let mut bytes = Vec::new();
+    // The file was opened already, so a failure here means the compressed
+    // data is broken.
     entry
         .by_ref()
         .take(MAX_DOCUMENT_SIZE + 1)
-        .read_to_end(&mut bytes)?;
+        .read_to_end(&mut bytes)
+        .map_err(|error| damaged(format!("document.cbor cannot be unpacked: {error}")))?;
     if bytes.len() as u64 > MAX_DOCUMENT_SIZE {
         return Err(damaged("document.cbor is too large"));
     }
@@ -485,5 +493,63 @@ mod tests {
         };
         let document = parse(&cbor(&old)).unwrap();
         assert_eq!(document.pages()[0].paper, Paper::Blank);
+    }
+
+    /// A small random number generator (xorshift), so the mutation tests
+    /// below are the same on every run and need no extra crate.
+    struct Random(u64);
+
+    impl Random {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, limit: usize) -> usize {
+            (self.next() % limit.max(1) as u64) as usize
+        }
+    }
+
+    /// `bytes` with a few random changes: bytes overwritten, removed or
+    /// inserted, or the end cut off.
+    fn mutate(bytes: &[u8], random: &mut Random) -> Vec<u8> {
+        let mut bytes = bytes.to_vec();
+        for _ in 0..1 + random.below(4) {
+            let position = random.below(bytes.len());
+            match random.below(4) {
+                0 => {
+                    if let Some(byte) = bytes.get_mut(position) {
+                        *byte = random.next() as u8;
+                    }
+                }
+                1 if !bytes.is_empty() => {
+                    bytes.remove(position);
+                }
+                2 => bytes.insert(position, random.next() as u8),
+                _ => bytes.truncate(position),
+            }
+        }
+        bytes
+    }
+
+    /// Thousands of randomly broken notebooks must give an error, never a
+    /// crash. This is a cheap stand-in for real fuzzing (roadmap E4.4),
+    /// run with every `cargo test`.
+    #[test]
+    fn broken_files_never_crash_the_reader() {
+        let dir = TestDir::new("mutations");
+        let path = dir.0.join("notes.kritzel");
+        save(&sample_document(), Some(b"preview"), &path).unwrap();
+        let file = fs::read(&path).unwrap();
+        let mut cbor_bytes = Vec::new();
+        ciborium::into_writer(&to_file(&sample_document()), &mut cbor_bytes).unwrap();
+
+        let mut random = Random(0x4b72_6974_7a65_6c21);
+        for _ in 0..20_000 {
+            let _ = load_from(io::Cursor::new(mutate(&file, &mut random)));
+            let _ = parse(&mutate(&cbor_bytes, &mut random));
+        }
     }
 }
