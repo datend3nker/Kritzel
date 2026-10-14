@@ -32,7 +32,9 @@ Kritzel has a list of pages of one size.
 - Units: Rnote uses pixels at the page's `dpi` (96), Kritzel points, so
   everything is scaled by 72 / dpi.
 - What Kritzel can show is imported:
-  - pen strokes with pressure, after Rnote's pressure curve;
+  - pen strokes with pressure, converted so each point is as wide as in
+    Rnote (Rnote multiplies the width by its pressure curve, Kritzel keeps a
+    minimum width, so only very light points get wider);
   - strokes on Rnote's highlighter layer as highlighter;
   - shapes as outlines;
   - text as plain text in a text box, with Markdown characters escaped.

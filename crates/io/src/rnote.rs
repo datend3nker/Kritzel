@@ -588,8 +588,11 @@ impl PenPath {
                 }
             }
         }
+        // Rnote draws a point as wide as the stroke width times the curve's
+        // factor. The Kritzel pressure with the same factor keeps the width.
         for point in &mut line.points {
-            point.2 = curve.apply(point.2);
+            let factor = curve.width_factor(point.2) as f32;
+            point.2 = f64::from(kritzel_ink::pressure_for_width_factor(factor));
         }
     }
 }
@@ -677,8 +680,7 @@ impl StyleOptions {
     }
 }
 
-/// How Rnote turns pressure into width. Kritzel's own mapping is applied
-/// on top, see `kritzel_ink::width_at`.
+/// How Rnote turns pressure into width.
 #[derive(Debug, Clone, Copy, Deserialize)]
 enum PressureCurve {
     #[serde(rename = "const")]
@@ -696,7 +698,8 @@ enum PressureCurve {
 }
 
 impl PressureCurve {
-    fn apply(self, pressure: f64) -> f64 {
+    /// Share of the stroke width Rnote draws at `pressure`.
+    fn width_factor(self, pressure: f64) -> f64 {
         match self {
             PressureCurve::Const => 1.0,
             PressureCurve::Linear => pressure,
@@ -926,8 +929,9 @@ mod tests {
         assert_eq!(pen.points.len(), 1 + 8 + 2 * CURVE_STEPS);
         assert_eq!((pen.points[0].x, pen.points[0].y), (75.0, 75.0));
         assert_eq!(pen.points[0].pressure, 0.0);
+        // Rnote draws this point at 80 % of the width, Kritzel too.
         let after_line = &pen.points[8];
-        assert!((after_line.pressure - 0.8).abs() < 1e-6);
+        assert!((kritzel_ink::width_factor(after_line.pressure) - 0.8).abs() < 1e-6);
     }
 
     #[test]

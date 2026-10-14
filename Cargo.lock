@@ -959,6 +959,7 @@ dependencies = [
  "ciborium",
  "flate2",
  "kritzel-core",
+ "kritzel-ink",
  "serde",
  "serde_json",
  "zip",
