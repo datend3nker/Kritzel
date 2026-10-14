@@ -23,8 +23,23 @@ pub fn width_at(stroke: &Stroke, pressure: f32) -> f32 {
     if stroke.brush == Brush::Highlighter {
         return stroke.width;
     }
+    stroke.width * width_factor(pressure)
+}
+
+/// Share of its full width a pen stroke has at the given pressure, see
+/// `width_at`.
+pub fn width_factor(pressure: f32) -> f32 {
     let pressure = pressure.clamp(0.0, 1.0);
-    stroke.width * (MIN_WIDTH_FACTOR + (1.0 - MIN_WIDTH_FACTOR) * pressure)
+    MIN_WIDTH_FACTOR + (1.0 - MIN_WIDTH_FACTOR) * pressure
+}
+
+/// The pressure at which a pen stroke has `factor` of its full width: the
+/// inverse of `width_factor`. Factors below the thinnest possible width
+/// give no pressure, factors above one full pressure.
+///
+/// Used to carry widths over from apps that map pressure differently.
+pub fn pressure_for_width_factor(factor: f32) -> f32 {
+    ((factor - MIN_WIDTH_FACTOR) / (1.0 - MIN_WIDTH_FACTOR)).clamp(0.0, 1.0)
 }
 
 /// Longest piece of a smoothed curve, in the units of the points. Short
@@ -202,6 +217,16 @@ mod tests {
     fn no_pressure_still_gives_visible_line() {
         let stroke = Stroke::new(4.0, Color::BLACK);
         assert_eq!(width_at(&stroke, 0.0), 4.0 * MIN_WIDTH_FACTOR);
+    }
+
+    #[test]
+    fn width_factor_and_pressure_are_inverse() {
+        for pressure in [0.0, 0.25, 0.5, 1.0] {
+            let factor = width_factor(pressure);
+            assert!((pressure_for_width_factor(factor) - pressure).abs() < 1e-6);
+        }
+        assert_eq!(pressure_for_width_factor(0.0), 0.0);
+        assert_eq!(pressure_for_width_factor(2.0), 1.0);
     }
 
     #[test]
