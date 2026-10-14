@@ -224,6 +224,22 @@ impl TextStyle {
         highlight: false,
     };
 
+    /// The lines and marks that go with this style, as glyph metadata
+    /// for `decorate`.
+    fn decorations(&self) -> usize {
+        let mut bits = 0;
+        for (on, bit) in [
+            (self.strike, STRIKE),
+            (self.underline, UNDERLINE),
+            (self.highlight, HIGHLIGHT),
+        ] {
+            if on {
+                bits |= bit;
+            }
+        }
+        bits
+    }
+
     fn attrs(&self) -> Attrs<'static> {
         Attrs::new()
             .family(if self.code {
@@ -242,11 +258,7 @@ impl TextStyle {
                 Style::Normal
             })
             .metrics(Metrics::new(self.size, self.size * LINE_HEIGHT))
-            .metadata(
-                usize::from(self.strike) * STRIKE
-                    | usize::from(self.underline) * UNDERLINE
-                    | usize::from(self.highlight) * HIGHLIGHT,
-            )
+            .metadata(self.decorations())
             // Outlines are scaled freely for zoom and PDF; hinting would
             // bend them towards one pixel size.
             .cache_key_flags(CacheKeyFlags::DISABLE_HINTING)
@@ -552,10 +564,7 @@ mod tests {
 
     #[test]
     fn task_lists_get_boxes_instead_of_bullets() {
-        assert_eq!(
-            texts("- [ ] open\n- [x] done").concat(),
-            "☐ open\n☑ done"
-        );
+        assert_eq!(texts("- [ ] open\n- [x] done").concat(), "☐ open\n☑ done");
     }
 
     #[test]
