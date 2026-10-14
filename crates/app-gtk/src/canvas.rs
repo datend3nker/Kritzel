@@ -270,20 +270,24 @@ mod imp {
                     // touch hands it to the scrolled window around the pages.
                     // This also keeps a hand resting on a touch screen from
                     // leaving ink.
-                    if pen::is_touch(gesture) {
+                    let settings = crate::settings::get();
+                    if pen::is_touch(gesture) && !settings.fingers_write {
                         gesture.set_state(gtk::EventSequenceState::Denied);
                         return;
                     }
+                    let mut sample = PenSample::from_gesture(gesture, x, y);
                     // Only the pen tip and the left mouse button write. The
                     // pen's side buttons and the right mouse button come in
-                    // as other buttons; without this they drew lines.
+                    // as other buttons: they erase if the user chose so,
+                    // else they are handed on. Without this they drew lines.
                     if gesture.current_button() > gdk::BUTTON_PRIMARY {
-                        gesture.set_state(gtk::EventSequenceState::Denied);
-                        return;
+                        if !settings.side_button_erases {
+                            gesture.set_state(gtk::EventSequenceState::Denied);
+                            return;
+                        }
+                        sample.eraser = true;
                     }
-                    canvas
-                        .imp()
-                        .pen_down(&PenSample::from_gesture(gesture, x, y));
+                    canvas.imp().pen_down(&sample);
                 }
             ));
             stylus.connect_motion(glib::clone!(

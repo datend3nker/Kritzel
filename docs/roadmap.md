@@ -345,8 +345,8 @@ use pleasant and come before recognition, which needs larger decisions.
 - [x] **E15.1** Choose the pen width with a slider and preview · `feature` `app-gtk`
 - [x] **E15.2** Pick custom colors with a color chooser · `feature` `app-gtk`
 - [x] **E15.3** Give each tool its own palette and remember the last choice · `feature` `app-gtk`
-- [ ] **E15.4** Choose what the pen's side button does · `feature` `app-gtk`
-  - Nothing, erase, or open a menu. Today it does nothing.
+- [x] **E15.4** Choose what the pen's side button does · `feature` `app-gtk`
+  - Nothing or erase; a menu could follow.
 - [ ] **E15.5** Store pen tilt per point and shape strokes with it · `feature` `core` `ink`
   - Only after testing that tilt arrives from the tablet (E2.1).
 - [ ] **E15.6** Ship own icons for pen, highlighter, eraser, lasso and text · `task` `app-gtk`
@@ -379,11 +379,11 @@ use pleasant and come before recognition, which needs larger decisions.
 
 **Tickets:**
 
-- [ ] **E17.1** Add a preferences dialog · `feature` `app-gtk`
-- [ ] **E17.2** Choose where the library is · `feature` `app-gtk`
+- [x] **E17.1** Add a preferences dialog · `feature` `app-gtk`
+- [x] **E17.2** Choose where the library is · `feature` `app-gtk`
   - Today it is always `Kritzel` in the documents folder.
-- [ ] **E17.3** Choose the default paper and page size of new notebooks · `feature` `app-gtk`
-- [ ] **E17.4** Choose whether fingers may write · `feature` `app-gtk`
+- [x] **E17.3** Choose the default paper and page size of new notebooks · `feature` `app-gtk`
+- [x] **E17.4** Choose whether fingers may write · `feature` `app-gtk`
 
 ### E18: Shapes and templates
 

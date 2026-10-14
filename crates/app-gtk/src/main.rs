@@ -11,6 +11,7 @@ mod library;
 mod logging;
 mod notebook;
 mod pen;
+mod preferences;
 mod report;
 mod saving;
 mod settings;
@@ -98,12 +99,22 @@ fn add_app_actions(app: &adw::Application) {
         })
         .build();
 
-    app.add_action_entries([about, detailed_logging]);
+    let preferences = gio::ActionEntry::builder("preferences")
+        .activate(|app: &adw::Application, _, _| {
+            if let Some(window) = app.active_window() {
+                preferences::show(&window);
+            }
+        })
+        .build();
+
+    app.add_action_entries([about, detailed_logging, preferences]);
+    app.set_accels_for_action("app.preferences", &["<Control>comma"]);
 }
 
 /// The entries every main menu ends with: detailed logging and About.
 pub fn app_menu_section() -> gio::Menu {
     let section = gio::Menu::new();
+    section.append(Some(&gettext("Preferences")), Some("app.preferences"));
     section.append(
         Some(&gettext("Detailed Logging")),
         Some("app.detailed-logging"),
@@ -152,14 +163,7 @@ fn build_window(app: &adw::Application) {
     // Short messages, for example when saving fails, appear over every page.
     let toasts = adw::ToastOverlay::new();
     toasts.set_child(Some(&navigation));
-    // Translators: the top folder of the library, shown as its title.
-    let library_title = gettext("Library");
-    navigation.add(&library::page(
-        &navigation,
-        &toasts,
-        &library::library_dir(),
-        vec![library_title],
-    ));
+    navigation.add(&library_root_page(&navigation, &toasts));
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -178,6 +182,33 @@ fn build_window(app: &adw::Application) {
         debug::add_simulator_keys(&window);
     }
     window.present();
+}
+
+/// The page of the library's top folder.
+fn library_root_page(
+    navigation: &adw::NavigationView,
+    toasts: &adw::ToastOverlay,
+) -> adw::NavigationPage {
+    // Translators: the top folder of the library, shown as its title.
+    let title = gettext("Library");
+    library::page(navigation, toasts, &library::library_dir(), vec![title])
+}
+
+/// Shows the library's top folder in `window` again, for example after
+/// the library moved. An open notebook is saved and closed.
+pub fn show_library(window: &gtk::Window) {
+    let Some(toasts) = window
+        .downcast_ref::<adw::ApplicationWindow>()
+        .and_then(|window| window.content())
+        .and_downcast::<adw::ToastOverlay>()
+    else {
+        return;
+    };
+    let Some(navigation) = toasts.child().and_downcast::<adw::NavigationView>() else {
+        return;
+    };
+    notebook::save_all();
+    navigation.replace(&[library_root_page(&navigation, &toasts)]);
 }
 
 #[cfg(test)]

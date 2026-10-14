@@ -51,6 +51,40 @@ pub struct Settings {
     pub highlighter_palette: Vec<[u8; 3]>,
     /// Whether the library shows its folder tree.
     pub library_sidebar: bool,
+    /// Where the library is, if the user chose a folder; else `Kritzel` in
+    /// the documents folder.
+    pub library_dir: Option<PathBuf>,
+    /// Paper of new notebooks.
+    pub new_paper: PaperChoice,
+    /// Page size of new notebooks; `None` for the paper size of the
+    /// user's region.
+    pub new_size: Option<SizeChoice>,
+    /// Whether fingers write like the pen. Otherwise they scroll and zoom.
+    pub fingers_write: bool,
+    /// Whether the pen's side button, or the right mouse button, erases.
+    /// Otherwise it does nothing.
+    pub side_button_erases: bool,
+}
+
+/// The papers a new notebook can have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PaperChoice {
+    #[default]
+    Blank,
+    Lined,
+    Squared,
+    Dotted,
+}
+
+/// The page sizes a new notebook can have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SizeChoice {
+    A4,
+    Letter,
+    /// An endless page as wide as the regional paper size.
+    Endless,
 }
 
 impl Default for Settings {
@@ -79,6 +113,11 @@ impl Default for Settings {
                 [0xdc, 0x8a, 0xdd],
             ],
             library_sidebar: true,
+            library_dir: None,
+            new_paper: PaperChoice::Blank,
+            new_size: None,
+            fingers_write: false,
+            side_button_erases: false,
         }
     }
 }

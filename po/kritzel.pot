@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 20:14+0200\n"
+"POT-Creation-Date: 2026-10-14 20:16+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -19,8 +19,34 @@ msgstr ""
 
 #. Translators: the top folder of the library, shown as its title.
 #: crates/app-gtk/src/folder_tree.rs crates/app-gtk/src/library.rs
-#: crates/app-gtk/src/main.rs
+#: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs
 msgid "Library"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Blank"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Lined"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Squared"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Dotted"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Letter"
+msgstr ""
+
+#. Translators: a page size: one page that grows downwards while
+#. writing, like a roll of paper.
+#: crates/app-gtk/src/library.rs
+msgid "Endless"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs
@@ -76,41 +102,6 @@ msgstr ""
 
 #: crates/app-gtk/src/library.rs
 msgid "Name"
-msgstr ""
-
-#: crates/app-gtk/src/library.rs
-msgid "Blank"
-msgstr ""
-
-#: crates/app-gtk/src/library.rs
-msgid "Lined"
-msgstr ""
-
-#: crates/app-gtk/src/library.rs
-msgid "Squared"
-msgstr ""
-
-#: crates/app-gtk/src/library.rs
-msgid "Dotted"
-msgstr ""
-
-#: crates/app-gtk/src/library.rs
-msgid "Paper"
-msgstr ""
-
-#. Translators: the US paper size.
-#: crates/app-gtk/src/library.rs
-msgid "Letter"
-msgstr ""
-
-#. Translators: a page size: one page that grows downwards while
-#. writing, like a roll of paper.
-#: crates/app-gtk/src/library.rs
-msgid "Endless"
-msgstr ""
-
-#: crates/app-gtk/src/library.rs
-msgid "Page Size"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs
@@ -218,6 +209,14 @@ msgstr ""
 msgid "Could not open “{name}”"
 msgstr ""
 
+#: crates/app-gtk/src/library.rs
+msgid "Paper"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Page Size"
+msgstr ""
+
 #. Translators: {name} is the name of a PDF file.
 #: crates/app-gtk/src/library.rs
 msgid "“{name}” is not a PDF file or is damaged"
@@ -285,6 +284,10 @@ msgstr ""
 
 #: crates/app-gtk/src/library.rs
 msgid "More"
+msgstr ""
+
+#: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs
+msgid "Preferences"
 msgstr ""
 
 #: crates/app-gtk/src/main.rs
@@ -362,6 +365,46 @@ msgstr ""
 #. Translators: {name} is the name of the file to export to.
 #: crates/app-gtk/src/notebook.rs
 msgid "Could not export “{name}”"
+msgstr ""
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Folder"
+msgstr ""
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Choose…"
+msgstr ""
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Use the Default Folder"
+msgstr ""
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Choose the Library Folder"
+msgstr ""
+
+#: crates/app-gtk/src/preferences.rs
+msgid "New Notebooks"
+msgstr ""
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Input"
+msgstr ""
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Write with Fingers"
+msgstr ""
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Otherwise fingers scroll and zoom, and a resting hand leaves no ink"
+msgstr ""
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Side Button Erases"
+msgstr ""
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Holding the pen's side button, or the right mouse button, erases"
 msgstr ""
 
 #. Translators: below the preview of a page; {number} is the page number.

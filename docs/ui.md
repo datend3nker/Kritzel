@@ -83,6 +83,22 @@ Input:
   screen never leaves ink.
 - Without a touch screen, **Ctrl and the scroll wheel** zoom.
 
+## Preferences
+
+*Main Menu › Preferences* (`Ctrl+,`) holds what is not part of a notebook.
+Every change applies at once and is kept for the next start:
+
+- **Library folder:** where the library is. Choosing another folder shows
+  it right away; a button goes back to `Kritzel` in the documents folder.
+  In the Flatpak, a folder outside the documents folder is only reachable
+  through the file chooser's permission and may need choosing again.
+- **New notebooks:** the paper and page size the dialog suggests. Creating
+  a notebook also remembers its choices.
+- **Write with fingers:** off by default, so fingers scroll and zoom and a
+  resting hand leaves no ink.
+- **Side button erases:** holding the pen's side button, or the right
+  mouse button, erases. Off by default; then the button does nothing.
+
 ## Later
 
 Ideas from GoodNotes that are not planned for a milestone yet:

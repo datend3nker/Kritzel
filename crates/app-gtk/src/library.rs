@@ -19,6 +19,7 @@ use kritzel_core::{Background, Document, Page, PageSize, Paper};
 use kritzel_io::native::LoadError;
 
 use crate::notebook;
+use crate::settings::{PaperChoice, SizeChoice};
 
 /// Name of the library folder inside the user's documents folder (ADR 0007).
 const LIBRARY_FOLDER_NAME: &str = "Kritzel";
@@ -32,12 +33,64 @@ const TILE_WIDTH: i32 = 140;
 /// Width of a notebook's page preview on its tile, in logical pixels.
 pub const PREVIEW_WIDTH: i32 = 100;
 
-/// Where the library lives: `Kritzel` in the user's documents folder, or in
-/// the home folder if there is no documents folder.
+/// Where the library lives: the folder chosen in the preferences, or
+/// `Kritzel` in the user's documents folder, or in the home folder if there
+/// is no documents folder.
 pub fn library_dir() -> PathBuf {
+    crate::settings::get()
+        .library_dir
+        .unwrap_or_else(default_library_dir)
+}
+
+/// Where the library lives unless the user chose another folder.
+pub fn default_library_dir() -> PathBuf {
     glib::user_special_dir(glib::UserDirectory::Documents)
         .unwrap_or_else(glib::home_dir)
         .join(LIBRARY_FOLDER_NAME)
+}
+
+/// The papers a new notebook can have, with their names.
+pub fn paper_choices() -> [(String, PaperChoice, Paper); 4] {
+    [
+        (gettext("Blank"), PaperChoice::Blank, Paper::Blank),
+        (gettext("Lined"), PaperChoice::Lined, Paper::Lined),
+        (gettext("Squared"), PaperChoice::Squared, Paper::Squared),
+        (gettext("Dotted"), PaperChoice::Dotted, Paper::Dotted),
+    ]
+}
+
+/// The page sizes a new notebook can have, with their names, and whether
+/// the page is endless. An endless page is as wide as the paper the user's
+/// region uses.
+pub fn size_choices() -> [(String, SizeChoice, PageSize, bool); 3] {
+    let regional = if prefers_letter() {
+        PageSize::LETTER
+    } else {
+        PageSize::A4
+    };
+    [
+        ("A4".to_owned(), SizeChoice::A4, PageSize::A4, false),
+        // Translators: the US paper size.
+        (
+            gettext("Letter"),
+            SizeChoice::Letter,
+            PageSize::LETTER,
+            false,
+        ),
+        // Translators: a page size: one page that grows downwards while
+        // writing, like a roll of paper.
+        (gettext("Endless"), SizeChoice::Endless, regional, true),
+    ]
+}
+
+/// The page size new notebooks get unless the user chose one: the paper
+/// size of the user's region.
+pub fn regional_size() -> SizeChoice {
+    if prefers_letter() {
+        SizeChoice::Letter
+    } else {
+        SizeChoice::A4
+    }
 }
 
 /// Builds the page for the library folder at `dir`.
@@ -396,36 +449,8 @@ impl Place {
             .text(default_name)
             .activates_default(true)
             .build();
-        let papers = [
-            (gettext("Blank"), Paper::Blank),
-            (gettext("Lined"), Paper::Lined),
-            (gettext("Squared"), Paper::Squared),
-            (gettext("Dotted"), Paper::Dotted),
-        ];
-        let paper = combo_row(
-            &gettext("Paper"),
-            papers.iter().map(|(label, _)| label.as_str()),
-        );
-        // The size, and whether the page grows while writing. An endless
-        // page is as wide as the paper the user's region uses.
-        let regional = if prefers_letter() {
-            PageSize::LETTER
-        } else {
-            PageSize::A4
-        };
-        let sizes = [
-            ("A4".to_owned(), PageSize::A4, false),
-            // Translators: the US paper size.
-            (gettext("Letter"), PageSize::LETTER, false),
-            // Translators: a page size: one page that grows downwards while
-            // writing, like a roll of paper.
-            (gettext("Endless"), regional, true),
-        ];
-        let size = combo_row(
-            &gettext("Page Size"),
-            sizes.iter().map(|(label, _, _)| label.as_str()),
-        );
-        size.set_selected(if prefers_letter() { 1 } else { 0 });
+        // Preselected: what was chosen last time, or in the preferences.
+        let (paper, size) = new_notebook_rows();
 
         let form = adw::PreferencesGroup::new();
         form.add(&name);
@@ -457,8 +482,12 @@ impl Place {
             if response != "create" {
                 return;
             }
-            let paper = papers[paper.selected() as usize].1;
-            let (_, size, endless) = sizes[size.selected() as usize];
+            let (_, paper_choice, paper) = paper_choices()[paper.selected() as usize].clone();
+            let (_, size_choice, size, endless) = size_choices()[size.selected() as usize].clone();
+            crate::settings::update(|settings| {
+                settings.new_paper = paper_choice;
+                settings.new_size = Some(size_choice);
+            });
             place.create_notebook_file(
                 name.text().trim(),
                 Document::with_page(size, paper, endless),
@@ -809,6 +838,34 @@ fn load_error_message(error: &LoadError, name: &str) -> String {
         LoadError::Io(_) => gettext("Could not open “{name}”"),
     };
     message.replace("{name}", name)
+}
+
+/// Rows to pick the paper and page size of new notebooks, set to the
+/// choices in the settings. The preferences use them too.
+pub fn new_notebook_rows() -> (adw::ComboRow, adw::ComboRow) {
+    let settings = crate::settings::get();
+    let papers = paper_choices();
+    let paper = combo_row(
+        &gettext("Paper"),
+        papers.iter().map(|(label, _, _)| label.as_str()),
+    );
+    let paper_index = papers
+        .iter()
+        .position(|(_, choice, _)| *choice == settings.new_paper)
+        .unwrap_or(0);
+    paper.set_selected(paper_index as u32);
+    let sizes = size_choices();
+    let size = combo_row(
+        &gettext("Page Size"),
+        sizes.iter().map(|(label, _, _, _)| label.as_str()),
+    );
+    let wanted = settings.new_size.unwrap_or_else(regional_size);
+    let size_index = sizes
+        .iter()
+        .position(|(_, choice, _, _)| *choice == wanted)
+        .unwrap_or(0);
+    size.set_selected(size_index as u32);
+    (paper, size)
 }
 
 /// A row that lets the user pick one of `labels`.

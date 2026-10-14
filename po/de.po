@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 20:14+0200\n"
+"POT-Creation-Date: 2026-10-14 20:16+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -19,9 +19,35 @@ msgstr ""
 
 #. Translators: the top folder of the library, shown as its title.
 #: crates/app-gtk/src/folder_tree.rs crates/app-gtk/src/library.rs
-#: crates/app-gtk/src/main.rs
+#: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs
 msgid "Library"
 msgstr "Bibliothek"
+
+#: crates/app-gtk/src/library.rs
+msgid "Blank"
+msgstr "Blanko"
+
+#: crates/app-gtk/src/library.rs
+msgid "Lined"
+msgstr "Liniert"
+
+#: crates/app-gtk/src/library.rs
+msgid "Squared"
+msgstr "Kariert"
+
+#: crates/app-gtk/src/library.rs
+msgid "Dotted"
+msgstr "Gepunktet"
+
+#: crates/app-gtk/src/library.rs
+msgid "Letter"
+msgstr "US-Letter"
+
+#. Translators: a page size: one page that grows downwards while
+#. writing, like a roll of paper.
+#: crates/app-gtk/src/library.rs
+msgid "Endless"
+msgstr "Endlos"
 
 #: crates/app-gtk/src/library.rs
 msgid "New Notebook"
@@ -79,41 +105,6 @@ msgstr "Unbenanntes Notizbuch"
 #: crates/app-gtk/src/library.rs
 msgid "Name"
 msgstr "Name"
-
-#: crates/app-gtk/src/library.rs
-msgid "Blank"
-msgstr "Blanko"
-
-#: crates/app-gtk/src/library.rs
-msgid "Lined"
-msgstr "Liniert"
-
-#: crates/app-gtk/src/library.rs
-msgid "Squared"
-msgstr "Kariert"
-
-#: crates/app-gtk/src/library.rs
-msgid "Dotted"
-msgstr "Gepunktet"
-
-#: crates/app-gtk/src/library.rs
-msgid "Paper"
-msgstr "Papier"
-
-#. Translators: the US paper size.
-#: crates/app-gtk/src/library.rs
-msgid "Letter"
-msgstr "US-Letter"
-
-#. Translators: a page size: one page that grows downwards while
-#. writing, like a roll of paper.
-#: crates/app-gtk/src/library.rs
-msgid "Endless"
-msgstr "Endlos"
-
-#: crates/app-gtk/src/library.rs
-msgid "Page Size"
-msgstr "Seitengröße"
 
 #: crates/app-gtk/src/library.rs
 msgid "Cancel"
@@ -221,6 +212,14 @@ msgstr "„{name}“ ist beschädigt und kann nicht geöffnet werden"
 msgid "Could not open “{name}”"
 msgstr "„{name}“ konnte nicht geöffnet werden"
 
+#: crates/app-gtk/src/library.rs
+msgid "Paper"
+msgstr "Papier"
+
+#: crates/app-gtk/src/library.rs
+msgid "Page Size"
+msgstr "Seitengröße"
+
 #. Translators: {name} is the name of a PDF file.
 #: crates/app-gtk/src/library.rs
 msgid "“{name}” is not a PDF file or is damaged"
@@ -289,6 +288,10 @@ msgstr "In den Papierkorb verschieben"
 #: crates/app-gtk/src/library.rs
 msgid "More"
 msgstr "Mehr"
+
+#: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs
+msgid "Preferences"
+msgstr "Einstellungen"
 
 #: crates/app-gtk/src/main.rs
 msgid "Detailed Logging"
@@ -366,6 +369,48 @@ msgstr "„{name}“ wurde exportiert"
 #: crates/app-gtk/src/notebook.rs
 msgid "Could not export “{name}”"
 msgstr "„{name}“ konnte nicht exportiert werden"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Folder"
+msgstr "Ordner"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Choose…"
+msgstr "Auswählen …"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Use the Default Folder"
+msgstr "Standardordner verwenden"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Choose the Library Folder"
+msgstr "Ordner der Bibliothek wählen"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "New Notebooks"
+msgstr "Neue Notizbücher"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Input"
+msgstr "Eingabe"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Write with Fingers"
+msgstr "Mit den Fingern schreiben"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Otherwise fingers scroll and zoom, and a resting hand leaves no ink"
+msgstr ""
+"Sonst scrollen und zoomen Finger, und eine aufliegende Hand hinterlässt "
+"keine Tinte"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Side Button Erases"
+msgstr "Seitentaste radiert"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Holding the pen's side button, or the right mouse button, erases"
+msgstr "Mit gedrückter Seitentaste des Stifts oder rechter Maustaste radieren"
 
 #. Translators: below the preview of a page; {number} is the page number.
 #: crates/app-gtk/src/sidebar.rs
