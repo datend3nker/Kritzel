@@ -33,9 +33,12 @@ impl PageSize {
     pub const MAX_SIDE: f32 = 14_400.0;
 }
 
-/// Empty space an endless page keeps below the lowest thing on it, in
-/// points: about half an A4 page, room to keep writing.
-const ENDLESS_SPACE_BELOW: f32 = 420.0;
+/// The height of one A4-shaped page as wide as `width`: what an endless
+/// page starts with twice and keeps free below its lowest ink, so there is
+/// always a screen of room to keep writing.
+fn endless_step(width: f32) -> f32 {
+    width * std::f32::consts::SQRT_2
+}
 
 /// A page of a PDF file attached to the document, shown under everything on
 /// a page, for example lecture slides to write on.
@@ -71,7 +74,7 @@ pub struct Page {
     /// Strokes in the order they were drawn; later ones are on top.
     pub strokes: Vec<Stroke>,
     /// An endless page grows downwards while it is written on, like a
-    /// roll of paper, see `ENDLESS_SPACE_BELOW`. It never shrinks.
+    /// roll of paper, see `endless_step`. It never shrinks.
     pub endless: bool,
 }
 
@@ -88,9 +91,9 @@ impl Page {
         }
     }
 
-    /// Makes an endless page tall enough to keep `ENDLESS_SPACE_BELOW`
-    /// free below its content. Grows by a whole such space at once, so it
-    /// does not change with every stroke.
+    /// Makes an endless page tall enough to keep one `endless_step` free
+    /// below its content. Grows by one and a half steps at once, so it does
+    /// not change with every stroke.
     fn grow(&mut self) {
         if !self.endless {
             return;
@@ -105,8 +108,9 @@ impl Page {
         // layout, so its top is what counts here.
         let texts = self.texts.iter().map(|text| text.y);
         let lowest = strokes.chain(texts).fold(0.0, f32::max);
-        if lowest + ENDLESS_SPACE_BELOW > self.size.height {
-            self.size.height = (lowest + 2.0 * ENDLESS_SPACE_BELOW).min(PageSize::MAX_SIDE);
+        let step = endless_step(self.size.width);
+        if lowest + step > self.size.height {
+            self.size.height = (lowest + 1.5 * step).min(PageSize::MAX_SIDE);
         }
     }
 }
@@ -218,8 +222,12 @@ impl Document {
     }
 
     /// Creates a document with one empty page, endless or not. An endless
-    /// page starts at `page_size` and grows.
+    /// page is as wide as `page_size`, starts two such pages tall and grows.
     pub fn with_page(page_size: PageSize, paper: Paper, endless: bool) -> Self {
+        let mut page_size = page_size;
+        if endless {
+            page_size.height = 2.0 * endless_step(page_size.width);
+        }
         let mut page = Page::new(page_size);
         page.paper = paper;
         page.endless = endless;
@@ -270,12 +278,12 @@ impl Document {
 
     /// Adds an empty page at the end, with the size and paper of the last
     /// page, and returns its index. After an endless page, the new one is
-    /// endless too and starts as tall as an A4 page of its width.
+    /// endless too and starts two A4 pages of its width tall.
     pub fn add_page(&mut self) -> usize {
         let last = self.pages.last().expect("a document has a page");
         let (mut size, paper, endless) = (last.size, last.paper, last.endless);
         if endless {
-            size.height = size.width * std::f32::consts::SQRT_2;
+            size.height = 2.0 * endless_step(size.width);
         }
         self.record(Change::AddPage {
             size,
@@ -741,12 +749,16 @@ mod tests {
     #[test]
     fn endless_page_grows_when_written_near_its_end() {
         let mut document = Document::with_page(PageSize::A4, Paper::Lined, true);
+        let step = endless_step(PageSize::A4.width);
+        // Starts two pages tall, so it does not look like one A4 page.
+        assert_eq!(document.pages()[0].size.height, 2.0 * step);
         document.add_stroke(0, stroke_down_to(100.0));
-        assert_eq!(document.pages()[0].size, PageSize::A4);
+        assert_eq!(document.pages()[0].size.height, 2.0 * step);
 
-        document.add_stroke(0, stroke_down_to(800.0));
+        // Writing on the second page leaves less than a page free below.
+        document.add_stroke(0, stroke_down_to(1_000.0));
         let height = document.pages()[0].size.height;
-        assert_eq!(height, 801.0 + 2.0 * ENDLESS_SPACE_BELOW);
+        assert_eq!(height, 1_001.0 + 1.5 * step);
 
         // Undo keeps the height, so the page does not jump.
         document.undo();
@@ -775,7 +787,7 @@ mod tests {
         let page = &document.pages()[index];
         assert!(page.endless);
         assert_eq!(page.size.width, PageSize::A4.width);
-        assert!((page.size.height - PageSize::A4.height).abs() < 0.5);
+        assert!((page.size.height - 2.0 * PageSize::A4.height).abs() < 1.0);
     }
 
     fn stroke(width: f32) -> Stroke {
