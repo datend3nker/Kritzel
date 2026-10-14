@@ -41,12 +41,14 @@ pub fn new(notebook: &Rc<Notebook>, on_activate: impl Fn(usize) + 'static) -> gt
                     row.set_child(Some(&row_content(&notebook, index, scale_factor)));
                 }
             }
-            Changed::PageAdded(index) => {
-                list.append(&row_content(&notebook, index, scale_factor));
-            }
-            Changed::PageRemoved(index) => {
-                if let Some(row) = list.row_at_index(index as i32) {
+            // The pages after this one moved, so their rows get new
+            // previews and numbers.
+            Changed::PageAdded(index) | Changed::PageRemoved(index) => {
+                while let Some(row) = list.row_at_index(index as i32) {
                     list.remove(&row);
+                }
+                for index in index..notebook.document.borrow().pages().len() {
+                    list.append(&row_content(&notebook, index, scale_factor));
                 }
             }
         }

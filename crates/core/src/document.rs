@@ -101,6 +101,8 @@ pub struct Document {
 enum Change {
     /// An empty page was added at the end.
     AddPage { size: PageSize, paper: Paper },
+    /// The page at `index` was removed, with everything on it.
+    RemovePage { index: usize, page: Page },
     /// A stroke was added on top of `page`.
     AddStroke { page: usize, stroke: Stroke },
     /// Strokes were removed from `page`. Each comes with the index it had,
@@ -137,9 +139,9 @@ enum Change {
 /// What undo or redo changed, so a view knows what to update.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Changed {
-    /// The page at this index was added.
+    /// A page was inserted at this index; later pages moved one up.
     PageAdded(usize),
-    /// The page at this index was removed.
+    /// The page at this index was removed; later pages moved one down.
     PageRemoved(usize),
     /// Strokes on the page at this index changed.
     Page(usize),
@@ -205,6 +207,24 @@ impl Document {
         let (size, paper) = (last.size, last.paper);
         self.record(Change::AddPage { size, paper });
         self.pages.len() - 1
+    }
+
+    /// Removes the page at `index` with everything on it. Returns `false`,
+    /// and changes nothing, for the last remaining page: a document always
+    /// has one.
+    ///
+    /// Attached PDF files stay, even if no page shows them any more, so
+    /// undo can bring the page back.
+    ///
+    /// Panics if there is no such page.
+    pub fn remove_page(&mut self, index: usize) -> bool {
+        assert!(index < self.pages.len(), "no page {index}");
+        if self.pages.len() == 1 {
+            return false;
+        }
+        let page = self.pages[index].clone();
+        self.record(Change::RemovePage { index, page });
+        true
     }
 
     /// Adds `stroke` on top of the page at `page`.
@@ -336,6 +356,10 @@ impl Document {
                 self.pages.push(page);
                 Changed::PageAdded(self.pages.len() - 1)
             }
+            Change::RemovePage { index, .. } => {
+                self.pages.remove(*index);
+                Changed::PageRemoved(*index)
+            }
             Change::AddStroke { page, stroke } => {
                 self.pages[*page].strokes.push(stroke.clone());
                 Changed::Page(*page)
@@ -380,6 +404,10 @@ impl Document {
             Change::AddPage { .. } => {
                 self.pages.pop();
                 Changed::PageRemoved(self.pages.len())
+            }
+            Change::RemovePage { index, page } => {
+                self.pages.insert(*index, page.clone());
+                Changed::PageAdded(*index)
             }
             Change::AddStroke { page, .. } => {
                 self.pages[*page].strokes.pop();
@@ -499,6 +527,31 @@ mod tests {
         assert_eq!(document.pages().len(), 1);
         assert_eq!(document.redo(), Some(Changed::PageAdded(1)));
         assert_eq!(document.pages().len(), 2);
+    }
+
+    #[test]
+    fn removed_page_comes_back_in_its_place() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_page();
+        document.add_page();
+        document.add_stroke(1, stroke(7.0));
+
+        assert!(document.remove_page(1));
+        assert_eq!(document.pages().len(), 2);
+        assert!(document.pages()[1].strokes.is_empty());
+
+        assert_eq!(document.undo(), Some(Changed::PageAdded(1)));
+        assert_eq!(widths(&document, 1), [7.0]);
+        assert_eq!(document.redo(), Some(Changed::PageRemoved(1)));
+        assert_eq!(document.pages().len(), 2);
+    }
+
+    #[test]
+    fn last_page_cannot_be_removed() {
+        let mut document = Document::new(PageSize::A4);
+        assert!(!document.remove_page(0));
+        assert_eq!(document.pages().len(), 1);
+        assert!(!document.can_undo());
     }
 
     #[test]

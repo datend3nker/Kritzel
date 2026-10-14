@@ -132,6 +132,7 @@ view described in [ui.md](ui.md#notebook).
 - [ ] **E3.4** Add undo and redo · `feature` `core`
 - [ ] **E3.5** Select, move and delete strokes · `feature` `ink` `app-gtk`
 - [ ] **E3.6** Add, remove and scroll through pages · `feature` `app-gtk`
+  - Main Menu › Delete Page removes the page in the middle of the view; undo brings it back.
 - [ ] **E3.7** Draw with the pen, scroll and zoom with fingers · `feature` `app-gtk`
   - Touching the page with a hand or finger never leaves ink.
 - [ ] **E3.8** Add a highlighter that draws behind the ink · `feature` `ink`

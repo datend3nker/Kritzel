@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 12:23+0200\n"
+"POT-Creation-Date: 2026-10-14 12:32+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -246,11 +246,19 @@ msgid "Export as PDF…"
 msgstr ""
 
 #: crates/app-gtk/src/notebook.rs
+msgid "Delete Page"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
 msgid "Show Pages"
 msgstr ""
 
 #: crates/app-gtk/src/notebook.rs
 msgid "Delete"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Page deleted"
 msgstr ""
 
 #: crates/app-gtk/src/notebook.rs

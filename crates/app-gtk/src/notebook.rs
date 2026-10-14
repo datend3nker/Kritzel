@@ -73,6 +73,9 @@ pub struct Notebook {
     /// The action `notebook.delete-selection`, enabled while strokes are
     /// selected.
     delete_action: gio::SimpleAction,
+    /// The action `notebook.delete-page`, enabled while there is more than
+    /// one page.
+    delete_page_action: gio::SimpleAction,
     /// The page that holds the lasso selection. Only one page has a
     /// selection at a time.
     selection_owner: RefCell<Option<glib::WeakRef<Canvas>>>,
@@ -120,6 +123,8 @@ impl Notebook {
             let document = self.document.borrow();
             self.undo_action.set_enabled(document.can_undo());
             self.redo_action.set_enabled(document.can_redo());
+            self.delete_page_action
+                .set_enabled(document.pages().len() > 1);
         }
         for listener in self.listeners.borrow().iter() {
             listener(changed);
@@ -291,6 +296,7 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
         undo_action: gio::SimpleAction::new("undo", None),
         redo_action: gio::SimpleAction::new("redo", None),
         delete_action: gio::SimpleAction::new("delete-selection", None),
+        delete_page_action: gio::SimpleAction::new("delete-page", None),
         selection_owner: RefCell::default(),
         listeners: RefCell::default(),
         pdfs,
@@ -307,6 +313,9 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
     notebook.undo_action.set_enabled(false);
     notebook.redo_action.set_enabled(false);
     notebook.delete_action.set_enabled(false);
+    notebook
+        .delete_page_action
+        .set_enabled(notebook.document.borrow().pages().len() > 1);
 
     let pages = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -329,8 +338,7 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
         let pages = pages.clone();
         move |_| {
             let index = notebook.document.borrow_mut().add_page();
-            pages.append(&Canvas::new(notebook.clone(), index));
-            notebook.changed(Changed::PageAdded(index));
+            show_change(&notebook, &pages, Some(Changed::PageAdded(index)));
         }
     });
 
@@ -354,6 +362,7 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
         Some(&gettext("Export as PDF…")),
         Some("notebook.export-pdf"),
     );
+    main_menu.append(Some(&gettext("Delete Page")), Some("notebook.delete-page"));
     main_menu.append_section(None, &crate::app_menu_section());
     header_bar.pack_end(
         &gtk::MenuButton::builder()
@@ -367,11 +376,11 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
 
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header_bar);
-    add_actions(&notebook, &pages, &view);
     let scrolled = gtk::ScrolledWindow::builder()
         .child(&pages)
         .css_classes(["notebook-desk"])
         .build();
+    add_actions(&notebook, &pages, &scrolled, &view);
     add_zoom_controllers(&notebook, &pages, &scrolled);
     // Pages with a PDF background render it when they come into view.
     scrolled.vadjustment().connect_value_changed({
@@ -462,7 +471,26 @@ fn history_button(icon_name: &str, label: &str, action: &str) -> gtk::Button {
 
 /// Connects the notebook's actions (undo, redo, delete, export) to the
 /// document and the pages, and adds their keyboard shortcuts to `view`.
-fn add_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::ToolbarView) {
+fn add_actions(
+    notebook: &Rc<Notebook>,
+    pages: &gtk::Box,
+    scrolled: &gtk::ScrolledWindow,
+    view: &adw::ToolbarView,
+) {
+    notebook.delete_page_action.connect_activate({
+        let notebook = notebook.clone();
+        let pages = pages.clone();
+        let scrolled = scrolled.clone();
+        move |_, _| {
+            let index = current_page(&pages, &scrolled);
+            // The selection would point at strokes of another page after.
+            notebook.clear_selection();
+            if notebook.document.borrow_mut().remove_page(index) {
+                show_change(&notebook, &pages, Some(Changed::PageRemoved(index)));
+                offer_undo(&notebook, &gettext("Page deleted"));
+            }
+        }
+    });
     notebook.delete_action.connect_activate({
         let notebook = notebook.clone();
         move |_, _| {
@@ -499,6 +527,7 @@ fn add_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::ToolbarVie
     actions.add_action(&notebook.undo_action);
     actions.add_action(&notebook.redo_action);
     actions.add_action(&notebook.delete_action);
+    actions.add_action(&notebook.delete_page_action);
     let export = gio::SimpleAction::new("export-pdf", None);
     export.connect_activate({
         let notebook = notebook.clone();
@@ -577,15 +606,60 @@ fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Change
                 canvas.redraw();
             }
         }
-        Changed::PageAdded(index) => pages.append(&Canvas::new(notebook.clone(), index)),
-        // Only the last page can be added or removed.
-        Changed::PageRemoved(_) => {
-            if let Some(last) = pages.last_child() {
-                pages.remove(&last);
-            }
+        // Every canvas knows its page by index, and the pages after this
+        // one moved, so their canvases are made anew.
+        Changed::PageAdded(index) | Changed::PageRemoved(index) => {
+            rebuild_pages_from(notebook, pages, index);
         }
     }
     notebook.changed(changed);
+}
+
+/// Replaces the canvases from page `index` on with new ones for the pages
+/// the document has now.
+fn rebuild_pages_from(notebook: &Rc<Notebook>, pages: &gtk::Box, index: usize) {
+    while let Some(canvas) = canvas_at(pages, index) {
+        pages.remove(&canvas);
+    }
+    for index in index..notebook.document.borrow().pages().len() {
+        pages.append(&Canvas::new(notebook.clone(), index));
+    }
+}
+
+/// The page whose middle is closest to the middle of the visible area.
+fn current_page(pages: &gtk::Box, scrolled: &gtk::ScrolledWindow) -> usize {
+    let middle = scrolled.height() as f32 / 2.0;
+    let mut closest = (0, f32::MAX);
+    let mut index = 0;
+    let mut child = pages.first_child();
+    while let Some(widget) = child {
+        if let Some(bounds) = widget.compute_bounds(scrolled) {
+            let distance = (bounds.y() + bounds.height() / 2.0 - middle).abs();
+            if distance < closest.1 {
+                closest = (index, distance);
+            }
+        }
+        index += 1;
+        child = widget.next_sibling();
+    }
+    closest.0
+}
+
+/// Shows `message` with an Undo button, for changes that are easy to make
+/// by accident.
+fn offer_undo(notebook: &Notebook, message: &str) {
+    let Some(toasts) = notebook.toasts.upgrade() else {
+        return;
+    };
+    let toast = adw::Toast::builder()
+        .title(message)
+        .button_label(gettext("Undo"))
+        .build();
+    // The toasts sit outside the notebook view, so the `notebook.undo`
+    // action name would not reach it; the action is activated directly.
+    let undo = notebook.undo_action.clone();
+    toast.connect_button_clicked(move |_| undo.activate(None));
+    toasts.add_toast(toast);
 }
 
 /// Scrolls so that the page at `index` starts at the top, with the gap
