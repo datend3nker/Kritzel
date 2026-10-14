@@ -354,11 +354,13 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
         Some(&gettext("Export as PDF…")),
         Some("notebook.export-pdf"),
     );
+    main_menu.append_section(None, &crate::app_menu_section());
     header_bar.pack_end(
         &gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
             .tooltip_text(gettext("Main Menu"))
             .menu_model(&main_menu)
+            .primary(true)
             .build(),
     );
     header_bar.pack_end(&add_page);

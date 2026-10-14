@@ -5,6 +5,8 @@
 //! `<out dir>/locale/<language>/LC_MESSAGES/kritzel.mo`. A broken `.po` file
 //! fails the build, so it is noticed before anyone runs the app.
 //!
+//! It also records the Git commit Kritzel is built from, for bug reports.
+//!
 //! The app looks for translations in `KRITZEL_LOCALEDIR`. If that is not set
 //! while building, it points to the files compiled here. Packages set it to
 //! the directory they install the `.mo` files into.
@@ -29,12 +31,41 @@ fn main() {
         compile(&po_file, &target_dir.join("kritzel.mo"));
     }
 
+    println!(
+        "cargo::rustc-env=KRITZEL_COMMIT={}",
+        git_commit(&manifest_dir)
+    );
+
     if env::var_os("KRITZEL_LOCALEDIR").is_none() {
         println!(
             "cargo::rustc-env=KRITZEL_LOCALEDIR={}",
             locale_dir.display()
         );
     }
+}
+
+/// The Git commit being built, with `-dirty` if there are uncommitted
+/// changes. "unknown" when building outside a Git checkout, such as from a
+/// release tarball.
+fn git_commit(manifest_dir: &Path) -> String {
+    let git_dir = manifest_dir.join("../../.git");
+    // Rebuild when a commit is made or files are staged. In a worktree
+    // `.git` is a file, then these paths do not exist and the commit is only
+    // read again when something else triggers the build script.
+    for file in ["HEAD", "index"] {
+        if git_dir.join(file).exists() {
+            println!("cargo::rerun-if-changed={}", git_dir.join(file).display());
+        }
+    }
+    Command::new("git")
+        .args(["describe", "--always", "--dirty"])
+        .current_dir(manifest_dir)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|commit| commit.trim().to_owned())
+        .unwrap_or_else(|| "unknown".to_owned())
 }
 
 /// All `.po` files in `po_dir`, sorted so the build output is stable.

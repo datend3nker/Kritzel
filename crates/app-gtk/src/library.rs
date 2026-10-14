@@ -80,6 +80,14 @@ pub fn page(
         .title_widget(&adw::WindowTitle::new(&title, &path.join(" › ")))
         .build();
     header_bar.pack_start(&new_button);
+    header_bar.pack_end(
+        &gtk::MenuButton::builder()
+            .icon_name("open-menu-symbolic")
+            .tooltip_text(gettext("Main Menu"))
+            .menu_model(&crate::app_menu_section())
+            .primary(true)
+            .build(),
+    );
 
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header_bar);

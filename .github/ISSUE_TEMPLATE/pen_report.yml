@@ -77,6 +77,15 @@ body:
     attributes:
       label: Anything else?
       description: What did you notice? How does it compare to other apps, such as Rnote or Xournal++?
+  - type: textarea
+    id: debug-info
+    attributes:
+      label: Debug report
+      description: |
+        In Kritzel, open Main Menu › About Kritzel › Troubleshooting and copy
+        the debug information here. It contains versions, system and the
+        recent log, but no note content. Check it before posting.
+      render: text
   - type: checkboxes
     id: human
     attributes:

@@ -6,7 +6,10 @@
 //! real pen only has to produce samples, like the stylus simulator in
 //! `debug.rs`.
 
-use adw::gtk::{self, gdk, prelude::*};
+use std::cell::RefCell;
+use std::collections::HashSet;
+
+use adw::gtk::{self, gdk, glib, prelude::*};
 
 use crate::debug;
 
@@ -48,6 +51,9 @@ impl PenSample {
     ///
     /// With the stylus simulator on, mouse samples come back as pen samples.
     pub fn from_gesture(gesture: &gtk::GestureStylus, x: f64, y: f64) -> Self {
+        if let Some(tool) = gesture.device_tool() {
+            log_new_tool(&tool);
+        }
         let tool = gesture.device_tool().map(|tool| tool.tool_type());
         let source = gesture.current_event_device().map(|device| device.source());
         let device = match source {
@@ -85,6 +91,28 @@ impl PenSample {
             self.x, self.y, self.pressure, self.tilt, self.eraser, self.device, self.backlog,
         )
     }
+}
+
+/// Logs a pen tool (tip, eraser, ...) the first time it is used, so the
+/// debug report shows which pens were used and which axes they offer.
+fn log_new_tool(tool: &gdk::DeviceTool) {
+    thread_local! {
+        static SEEN: RefCell<HashSet<(gdk::DeviceToolType, u64, u64)>> = RefCell::default();
+    }
+    // Pen tip and eraser of one pen are separate tools, but may share the
+    // serial, so the type is part of the key.
+    let key = (tool.tool_type(), tool.serial(), tool.hardware_id());
+    if !SEEN.with_borrow_mut(|seen| seen.insert(key)) {
+        return;
+    }
+    glib::g_info!(
+        crate::logging::DOMAIN,
+        "Pen tool used: {:?}, serial {:#x}, hardware ID {:#x}, axes {:?}",
+        tool.tool_type(),
+        tool.serial(),
+        tool.hardware_id(),
+        tool.axes()
+    );
 }
 
 /// Whether the current event of `gesture` comes from a finger on a touch

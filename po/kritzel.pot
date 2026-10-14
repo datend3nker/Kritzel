@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 01:43+0200\n"
+"POT-Creation-Date: 2026-10-14 12:23+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -32,6 +32,10 @@ msgstr ""
 
 #: crates/app-gtk/src/library.rs
 msgid "New"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs crates/app-gtk/src/notebook.rs
+msgid "Main Menu"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs
@@ -201,15 +205,23 @@ msgstr ""
 msgid "More"
 msgstr ""
 
-#. Translators: the top folder of the library, shown as its title.
 #: crates/app-gtk/src/main.rs
-msgid "Library"
+msgid "Detailed Logging"
+msgstr ""
+
+#: crates/app-gtk/src/main.rs
+msgid "About Kritzel"
 msgstr ""
 
 #. Translators: the name of the app, usually left untranslated.
 #: crates/app-gtk/src/main.rs data/io.github.datend3nker.Kritzel.desktop
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
 msgid "Kritzel"
+msgstr ""
+
+#. Translators: the top folder of the library, shown as its title.
+#: crates/app-gtk/src/main.rs
+msgid "Library"
 msgstr ""
 
 #. Translators: {name} is the name of a notebook.
@@ -231,10 +243,6 @@ msgstr ""
 
 #: crates/app-gtk/src/notebook.rs
 msgid "Export as PDF…"
-msgstr ""
-
-#: crates/app-gtk/src/notebook.rs
-msgid "Main Menu"
 msgstr ""
 
 #: crates/app-gtk/src/notebook.rs

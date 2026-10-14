@@ -7,12 +7,14 @@ mod canvas;
 mod cursor;
 mod debug;
 mod library;
+mod logging;
 mod notebook;
 mod pen;
+mod report;
 mod sidebar;
 mod toolbar;
 
-use adw::gtk::{self, glib};
+use adw::gtk::{self, gio, glib};
 use adw::prelude::*;
 use gettextrs::gettext;
 
@@ -29,12 +31,20 @@ const GETTEXT_DOMAIN: &str = "kritzel";
 /// set it to their install directory.
 const LOCALE_DIR: &str = env!("KRITZEL_LOCALEDIR");
 
+/// Version shown in the About dialog and the debug report: the package
+/// version plus the Git commit, since there are no releases yet.
+const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (", env!("KRITZEL_COMMIT"), ")");
+
 fn main() -> glib::ExitCode {
+    // First, so that problems during startup are logged too.
+    logging::init();
     init_translations();
+    glib::g_info!(logging::DOMAIN, "Kritzel {VERSION} started");
 
     let app = adw::Application::builder().application_id(APP_ID).build();
-    app.connect_startup(|_| {
+    app.connect_startup(|app| {
         install_css();
+        add_app_actions(app);
         // Installed by packages, see `data/`; without it GTK falls back to
         // a generic icon.
         gtk::Window::set_default_icon_name(APP_ID);
@@ -64,6 +74,60 @@ fn init_translations() {
     if let Err(error) = gettextrs::textdomain(GETTEXT_DOMAIN) {
         glib::g_warning!("kritzel", "Could not select translations: {error}");
     }
+}
+
+/// Actions of the whole app, offered by `app_menu_section` in every main
+/// menu.
+fn add_app_actions(app: &adw::Application) {
+    let about = gio::ActionEntry::builder("about")
+        .activate(|app: &adw::Application, _, _| show_about(app))
+        .build();
+
+    let detailed_logging = gio::ActionEntry::builder("detailed-logging")
+        .state(logging::is_detailed().to_variant())
+        .activate(|_: &adw::Application, action, _| {
+            let enabled = !action
+                .state()
+                .and_then(|state| state.get::<bool>())
+                .unwrap_or(false);
+            action.set_state(&enabled.to_variant());
+            logging::set_detailed(enabled);
+        })
+        .build();
+
+    app.add_action_entries([about, detailed_logging]);
+}
+
+/// The entries every main menu ends with: detailed logging and About.
+pub fn app_menu_section() -> gio::Menu {
+    let section = gio::Menu::new();
+    section.append(
+        Some(&gettext("Detailed Logging")),
+        Some("app.detailed-logging"),
+    );
+    section.append(Some(&gettext("About Kritzel")), Some("app.about"));
+    section
+}
+
+/// The About dialog doubles as the place for bug reports: its
+/// "Troubleshooting" section shows the debug report and lets the user copy
+/// or save it.
+fn show_about(app: &adw::Application) {
+    let Some(window) = app.active_window() else {
+        return;
+    };
+    let dialog = adw::AboutDialog::builder()
+        // Translators: the name of the app, usually left untranslated.
+        .application_name(gettext("Kritzel"))
+        .application_icon(APP_ID)
+        .version(VERSION)
+        .license_type(gtk::License::Gpl30)
+        .website("https://github.com/datend3nker/Kritzel")
+        .issue_url("https://github.com/datend3nker/Kritzel/issues")
+        .debug_info(report::debug_info(&window))
+        .debug_info_filename("kritzel-debug-info.txt")
+        .build();
+    dialog.present(Some(&window));
 }
 
 /// Registers the styles of Kritzel's own widgets for the whole app.

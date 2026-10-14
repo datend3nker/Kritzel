@@ -48,6 +48,23 @@ pressure axis and always draws at full width. Fingers on a touch screen
 never draw; they scroll the pages, and two fingers zoom. Without a touch
 screen, hold Ctrl and turn the scroll wheel to zoom.
 
+## Logs and debug report
+
+Kritzel writes its log to `~/.local/state/kritzel/kritzel.log` (or
+`$XDG_STATE_HOME/kritzel/`). On start, the previous log is kept as
+`kritzel.log.old`, so the log of a session that crashed survives. Rust panics
+are written to the log with a backtrace. GTK's own info and debug messages
+are left out of the file; its warnings and errors stay in.
+
+**Main Menu › About Kritzel › Troubleshooting** shows a debug report:
+versions, system, input devices, pen tools used, and the end of both log
+files. It can be copied or saved and attached to an issue. Paths in the home
+directory are shortened to `~`; the report never contains note content.
+
+**Main Menu › Detailed Logging** adds Kritzel's debug messages, such as
+every pen event, to the log file until the app is closed. Starting with
+`G_MESSAGES_DEBUG=kritzel` switches it on from the start.
+
 ## Debug tools
 
 Debug tools are switched on with `KRITZEL_DEBUG`, a comma-separated list:

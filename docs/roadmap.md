@@ -225,6 +225,8 @@ GoodNotes. See [ui.md](ui.md#library) and
     contact filled in, private vulnerability reporting enabled (GitHub offers
     it only for public repositories) and `main` protected.
 - [ ] **E7.5** Release v0.1.0 with release notes · `task`
+- [x] **E7.6** Write a log file and offer a debug report for issues · `feature` `app-gtk`
+  - The report holds versions, system, pen tools and recent log, never note content.
 
 ---
 
