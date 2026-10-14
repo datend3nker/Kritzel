@@ -34,6 +34,8 @@ pub(crate) struct Formula {
     pub ascent: f32,
     /// How far it reaches below the baseline.
     pub descent: f32,
+    /// A display formula (`$$…$$`) stands centered on its own line.
+    pub display: bool,
 }
 
 /// Typesets `source` at `size` points, as a display formula (`$$…$$`) or
@@ -66,6 +68,7 @@ pub(crate) fn typeset(source: &str, size: f32, display: bool) -> Option<Formula>
         width,
         ascent,
         descent,
+        display,
     })
 }
 

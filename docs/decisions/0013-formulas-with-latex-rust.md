@@ -34,7 +34,8 @@ colors and text, so they need more than outlines; not decided here.
   areas. The renderer and the PDF export stay unchanged.
 - In the text, a formula takes the room of no-break spaces as wide as the
   formula, in a size that makes the line tall enough for it. The formula
-  is drawn there on the line's baseline. So line breaking and line heights
+  is drawn there on the line's baseline; a display formula is centered
+  on its line. So line breaking and line heights
   come from cosmic-text as for any text.
 - Source that is not valid LaTeX math, or longer than 4 KiB, shows as
   source in code style.

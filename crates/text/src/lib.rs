@@ -196,7 +196,13 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
             if let Some(index) = formula.checked_sub(1)
                 && !std::mem::replace(&mut placed[index], true)
             {
-                place_formula(&mut layout, &formulas[index], glyph.x, run.line_y);
+                let formula = &formulas[index];
+                let x = if formula.display {
+                    ((width - formula.width) / 2.0).max(glyph.x)
+                } else {
+                    glyph.x
+                };
+                place_formula(&mut layout, formula, x, run.line_y);
             }
             // Positions as exact numbers; cosmic-text's `physical` rounds
             // them to pixels, which only fits drawing pixels directly.
@@ -829,6 +835,20 @@ mod tests {
             == Action::OpenLink {
                 url: "https://example.org".to_owned()
             }));
+    }
+
+    #[test]
+    fn display_formulas_are_centered() {
+        let layout = layout("$$x$$", 300.0);
+        let xs: Vec<f32> = layout
+            .outline
+            .iter()
+            .filter_map(|command| match *command {
+                PathCommand::MoveTo(x, _) => Some(x),
+                _ => None,
+            })
+            .collect();
+        assert!(xs.iter().all(|x| *x > 100.0 && *x < 200.0), "{xs:?}");
     }
 
     #[test]
