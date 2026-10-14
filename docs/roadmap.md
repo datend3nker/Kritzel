@@ -319,9 +319,9 @@ use pleasant and come before recognition, which needs larger decisions.
 - [ ] **E14.1** Check spelling while typing in a text box · `feature` `app-gtk`
   - Needs `libspelling` and GtkSourceView 5 as new system libraries, also in
     development.md and the Flatpak manifest; decide first.
-- [ ] **E14.2** Render tables, task lists, strikethrough, footnotes and links · `feature` `text`
+- [x] **E14.2** Render tables, task lists, strikethrough, footnotes and links · `feature` `text`
   - `pulldown-cmark` parses them already; task list boxes can be ticked.
-  - Drawn now; ticking boxes and opening links on the page are still open.
+  - Done; with the text tool, task boxes tick and web links open.
 - [ ] **E14.3** Highlight code blocks by language · `feature` `text`
 - [ ] **E14.4** Support `==highlight==`, `[[wiki links]]` and callouts · `feature` `text`
   - Wiki links open another notebook or page.

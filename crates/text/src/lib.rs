@@ -47,7 +47,46 @@ pub struct Layout {
     /// Areas marked with `==highlight==`, to fill in a marker color before
     /// the text.
     pub highlights: Vec<Rect>,
+    /// Places that do something when tapped: task boxes and links.
+    pub actions: Vec<(Rect, Action)>,
     pub height: f32,
+}
+
+/// What tapping a place in a text box does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Ticks or unticks the task list box at `range` in the Markdown, the
+    /// `[ ]` or `[x]`; see `toggle_task`.
+    ToggleTask { range: std::ops::Range<usize> },
+    /// Opens a web or mail link.
+    OpenLink { url: String },
+}
+
+/// The action at (`x`, `y`) in the text box with `markdown` laid out at
+/// `width`, in points relative to the box.
+pub fn action_at(markdown: &str, width: f32, x: f32, y: f32) -> Option<Action> {
+    layout(markdown, width)
+        .actions
+        .into_iter()
+        .find(|(rect, _)| {
+            (rect.x..=rect.x + rect.width).contains(&x)
+                && (rect.y..=rect.y + rect.height).contains(&y)
+        })
+        .map(|(_, action)| action)
+}
+
+/// `markdown` with the task list box at `range` ticked if it was not, and
+/// unticked if it was.
+pub fn toggle_task(markdown: &str, range: std::ops::Range<usize>) -> String {
+    let Some(marker) = markdown.get(range.clone()) else {
+        return markdown.to_owned();
+    };
+    let toggled = if marker.contains(' ') { "[x]" } else { "[ ]" };
+    format!(
+        "{}{toggled}{}",
+        &markdown[..range.start],
+        &markdown[range.end..]
+    )
 }
 
 /// A rectangle relative to the text box, in points.
@@ -59,10 +98,12 @@ pub struct Rect {
     pub height: f32,
 }
 
-/// Bits of a glyph's metadata: which lines go with it.
+/// Bits of a glyph's metadata: which lines go with it. The bits from
+/// `ACTION_SHIFT` up hold the number of its action, see `Layout::actions`.
 const STRIKE: usize = 1;
 const UNDERLINE: usize = 1 << 1;
 const HIGHLIGHT: usize = 1 << 2;
+const ACTION_SHIFT: usize = 8;
 
 /// The fonts of the system and a cache of glyph outlines. Loading the fonts
 /// takes a moment, so it happens once, on first use.
@@ -94,7 +135,7 @@ pub fn layout(markdown: &str, width: f32) -> Layout {
 }
 
 fn layout_uncached(markdown: &str, width: f32) -> Layout {
-    let spans = spans(markdown);
+    let Parsed { spans, actions } = parse(markdown);
     let mut guard = FONTS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -117,7 +158,7 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
     for run in buffer.layout_runs() {
         layout.height = layout.height.max(run.line_top + run.line_height);
         for glyph in run.glyphs {
-            decorate(&mut layout, glyph, &run);
+            decorate(&mut layout, glyph, &run, &actions);
             // Positions as exact numbers; cosmic-text's `physical` rounds
             // them to pixels, which only fits drawing pixels directly.
             let x = glyph.x + glyph.font_size * glyph.x_offset;
@@ -165,7 +206,22 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
 /// Adds the strikethrough, underline and highlight of `glyph`, if it has
 /// any. Each glyph gets its own piece; neighbors touch, so the lines look
 /// whole.
-fn decorate(layout: &mut Layout, glyph: &cosmic_text::LayoutGlyph, run: &cosmic_text::LayoutRun) {
+fn decorate(
+    layout: &mut Layout,
+    glyph: &cosmic_text::LayoutGlyph,
+    run: &cosmic_text::LayoutRun,
+    actions: &[Action],
+) {
+    let action = glyph.metadata >> ACTION_SHIFT;
+    if let Some(action) = action.checked_sub(1).and_then(|index| actions.get(index)) {
+        let rect = Rect {
+            x: glyph.x,
+            y: run.line_top,
+            width: glyph.w,
+            height: run.line_height,
+        };
+        layout.actions.push((rect, action.clone()));
+    }
     let size = glyph.font_size;
     let thickness = (size * 0.06).max(0.5);
     let mut line = |y: f32| {
@@ -211,6 +267,8 @@ struct TextStyle {
     strike: bool,
     underline: bool,
     highlight: bool,
+    /// Number of the action of this text, counted from 1; 0 for none.
+    action: usize,
 }
 
 impl TextStyle {
@@ -222,6 +280,7 @@ impl TextStyle {
         strike: false,
         underline: false,
         highlight: false,
+        action: 0,
     };
 
     /// The lines and marks that go with this style, as glyph metadata
@@ -237,7 +296,7 @@ impl TextStyle {
                 bits |= bit;
             }
         }
-        bits
+        bits | self.action << ACTION_SHIFT
     }
 
     fn attrs(&self) -> Attrs<'static> {
@@ -361,6 +420,18 @@ impl Table {
 /// The text of `markdown` split into pieces of the same style, with the
 /// Markdown syntax removed and list markers added.
 fn spans(markdown: &str) -> Vec<(String, TextStyle)> {
+    parse(markdown).spans
+}
+
+/// A text split into styled pieces, and the actions they refer to.
+struct Parsed {
+    spans: Vec<(String, TextStyle)>,
+    actions: Vec<Action>,
+}
+
+/// See `spans`; also collects the actions of task boxes and links.
+fn parse(markdown: &str) -> Parsed {
+    let mut actions: Vec<Action> = Vec::new();
     let mut spans = Spans::default();
     let mut style = TextStyle::BODY;
     // For each open list: the number of the next item, or `None` for
@@ -369,7 +440,7 @@ fn spans(markdown: &str) -> Vec<(String, TextStyle)> {
     let mut quotes = 0;
     let mut table: Option<Table> = None;
 
-    for event in Parser::new_ext(markdown, options()) {
+    for (event, range) in Parser::new_ext(markdown, options()).into_offset_iter() {
         // Inside a table, text is gathered per cell and laid out at the end.
         if let Some(current) = &mut table {
             match event {
@@ -399,7 +470,20 @@ fn spans(markdown: &str) -> Vec<(String, TextStyle)> {
             Event::Start(Tag::Emphasis) => style.italic = true,
             Event::Start(Tag::Strong) => style.bold = true,
             Event::Start(Tag::Strikethrough) => style.strike = true,
-            Event::Start(Tag::Link { .. }) => style.underline = true,
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                style.underline = true;
+                // Wiki links name pages of the notes; only web and mail
+                // links open something so far.
+                if ["http://", "https://", "mailto:"]
+                    .iter()
+                    .any(|scheme| dest_url.starts_with(scheme))
+                {
+                    actions.push(Action::OpenLink {
+                        url: dest_url.to_string(),
+                    });
+                    style.action = actions.len();
+                }
+            }
             Event::Start(Tag::CodeBlock(_)) => style.code = true,
             Event::Start(Tag::Table(_)) => table = Some(Table::default()),
             Event::Start(Tag::BlockQuote(kind)) => {
@@ -447,7 +531,13 @@ fn spans(markdown: &str) -> Vec<(String, TextStyle)> {
             Event::TaskListMarker(done) => {
                 // The box takes the place of the bullet.
                 spans.remove_ending("• ");
-                spans.push(if done { "☑ " } else { "☐ " }, TextStyle::BODY);
+                actions.push(Action::ToggleTask { range });
+                let marker = TextStyle {
+                    action: actions.len(),
+                    ..TextStyle::BODY
+                };
+                spans.push(if done { "☑" } else { "☐" }, marker);
+                spans.push(" ", TextStyle::BODY);
             }
             Event::End(TagEnd::Heading(_)) => {
                 spans.push("\n", style);
@@ -456,7 +546,10 @@ fn spans(markdown: &str) -> Vec<(String, TextStyle)> {
             Event::End(TagEnd::Emphasis) => style.italic = false,
             Event::End(TagEnd::Strong) => style.bold = false,
             Event::End(TagEnd::Strikethrough) => style.strike = false,
-            Event::End(TagEnd::Link) => style.underline = false,
+            Event::End(TagEnd::Link) => {
+                style.underline = false;
+                style.action = 0;
+            }
             Event::End(TagEnd::CodeBlock) => style.code = false,
             Event::End(TagEnd::BlockQuote(_)) => quotes -= 1,
             Event::End(TagEnd::List(_)) => {
@@ -515,7 +608,7 @@ fn spans(markdown: &str) -> Vec<(String, TextStyle)> {
             break;
         }
     }
-    spans
+    Parsed { spans, actions }
 }
 
 /// Adds `text`, where each `==` switches highlighting on or off. Markdown
@@ -606,6 +699,28 @@ mod tests {
     fn callouts_and_formulas_keep_their_content() {
         assert_eq!(plain_text("> [!NOTE]\n> Read this"), "▎ ℹ\n▎ Read this");
         assert_eq!(plain_text("Area $a^2$"), "Area a^2");
+    }
+
+    #[test]
+    fn task_boxes_can_be_tapped_and_ticked() {
+        let markdown = "- [ ] milk\n- [x] eggs";
+        let layout = layout(markdown, 200.0);
+        let (rect, action) = layout.actions[0].clone();
+        assert_eq!(action, Action::ToggleTask { range: 2..5 });
+        let tapped = action_at(markdown, 200.0, rect.x + 1.0, rect.y + 1.0);
+        assert_eq!(tapped, Some(action));
+        assert_eq!(toggle_task(markdown, 2..5), "- [x] milk\n- [x] eggs");
+        assert_eq!(toggle_task(markdown, 13..16), "- [ ] milk\n- [ ] eggs");
+    }
+
+    #[test]
+    fn web_links_open_and_wiki_links_do_not() {
+        let layout = layout("[site](https://example.org) [[Page]]", 300.0);
+        assert!(!layout.actions.is_empty());
+        assert!(layout.actions.iter().all(|(_, action)| *action
+            == Action::OpenLink {
+                url: "https://example.org".to_owned()
+            }));
     }
 
     #[test]

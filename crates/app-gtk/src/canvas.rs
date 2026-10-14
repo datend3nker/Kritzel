@@ -11,7 +11,7 @@
 use std::rc::Rc;
 
 use adw::gtk;
-use adw::gtk::{gdk, glib, graphene};
+use adw::gtk::{gdk, gio, glib, graphene};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use kritzel_core::Changed;
@@ -706,7 +706,7 @@ mod imp {
                         .set_text(page, drag.index, drag.result());
                     self.notebook().changed(Changed::Page(page));
                     self.redraw();
-                } else {
+                } else if !self.run_text_action(&drag) {
                     self.open_editor(Some(drag.index), drag.text);
                 }
                 return;
@@ -725,6 +725,47 @@ mod imp {
             }
             if let Some(latency) = &self.notebook().latency {
                 latency.stroke_finished();
+            }
+        }
+
+        /// A tap on a task box ticks it, a tap on a web link opens it.
+        /// Returns whether the tap hit one; else it edits the text box.
+        fn run_text_action(&self, drag: &TextDrag) -> bool {
+            let text = &drag.text;
+            let action = kritzel_text::action_at(
+                &text.markdown,
+                text.width,
+                drag.start.0 - text.x,
+                drag.start.1 - text.y,
+            );
+            match action {
+                Some(kritzel_text::Action::ToggleTask { range }) => {
+                    let page = self.page_index.get();
+                    let ticked = TextBox {
+                        markdown: kritzel_text::toggle_task(&text.markdown, range),
+                        ..text.clone()
+                    };
+                    self.document()
+                        .borrow_mut()
+                        .set_text(page, drag.index, ticked);
+                    self.notebook().changed(Changed::Page(page));
+                    self.redraw();
+                    true
+                }
+                Some(kritzel_text::Action::OpenLink { url }) => {
+                    let window = self.obj().root().and_downcast::<gtk::Window>();
+                    gtk::UriLauncher::new(&url).launch(
+                        window.as_ref(),
+                        None::<&gio::Cancellable>,
+                        move |result| {
+                            if let Err(error) = result {
+                                glib::g_warning!(LOG_DOMAIN, "Could not open {url}: {error}");
+                            }
+                        },
+                    );
+                    true
+                }
+                None => false,
             }
         }
 
