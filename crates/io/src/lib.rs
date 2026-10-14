@@ -4,6 +4,7 @@
 //! library and every notebook one file (ADR 0007,
 //! `docs/decisions/0007-library-as-folders-and-files.md`).
 
+pub mod journal;
 pub mod native;
 pub mod rnote;
 #[cfg(test)]
@@ -121,6 +122,7 @@ pub fn rename(path: &Path, new_name: &str) -> io::Result<PathBuf> {
     };
     let target = path.with_file_name(file_name);
     move_without_replacing(path, &target)?;
+    move_journals(path, &target);
     Ok(target)
 }
 
@@ -139,7 +141,17 @@ pub fn move_into(path: &Path, dir: &Path) -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
     let target = dir.join(name);
     move_without_replacing(path, &target)?;
+    move_journals(path, &target);
     Ok(target)
+}
+
+/// Moves the journals of a notebook from `from` to `to` along with it, so
+/// changes not yet saved after a crash stay with the notebook. Best
+/// effort: the notebook itself has moved already.
+fn move_journals(from: &Path, to: &Path) {
+    for (generation, journal) in journal::journals(from) {
+        let _ = fs::rename(journal, journal::journal_path(to, generation));
+    }
 }
 
 /// Renames `from` to `to`, but never over an existing file or folder.
@@ -186,6 +198,17 @@ mod tests {
 
     fn names(entries: &[Entry]) -> Vec<&str> {
         entries.iter().map(|entry| entry.name.as_str()).collect()
+    }
+
+    #[test]
+    fn renaming_a_notebook_takes_its_journals_along() {
+        let dir = TestDir::new("rename-journals");
+        let path = dir.0.join("Old.kritzel");
+        fs::write(&path, b"notebook").unwrap();
+        journal::Journal::create(&path, 2).unwrap();
+        let renamed = rename(&path, "New").unwrap();
+        assert!(journal::journal_path(&renamed, 2).exists());
+        assert!(journal::journals(&path).is_empty());
     }
 
     #[test]

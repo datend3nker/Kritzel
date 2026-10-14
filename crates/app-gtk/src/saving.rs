@@ -76,7 +76,12 @@ impl Snapshot {
             return Ok(());
         }
         let started = Instant::now();
-        kritzel_io::native::save(&self.document, self.preview.as_deref(), &self.path)?;
+        kritzel_io::native::save(
+            &self.document,
+            self.version,
+            self.preview.as_deref(),
+            &self.path,
+        )?;
         *written = self.version;
         glib::g_info!(
             "kritzel",

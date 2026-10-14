@@ -957,6 +957,7 @@ name = "kritzel-io"
 version = "0.0.0"
 dependencies = [
  "ciborium",
+ "crc32fast",
  "flate2",
  "kritzel-core",
  "kritzel-ink",
