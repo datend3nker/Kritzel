@@ -80,6 +80,17 @@ KRITZEL_DEBUG=stylus cargo run
   tablet handling is skipped. Tilt is not simulated.
 - **`overlay`:** the notebook shows the values of the latest pen event in a
   corner: device, position, pressure, tilt, eraser end, backlog and zoom.
+- **`latency`:** the notebook measures the time from a pen event to the end
+  of painting the frame that shows its ink. The top corner shows the median
+  and 95th percentile of the last 120 frames; each stroke's numbers go to
+  the log. It counts the newest event in each frame, so it says how far the
+  tip of the ink lags behind. It works with the mouse too, which goes
+  through the same drawing code as a pen, but then leaves out the tablet
+  driver. Not included is the time the compositor and screen take after
+  Kritzel painted; for the whole delay, film the screen in slow motion.
+  Assumption: event times use the same monotonic clock as GLib, which holds
+  for Wayland and Xorg on Linux; values over one second are dropped with a
+  warning in the log.
 
 For frame times, use the GTK Inspector instead of a tool of our own: start
 Kritzel with `GTK_DEBUG=interactive` and turn on the frame rate display in

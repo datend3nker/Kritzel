@@ -584,6 +584,9 @@ mod imp {
                 self.notebook()
                     .changed(Changed::Page(self.page_index.get()));
             }
+            if let Some(latency) = &self.notebook().latency {
+                latency.stroke_finished();
+            }
         }
 
         /// Sets a cursor that previews the chosen tool at the current zoom:
@@ -881,6 +884,9 @@ mod imp {
                     _ => false,
                 }
             };
+            if let Some(latency) = &self.notebook().latency {
+                latency.drawn(sample.time_ms);
+            }
             if drawn_piece {
                 self.obj().queue_draw();
             } else {

@@ -66,6 +66,8 @@ pub struct Notebook {
     pub zoom: Cell<f64>,
     /// Shows the latest pen sample, if the debug overlay is on.
     pub debug_overlay: Option<gtk::Label>,
+    /// Measures how long new ink takes to show, if that debug tool is on.
+    pub latency: Option<Rc<debug::LatencyMeter>>,
     /// The actions `notebook.undo` and `notebook.redo`. They are only
     /// enabled while there is something to undo or redo.
     undo_action: gio::SimpleAction,
@@ -293,6 +295,7 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
         pen: Cell::new(Pen::DEFAULT),
         zoom: Cell::new(1.0),
         debug_overlay: debug::options().overlay.then(debug::new_overlay_label),
+        latency: debug::options().latency.then(debug::LatencyMeter::new),
         undo_action: gio::SimpleAction::new("undo", None),
         redo_action: gio::SimpleAction::new("redo", None),
         delete_action: gio::SimpleAction::new("delete-selection", None),
@@ -399,6 +402,10 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
     content.add_overlay(&selection_bar(&notebook));
     if let Some(label) = &notebook.debug_overlay {
         content.add_overlay(label);
+    }
+    if let Some(latency) = &notebook.latency {
+        content.add_overlay(latency.label());
+        latency.attach(&content);
     }
 
     let page_list = sidebar::new(&notebook, {

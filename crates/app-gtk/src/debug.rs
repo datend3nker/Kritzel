@@ -4,11 +4,15 @@
 //! - `stylus`: the mouse acts as a pen with pressure and an eraser end, see
 //!   `simulate_stylus`.
 //! - `overlay`: the notebook shows the values of the latest pen sample.
+//! - `latency`: the notebook measures how long new ink takes to be drawn,
+//!   see `LatencyMeter`.
 //!
 //! The tools are for developers only, so their texts are not translated,
 //! just like log messages.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 
 use adw::gtk::{self, gdk, glib, prelude::*};
@@ -20,6 +24,7 @@ use crate::pen::{Device, PenSample};
 pub struct Options {
     pub simulate_stylus: bool,
     pub overlay: bool,
+    pub latency: bool,
 }
 
 /// The debug tools chosen in `KRITZEL_DEBUG`, read once at first use.
@@ -31,7 +36,7 @@ pub fn options() -> Options {
         for name in unknown {
             glib::g_warning!(
                 "kritzel",
-                "Unknown debug tool \"{name}\" in KRITZEL_DEBUG; known are: stylus, overlay"
+                "Unknown debug tool \"{name}\" in KRITZEL_DEBUG; known are: stylus, overlay, latency"
             );
         }
         options
@@ -51,6 +56,7 @@ fn parse(value: &str) -> (Options, Vec<&str>) {
         match name {
             "stylus" => options.simulate_stylus = true,
             "overlay" => options.overlay = true,
+            "latency" => options.latency = true,
             _ => unknown.push(name),
         }
     }
@@ -156,6 +162,178 @@ pub fn overlay_text(phase: &str, sample: &PenSample, zoom: f64) -> String {
     text
 }
 
+/// How many frames the latency shown on screen is taken from.
+const LATENCY_WINDOW: usize = 120;
+
+/// Latencies above this are not believed: the event times then do not come
+/// from the clock GLib uses (see `LatencyMeter`), or the app was stuck.
+const LATENCY_LIMIT_MS: u32 = 1000;
+
+/// Measures the latency of the ink: the time from a pen event to the end
+/// of painting the frame that shows it.
+///
+/// For each frame, the newest event drawn in it counts, so the numbers say
+/// how far the tip of the ink lags behind the pen. Not included is the time
+/// the compositor and screen need after Kritzel painted; a slow-motion video
+/// shows the whole delay.
+///
+/// Assumption, not verified on every system: event times use the same
+/// monotonic clock as GLib. That is the case for Wayland compositors and
+/// Xorg on Linux. Where it is not, the latencies are far off and are
+/// dropped, see `LATENCY_LIMIT_MS`.
+pub struct LatencyMeter {
+    label: gtk::Label,
+    /// Time of the newest event drawn since the last frame.
+    pending: Cell<Option<u32>>,
+    /// The latest frames, for the numbers on screen.
+    recent: RefCell<VecDeque<u32>>,
+    /// All frames of the stroke in progress, logged when it ends.
+    stroke: RefCell<Vec<u32>>,
+    /// Whether the stroke ended, so the next frame, which shows its last
+    /// piece, is the stroke's last frame.
+    stroke_ended: Cell<bool>,
+    /// Whether a latency was dropped as unbelievable, to warn only once.
+    warned: Cell<bool>,
+}
+
+impl LatencyMeter {
+    pub fn new() -> Rc<Self> {
+        let label = gtk::Label::builder()
+            .halign(gtk::Align::End)
+            .valign(gtk::Align::Start)
+            .margin_end(12)
+            .margin_top(12)
+            .xalign(0.0)
+            .can_target(false)
+            .css_classes(["osd", "monospace"])
+            .label("latency: draw something")
+            .build();
+        Rc::new(Self {
+            label,
+            pending: Cell::new(None),
+            recent: RefCell::default(),
+            stroke: RefCell::default(),
+            stroke_ended: Cell::new(false),
+            warned: Cell::new(false),
+        })
+    }
+
+    /// The label with the latest numbers, to put on top of the pages.
+    pub fn label(&self) -> &gtk::Label {
+        &self.label
+    }
+
+    /// Measures every frame painted while `widget` is shown.
+    pub fn attach(self: &Rc<Self>, widget: &impl IsA<gtk::Widget>) {
+        let weak: Weak<Self> = Rc::downgrade(self);
+        widget.connect_realize(move |widget| {
+            let Some(clock) = widget.frame_clock() else {
+                return;
+            };
+            let weak = weak.clone();
+            let handler = clock.connect_after_paint(move |_| {
+                if let Some(meter) = weak.upgrade() {
+                    meter.painted();
+                }
+            });
+            // The frame clock belongs to the window and outlives the
+            // notebook, so the handler must go with the widget.
+            let handler = RefCell::new(Some(handler));
+            widget.connect_unrealize(move |_| {
+                if let Some(handler) = handler.take() {
+                    clock.disconnect(handler);
+                }
+            });
+        });
+    }
+
+    /// Notes that the ink of the event at `time_ms` will be in the next
+    /// frame.
+    pub fn drawn(&self, time_ms: u32) {
+        self.pending.set(Some(time_ms));
+    }
+
+    /// Notes that the stroke ended. Its latencies are logged after the
+    /// next frame.
+    pub fn stroke_finished(&self) {
+        self.stroke_ended.set(true);
+    }
+
+    fn painted(&self) {
+        if let Some(time_ms) = self.pending.take() {
+            self.measure(time_ms);
+        }
+        if self.stroke_ended.replace(false) {
+            let latencies = self.stroke.take();
+            if let Some(summary) = Summary::of(&latencies) {
+                glib::g_info!(
+                    "kritzel",
+                    "latency of the last stroke over {} frames: {summary}",
+                    latencies.len()
+                );
+            }
+        }
+    }
+
+    fn measure(&self, time_ms: u32) {
+        let now_ms = (glib::monotonic_time() / 1000) as u32;
+        // Both clocks wrap around after about 49 days.
+        let latency = now_ms.wrapping_sub(time_ms);
+        if latency > LATENCY_LIMIT_MS {
+            if !self.warned.replace(true) {
+                glib::g_warning!(
+                    "kritzel",
+                    "Dropped a latency of {latency} ms; event times may not use the monotonic clock"
+                );
+            }
+            return;
+        }
+        self.stroke.borrow_mut().push(latency);
+        let mut recent = self.recent.borrow_mut();
+        if recent.len() == LATENCY_WINDOW {
+            recent.pop_front();
+        }
+        recent.push_back(latency);
+        if let Some(summary) = Summary::of(recent.make_contiguous()) {
+            self.label
+                .set_text(&format!("latency, last {} frames\n{summary}", recent.len()));
+        }
+    }
+}
+
+/// Median and 95th percentile of some latencies, in milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Summary {
+    median: u32,
+    p95: u32,
+}
+
+impl Summary {
+    /// `None` for no latencies. Uses the nearest rank, so both values are
+    /// latencies that were measured.
+    fn of(latencies: &[u32]) -> Option<Self> {
+        if latencies.is_empty() {
+            return None;
+        }
+        let mut sorted = latencies.to_vec();
+        sorted.sort_unstable();
+        let rank = |percent: usize| {
+            let index = (sorted.len() * percent).div_ceil(100).saturating_sub(1);
+            sorted[index]
+        };
+        Some(Self {
+            median: rank(50),
+            p95: rank(95),
+        })
+    }
+}
+
+impl std::fmt::Display for Summary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "median {} ms, p95 {} ms", self.median, self.p95)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,9 +353,9 @@ mod tests {
 
     #[test]
     fn unknown_names_are_reported() {
-        let (options, unknown) = parse("stylus,latency");
+        let (options, unknown) = parse("stylus,lag");
         assert!(options.simulate_stylus);
-        assert_eq!(unknown, ["latency"]);
+        assert_eq!(unknown, ["lag"]);
     }
 
     #[test]
@@ -196,5 +374,23 @@ mod tests {
         assert!(text.contains("pressure none"));
         assert!(text.contains("tilt     none"));
         assert!(text.contains("position 10.0, 20.0"));
+    }
+
+    #[test]
+    fn summary_of_nothing_is_none() {
+        assert_eq!(Summary::of(&[]), None);
+    }
+
+    #[test]
+    fn summary_uses_measured_values() {
+        let latencies: Vec<u32> = (1..=100).rev().collect();
+        assert_eq!(
+            Summary::of(&latencies),
+            Some(Summary {
+                median: 50,
+                p95: 95
+            })
+        );
+        assert_eq!(Summary::of(&[7]), Some(Summary { median: 7, p95: 7 }));
     }
 }
