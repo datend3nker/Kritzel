@@ -142,6 +142,9 @@ pub(crate) enum FilePaper {
     Dotted,
     Cornell,
     Planner,
+    /// A paper of a newer Kritzel, read as blank so the notes still open.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -470,6 +473,7 @@ pub(crate) fn paper_from_file(paper: FilePaper) -> Paper {
         FilePaper::Dotted => Paper::Dotted,
         FilePaper::Cornell => Paper::Cornell,
         FilePaper::Planner => Paper::Planner,
+        FilePaper::Unknown => Paper::Blank,
     }
 }
 
@@ -756,6 +760,27 @@ mod tests {
         let loaded = load(&path).unwrap();
         assert_eq!(loaded.pages(), document.pages());
         assert_eq!(loaded.pdfs(), document.pdfs());
+    }
+
+    #[test]
+    fn unknown_papers_open_as_blank() {
+        let mut value = ciborium::Value::serialized(&to_file(&sample_document(), 0)).unwrap();
+        // Change the paper of the first page to one from the future.
+        if let ciborium::Value::Map(fields) = &mut value
+            && let Some((_, ciborium::Value::Array(pages))) = fields
+                .iter_mut()
+                .find(|(key, _)| key.as_text() == Some("pages"))
+            && let ciborium::Value::Map(page) = &mut pages[0]
+            && let Some((_, paper)) = page
+                .iter_mut()
+                .find(|(key, _)| key.as_text() == Some("paper"))
+        {
+            *paper = ciborium::Value::Text("hexagons".to_owned());
+        }
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&value, &mut bytes).unwrap();
+        let document = parse_document(&bytes).unwrap();
+        assert_eq!(document.pages()[0].paper, Paper::Blank);
     }
 
     #[test]
