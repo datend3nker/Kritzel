@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 20:16+0200\n"
+"POT-Creation-Date: 2026-10-14 20:23+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -443,6 +443,30 @@ msgstr ""
 
 #: crates/app-gtk/src/toolbar.rs
 msgid "Text"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Shapes"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Line"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Arrow"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Rectangle"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Ellipse"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Choose Shape"
 msgstr ""
 
 #: crates/app-gtk/src/toolbar.rs

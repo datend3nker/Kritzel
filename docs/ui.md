@@ -56,7 +56,9 @@ The page takes up as much space as possible. Around it:
 - **Header bar:** back to the library, undo and redo, and a button to show
   or hide the page sidebar. The notebook title is the window title.
 - **Tools** sit in the middle of the header bar, so there is only one bar
-  above the page: pen, highlighter, eraser, lasso and text. Pen and
+  above the page: pen, highlighter, eraser, lasso, text and shapes (line,
+  arrow, rectangle, ellipse, chosen with the small arrow next to it, drawn
+  by dragging in the pen's color and width). Pen and
   highlighter each have their own palette, color and width: the colors next
   to the tools and a slider behind the width button belong to whichever of
   the two is chosen. *+* picks any color and adds it to the front of that

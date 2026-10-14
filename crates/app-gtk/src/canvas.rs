@@ -143,6 +143,8 @@ mod imp {
     struct State {
         /// The stroke being written right now, if the pen is down.
         current: Option<Stroke>,
+        /// With the shape tool: where the pen went down, in points.
+        shape_start: Option<(f32, f32)>,
         /// GTK's event time of the first sample of `current`, to give every
         /// point its time since the stroke started.
         current_started_ms: u32,
@@ -599,6 +601,11 @@ mod imp {
                 self.text_down(sample);
                 return;
             }
+            if tool == Tool::Shape {
+                self.state.borrow_mut().shape_start = Some(self.page_point(sample));
+                self.update_shape(sample);
+                return;
+            }
             if tool == Tool::Lasso {
                 self.lasso_down(sample);
                 return;
@@ -648,6 +655,10 @@ mod imp {
                     return;
                 }
             }
+            if self.state.borrow().shape_start.is_some() {
+                self.update_shape(sample);
+                return;
+            }
             // Motion is also reported while the pen hovers; only draw while
             // a stroke is in progress.
             if self.state.borrow().current.is_some() {
@@ -668,6 +679,22 @@ mod imp {
                 return;
             }
             if self.lasso_up() {
+                return;
+            }
+            if self.state.borrow().shape_start.is_some() {
+                self.update_shape(sample);
+                self.state.borrow_mut().shape_start = None;
+                let shape = self.state.borrow_mut().current.take();
+                // A tap without moving leaves no shape.
+                if let Some(shape) = shape.filter(|shape| {
+                    kritzel_ink::bounds([shape])
+                        .is_some_and(|b| b.max_x - b.min_x + b.max_y - b.min_y > 1.0)
+                }) {
+                    let page = self.page_index.get();
+                    self.document().borrow_mut().add_stroke(page, shape);
+                    self.notebook().changed(Changed::Page(page));
+                }
+                self.redraw();
                 return;
             }
             let text_drag = self.state.borrow_mut().text_drag.take();
@@ -701,6 +728,29 @@ mod imp {
             }
         }
 
+        /// With the shape tool: makes the shape from where the pen went
+        /// down to the sample the stroke being drawn, shown at once.
+        fn update_shape(&self, sample: &PenSample) {
+            let Some(start) = self.state.borrow().shape_start else {
+                return;
+            };
+            let end = self.page_point(sample);
+            let notebook = self.notebook();
+            let pen = notebook.pen.get();
+            let mut stroke = Stroke::new(pen.width, pen.color);
+            stroke.started_at_ms = now_ms();
+            for (x, y) in kritzel_ink::shape_points(notebook.shape.get(), start, end) {
+                stroke.push(StrokePoint {
+                    x,
+                    y,
+                    pressure: 1.0,
+                    time_ms: 0,
+                });
+            }
+            self.state.borrow_mut().current = Some(stroke);
+            self.redraw();
+        }
+
         /// Sets a cursor that previews the chosen tool at the current zoom:
         /// a dot as wide as the pen's stroke, or a ring as large as the
         /// eraser.
@@ -721,7 +771,7 @@ mod imp {
                     cursor::new(Shape::Dot(pen.color), f64::from(pen.width) * zoom)
                 }
                 Tool::Eraser => cursor::new(Shape::Ring, ERASER_RADIUS * 2.0),
-                Tool::Lasso => gdk::Cursor::from_name("crosshair", None)
+                Tool::Lasso | Tool::Shape => gdk::Cursor::from_name("crosshair", None)
                     .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
                 Tool::Text => gdk::Cursor::from_name("text", None)
                     .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),

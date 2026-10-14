@@ -28,6 +28,9 @@ pub enum Tool {
     Lasso,
     /// Adds and edits text boxes.
     Text,
+    /// Draws a line, arrow, rectangle or ellipse with the pen's color and
+    /// width, see `Notebook::shape`.
+    Shape,
 }
 
 /// What the pen or highlighter draws with.
@@ -140,7 +143,10 @@ impl InkControls {
 
     /// Makes sure a tool with a color is chosen before one is changed.
     fn activate_inked_tool(&self) {
-        if !matches!(self.notebook.tool.get(), Tool::Pen | Tool::Highlighter) {
+        if !matches!(
+            self.notebook.tool.get(),
+            Tool::Pen | Tool::Highlighter | Tool::Shape
+        ) {
             self.pen_tool.set_active(true);
         }
     }
@@ -294,6 +300,7 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         &gettext("Text"),
         Some(&pen_tool),
     );
+    let (shape_tool, shape_menu) = shape_controls(notebook, &pen_tool);
     let tools = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     for button in [
         &pen_tool,
@@ -301,9 +308,11 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         &eraser_tool,
         &lasso_tool,
         &text_tool,
+        &shape_tool,
     ] {
         tools.append(button);
     }
+    tools.append(&shape_menu);
 
     let (width_button, width_dot, width_scale) = width_control(notebook);
     let controls = Rc::new(InkControls {
@@ -345,6 +354,93 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
     bar.append(&gtk::Separator::new(gtk::Orientation::Vertical));
     bar.append(&width_button);
     bar
+}
+
+/// The shape tool's button, which shows the chosen shape, and a menu
+/// button next to it to choose the shape.
+fn shape_controls(
+    notebook: &Rc<Notebook>,
+    group: &gtk::ToggleButton,
+) -> (gtk::ToggleButton, gtk::MenuButton) {
+    use kritzel_ink::Shape;
+
+    let icon = shape_icon({
+        let notebook = notebook.clone();
+        move || notebook.shape.get()
+    });
+    let tool = tool_button(
+        notebook,
+        Tool::Shape,
+        &icon,
+        &gettext("Shapes"),
+        Some(group),
+    );
+
+    let choices = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let popover = gtk::Popover::builder().child(&choices).build();
+    for (shape, label) in [
+        (Shape::Line, gettext("Line")),
+        (Shape::Arrow, gettext("Arrow")),
+        (Shape::Rectangle, gettext("Rectangle")),
+        (Shape::Ellipse, gettext("Ellipse")),
+    ] {
+        let button = gtk::Button::builder()
+            .child(&shape_icon(move || shape))
+            .tooltip_text(&label)
+            .css_classes(["flat", "pen-tool"])
+            .build();
+        button.update_property(&[gtk::accessible::Property::Label(&label)]);
+        let notebook = notebook.clone();
+        let tool = tool.clone();
+        let icon = icon.clone();
+        let popover = popover.clone();
+        button.connect_clicked(move |_| {
+            notebook.shape.set(shape);
+            icon.queue_draw();
+            tool.set_active(true);
+            popover.popdown();
+        });
+        choices.append(&button);
+    }
+    let menu = gtk::MenuButton::builder()
+        .icon_name("pan-down-symbolic")
+        .popover(&popover)
+        .tooltip_text(gettext("Choose Shape"))
+        .css_classes(["flat"])
+        .build();
+    (tool, menu)
+}
+
+/// A small drawing of the shape `shape()` returns, in the text color.
+fn shape_icon(shape: impl Fn() -> kritzel_ink::Shape + 'static) -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::builder()
+        .content_width(18)
+        .content_height(18)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .build();
+    area.set_draw_func(move |area, cr, width, height| {
+        let color = area.color();
+        cr.set_source_rgba(
+            f64::from(color.red()),
+            f64::from(color.green()),
+            f64::from(color.blue()),
+            f64::from(color.alpha()),
+        );
+        cr.set_line_width(1.5);
+        let margin = 2.0;
+        let (right, bottom) = (f64::from(width) - margin, f64::from(height) - margin);
+        let points = kritzel_ink::shape_points(
+            shape(),
+            (margin as f32, margin as f32),
+            (right as f32, bottom as f32),
+        );
+        for (x, y) in points {
+            cr.line_to(f64::from(x), f64::from(y));
+        }
+        let _ = cr.stroke();
+    });
+    area
 }
 
 /// The width button: a dot as wide as the stroke, opening a slider.

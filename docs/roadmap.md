@@ -399,7 +399,7 @@ use pleasant and come before recognition, which needs larger decisions.
 - [ ] **E18.1** Decide which ready-made elements come first · `research` `docs`
   - Shapes (line, arrow, rectangle, circle, axes), stamps, or page templates
     (Cornell, planner, table).
-- [ ] **E18.2** Add a shape tool · `feature` `ink` `app-gtk`
+- [x] **E18.2** Add a shape tool · `feature` `ink` `app-gtk`
 - [ ] **E18.3** Add page templates to new notebooks and pages · `feature` `core` `app-gtk`
 
 ### E19: Fast large pages
