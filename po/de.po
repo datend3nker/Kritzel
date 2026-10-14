@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 20:23+0200\n"
+"POT-Creation-Date: 2026-10-14 20:24+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -89,6 +89,16 @@ msgstr "Noch keine Notizbücher"
 #: crates/app-gtk/src/library.rs
 msgid "Create a new notebook to start writing."
 msgstr "Erstellen Sie ein neues Notizbuch, um mit dem Schreiben zu beginnen."
+
+#: crates/app-gtk/src/library.rs
+msgid "Favorites"
+msgstr "Favoriten"
+
+#. Translators: heading of everything in the library's top
+#. folder, below the favorites.
+#: crates/app-gtk/src/library.rs
+msgid "All"
+msgstr "Alle"
 
 #. Translators: {name} is the name of a notebook.
 #: crates/app-gtk/src/library.rs
@@ -266,6 +276,14 @@ msgid "Could not change “{name}”"
 msgstr "„{name}“ konnte nicht geändert werden"
 
 #: crates/app-gtk/src/library.rs
+msgid "Remove from Favorites"
+msgstr "Aus Favoriten entfernen"
+
+#: crates/app-gtk/src/library.rs
+msgid "Add to Favorites"
+msgstr "Zu Favoriten hinzufügen"
+
+#: crates/app-gtk/src/library.rs
 msgid "Rename…"
 msgstr "Umbenennen …"
 
@@ -288,6 +306,10 @@ msgstr "In den Papierkorb verschieben"
 #: crates/app-gtk/src/library.rs
 msgid "More"
 msgstr "Mehr"
+
+#: crates/app-gtk/src/library.rs
+msgid "Favorite"
+msgstr "Favorit"
 
 #: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs
 msgid "Preferences"

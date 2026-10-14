@@ -290,6 +290,7 @@ impl Place {
         add("move", true, |place, path| place.ask_target_folder(path));
         add("trash", true, |place, path| place.trash(path));
         add("duplicate", true, |place, path| place.duplicate(path));
+        add("favorite", true, |place, path| place.toggle_favorite(path));
         add("show-in-files", true, |place, path| {
             place.show_in_files(path)
         });
@@ -363,36 +364,88 @@ impl Place {
                 .upcast();
         }
 
+        let column = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .margin_top(12)
+            .margin_bottom(24)
+            .margin_start(24)
+            .margin_end(24)
+            .spacing(6)
+            .build();
+        // The top folder shows the favorites first, from anywhere in the
+        // library.
+        let favorites = self.favorites();
+        if self.path.len() == 1 && !favorites.is_empty() {
+            column.append(&section_title(&gettext("Favorites")));
+            column.append(&self.grid(favorites));
+            // Translators: heading of everything in the library's top
+            // folder, below the favorites.
+            column.append(&section_title(&gettext("All")));
+        }
+        let entries = listing
+            .folders
+            .into_iter()
+            .chain(listing.notebooks)
+            .collect();
+        column.append(&self.grid(entries));
+        gtk::ScrolledWindow::builder()
+            .child(&column)
+            .build()
+            .upcast()
+    }
+
+    /// The favorites that still exist, as entries.
+    fn favorites(&self) -> Vec<kritzel_io::Entry> {
+        crate::settings::get()
+            .favorites
+            .into_iter()
+            .filter(|path| path.exists())
+            .map(|path| kritzel_io::Entry {
+                name: notebook::file_title(&path),
+                path,
+            })
+            .collect()
+    }
+
+    /// Tiles for `entries`, folders and notebooks, in a grid.
+    fn grid(self: &Rc<Self>, entries: Vec<kritzel_io::Entry>) -> gtk::FlowBox {
         let grid = gtk::FlowBox::builder()
             .selection_mode(gtk::SelectionMode::None)
             .valign(gtk::Align::Start)
             .homogeneous(true)
-            .margin_top(24)
-            .margin_bottom(24)
-            .margin_start(24)
-            .margin_end(24)
+            .margin_top(12)
             .row_spacing(12)
             .column_spacing(12)
             .build();
-        for folder in listing.folders {
+        let favorites = crate::settings::get().favorites;
+        for entry in entries {
             let place = self.clone();
-            let icon = gtk::Image::builder()
-                .icon_name("folder-symbolic")
-                .pixel_size(TILE_ICON_SIZE)
-                .build();
-            let tile = tile(&icon, &folder, move |folder| place.open_folder(folder));
+            let favorite = favorites.contains(&entry.path);
+            let tile = if entry.path.is_dir() {
+                let icon = gtk::Image::builder()
+                    .icon_name("folder-symbolic")
+                    .pixel_size(TILE_ICON_SIZE)
+                    .build();
+                tile(&icon, &entry, favorite, move |folder| {
+                    // A folder right here opens on top of this page; a
+                    // favorite from elsewhere with its whole path.
+                    if folder.path.parent() == Some(place.dir.as_path()) {
+                        place.open_folder(folder);
+                    } else {
+                        place.open_dir(&folder.path);
+                    }
+                })
+            } else {
+                tile(
+                    &notebook_preview(&entry.path),
+                    &entry,
+                    favorite,
+                    move |notebook| place.open_notebook(&notebook.path),
+                )
+            };
             grid.append(&tile);
         }
-        for notebook in listing.notebooks {
-            let place = self.clone();
-            let tile = tile(
-                &notebook_preview(&notebook.path),
-                &notebook,
-                move |notebook| place.open_notebook(&notebook.path),
-            );
-            grid.append(&tile);
-        }
-        gtk::ScrolledWindow::builder().child(&grid).build().upcast()
+        grid
     }
 
     fn open_folder(&self, folder: &kritzel_io::Entry) {
@@ -696,7 +749,10 @@ impl Place {
                 return;
             }
             match kritzel_io::rename(&path, &new_name) {
-                Ok(_) => place.refresh(),
+                Ok(renamed) => {
+                    crate::settings::update(|settings| settings.favorite_moved(&path, &renamed));
+                    place.refresh();
+                }
                 Err(error) => {
                     glib::g_warning!("kritzel", "Could not rename {}: {error}", path.display());
                     place.toast(&file_error_message(&error, &new_name));
@@ -726,7 +782,10 @@ impl Place {
                 return;
             };
             match kritzel_io::move_into(&path, &target) {
-                Ok(_) => place.refresh(),
+                Ok(moved) => {
+                    crate::settings::update(|settings| settings.favorite_moved(&path, &moved));
+                    place.refresh();
+                }
                 Err(error) => {
                     glib::g_warning!("kritzel", "Could not move {}: {error}", path.display());
                     place.toast(&file_error_message(&error, &notebook::file_title(&path)));
@@ -737,6 +796,19 @@ impl Place {
 
     /// Moves the folder or notebook at `path` to the system trash, from
     /// where the user can restore it with the file manager.
+    /// Adds the folder or notebook at `path` to the favorites, or removes
+    /// it.
+    fn toggle_favorite(self: &Rc<Self>, path: &Path) {
+        crate::settings::update(|settings| {
+            let before = settings.favorites.len();
+            settings.favorites.retain(|favorite| favorite != path);
+            if settings.favorites.len() == before {
+                settings.favorites.push(path.to_path_buf());
+            }
+        });
+        self.refresh();
+    }
+
     /// Copies the notebook at `path` next to it, named "… (Copy)".
     fn duplicate(self: &Rc<Self>, path: &Path) {
         let title = notebook::file_title(path);
@@ -779,6 +851,11 @@ impl Place {
             Ok(()) => {
                 // A journal belongs to its notebook; alone it is useless.
                 kritzel_io::journal::remove_journals_before(path, u64::MAX);
+                crate::settings::update(|settings| {
+                    settings
+                        .favorites
+                        .retain(|favorite| !favorite.starts_with(path));
+                });
                 self.refresh();
                 // Translators: {name} is the name of a folder or notebook.
                 self.toast(&gettext("“{name}” moved to the trash").replace("{name}", &name));
@@ -953,9 +1030,22 @@ fn notebook_preview(path: &Path) -> gtk::Widget {
 /// A tile for `entry`: a card with `image` and the name below, which calls
 /// `open` when tapped, and a menu button in its corner with rename, move and
 /// trash.
+/// A heading above a group of tiles.
+fn section_title(title: &str) -> gtk::Label {
+    gtk::Label::builder()
+        .label(title)
+        .xalign(0.0)
+        .margin_top(12)
+        .css_classes(["heading"])
+        .build()
+}
+
+/// A tile for the folder or notebook `entry`, showing `image`. `favorite`
+/// adds a star and changes the menu entry.
 fn tile(
     image: &impl IsA<gtk::Widget>,
     entry: &kritzel_io::Entry,
+    favorite: bool,
     open: impl Fn(&kritzel_io::Entry) + 'static,
 ) -> gtk::Overlay {
     let card = card(image, &entry.name);
@@ -970,6 +1060,14 @@ fn tile(
         item
     };
     let edit = gio::Menu::new();
+    edit.append_item(&item(
+        if favorite {
+            gettext("Remove from Favorites")
+        } else {
+            gettext("Add to Favorites")
+        },
+        "library.favorite",
+    ));
     edit.append_item(&item(gettext("Rename…"), "library.rename"));
     edit.append_item(&item(gettext("Move To…"), "library.move"));
     if entry.path.is_file() {
@@ -1000,6 +1098,18 @@ fn tile(
     // top of the card.
     let tile = gtk::Overlay::builder().child(&card).build();
     tile.add_overlay(&menu_button);
+    if favorite {
+        let star = gtk::Image::builder()
+            .icon_name("starred-symbolic")
+            .halign(gtk::Align::Start)
+            .valign(gtk::Align::Start)
+            .margin_top(10)
+            .margin_start(10)
+            .can_target(false)
+            .tooltip_text(gettext("Favorite"))
+            .build();
+        tile.add_overlay(&star);
+    }
 
     // The same menu opens with a right click, and with a long press for
     // touch screens and pens, where the pointer is.

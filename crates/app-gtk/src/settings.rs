@@ -64,6 +64,8 @@ pub struct Settings {
     /// Whether the pen's side button, or the right mouse button, erases.
     /// Otherwise it does nothing.
     pub side_button_erases: bool,
+    /// Folders and notebooks shown first in the library.
+    pub favorites: Vec<PathBuf>,
 }
 
 /// The papers a new notebook can have.
@@ -118,6 +120,7 @@ impl Default for Settings {
             new_size: None,
             fingers_write: false,
             side_button_erases: false,
+            favorites: Vec::new(),
         }
     }
 }
@@ -130,6 +133,18 @@ impl Settings {
         palette.retain(|known| *known != color);
         palette.insert(0, color);
         palette.truncate(MAX_PALETTE);
+    }
+}
+
+impl Settings {
+    /// Follows a folder or notebook that moved from `from` to `to` in the
+    /// favorites, also what is inside a moved folder.
+    pub fn favorite_moved(&mut self, from: &std::path::Path, to: &std::path::Path) {
+        for favorite in &mut self.favorites {
+            if let Ok(below) = favorite.strip_prefix(from) {
+                *favorite = to.join(below);
+            }
+        }
     }
 }
 
@@ -221,6 +236,28 @@ mod tests {
             serde_json::from_str(r#"{"pen": {"color": [1, 2, 3], "width": 2.5}}"#).unwrap();
         assert_eq!(settings.pen.color(), Color::rgb(1, 2, 3));
         assert_eq!(settings.highlighter, Settings::default().highlighter);
+    }
+
+    #[test]
+    fn favorites_follow_moves() {
+        let mut settings = Settings {
+            favorites: vec![
+                PathBuf::from("/lib/Uni/Math.kritzel"),
+                PathBuf::from("/lib/Other"),
+            ],
+            ..Settings::default()
+        };
+        settings.favorite_moved(
+            std::path::Path::new("/lib/Uni"),
+            std::path::Path::new("/lib/Study"),
+        );
+        assert_eq!(
+            settings.favorites,
+            [
+                PathBuf::from("/lib/Study/Math.kritzel"),
+                PathBuf::from("/lib/Other")
+            ]
+        );
     }
 
     #[test]

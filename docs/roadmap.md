@@ -369,7 +369,7 @@ use pleasant and come before recognition, which needs larger decisions.
 - [x] **E16.1** Show the folders as a tree in a sidebar · `feature` `app-gtk`
   - Like the folders of a degree: semester, course, notebook. Can be hidden.
 - [ ] **E16.2** Duplicate, export and show in the file manager from the menu · `feature` `app-gtk`
-- [ ] **E16.3** Mark notebooks as favorites and pin them to the top · `feature` `app-gtk`
+- [x] **E16.3** Mark notebooks as favorites and pin them to the top · `feature` `app-gtk`
 - [ ] **E16.4** Add colors and tags to notebooks and filter by them · `feature` `io` `app-gtk`
   - Stored where other apps keep them too, if possible; decide in an ADR.
 - [ ] **E16.5** Bookmark pages and list the bookmarks in the sidebar · `feature` `core` `app-gtk`

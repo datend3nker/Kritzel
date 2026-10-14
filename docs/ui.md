@@ -33,6 +33,9 @@ The library shows the content of one folder as a grid:
   notebooks), show in the file manager and delete, behind
   the ⋮ button, a right click or a long press. Deleting moves to the system
   trash, so nothing is lost by accident.
+- **Favorites:** any folder or notebook can be added to the favorites
+  from its menu. It gets a star, and the library's top folder lists the
+  favorites first, wherever they are.
 - **Sorting** by name or by last change.
 - A **folder tree** beside the grid shows every folder of the library at
   once, like semester › course › notebook. Choosing a folder opens it;
