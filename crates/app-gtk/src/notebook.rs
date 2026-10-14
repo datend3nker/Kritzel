@@ -697,7 +697,19 @@ fn add_actions(
         let export = gio::SimpleAction::new(name, None);
         export.connect_activate({
             let notebook = notebook.clone();
-            move |_, _| ask_where_to_export(&notebook, format)
+            move |_, _| {
+                let Some(toasts) = notebook.toasts.upgrade() else {
+                    return;
+                };
+                // A copy of the pages as they are when the file is chosen,
+                // without the undo history.
+                let weak = Rc::downgrade(&notebook);
+                ask_where_to_export(&toasts, &file_title(&notebook.path), format, move || {
+                    let notebook = weak.upgrade()?;
+                    let document = notebook.document.borrow();
+                    Document::from_parts(document.pages().to_vec(), document.pdfs().to_vec())
+                })
+            }
         });
         actions.add_action(&export);
     }
@@ -724,7 +736,7 @@ fn add_actions(
 
 /// A file format a notebook can be exported to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ExportFormat {
+pub enum ExportFormat {
     Pdf,
     Rnote,
 }
@@ -754,35 +766,45 @@ impl ExportFormat {
 }
 
 /// Asks where to save the notebook, then exports it there.
-fn ask_where_to_export(notebook: &Rc<Notebook>, format: ExportFormat) {
-    let Some(toasts) = notebook.toasts.upgrade() else {
-        return;
-    };
+/// Asks where to save the notebook titled `title` as `format`, then
+/// exports what `document` gives at that moment there. How it went is
+/// shown in `toasts`.
+pub fn ask_where_to_export(
+    toasts: &adw::ToastOverlay,
+    title: &str,
+    format: ExportFormat,
+    document: impl Fn() -> Option<Document> + 'static,
+) {
     let window = toasts.root().and_downcast::<gtk::Window>();
     let dialog = gtk::FileDialog::builder()
         .title(format.dialog_title())
-        .initial_name(format!(
-            "{}.{}",
-            file_title(&notebook.path),
-            format.extension()
-        ))
+        .initial_name(format!("{title}.{}", format.extension()))
         .modal(true)
         .build();
-    let notebook = notebook.clone();
+    let toasts = toasts.downgrade();
     dialog.save(window.as_ref(), None::<&gio::Cancellable>, move |result| {
         // Cancelling the dialog is an error too; there is nothing to do.
-        if let Some(target) = result.ok().and_then(|file| file.path()) {
-            export_to(&notebook, format, &target);
-        }
+        let (Some(target), Some(toasts), Some(document)) = (
+            result.ok().and_then(|file| file.path()),
+            toasts.upgrade(),
+            document(),
+        ) else {
+            return;
+        };
+        export_to(&document, &toasts, format, &target);
     });
 }
 
-/// Exports the notebook to `target` and tells the user how it went.
-fn export_to(notebook: &Notebook, format: ExportFormat, target: &std::path::Path) {
+/// Exports `document` to `target` and tells the user how it went.
+fn export_to(
+    document: &Document,
+    toasts: &adw::ToastOverlay,
+    format: ExportFormat,
+    target: &std::path::Path,
+) {
     let name = file_title(target);
-    let document = notebook.document.borrow();
     let result = format
-        .export(&document)
+        .export(document)
         .and_then(|bytes| std::fs::write(target, bytes).map_err(|error| error.to_string()));
     // Rnote files cannot hold PDF pages, see ADR 0011.
     let has_pdf_pages = document
@@ -802,9 +824,7 @@ fn export_to(notebook: &Notebook, format: ExportFormat, target: &std::path::Path
             gettext("Could not export “{name}”")
         }
     };
-    if let Some(toasts) = notebook.toasts.upgrade() {
-        toasts.add_toast(adw::Toast::new(&message.replace("{name}", &name)));
-    }
+    toasts.add_toast(adw::Toast::new(&message.replace("{name}", &name)));
 }
 
 /// Updates the pages after undo or redo changed the document.

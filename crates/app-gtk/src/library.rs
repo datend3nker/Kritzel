@@ -291,6 +291,12 @@ impl Place {
         add("trash", true, |place, path| place.trash(path));
         add("duplicate", true, |place, path| place.duplicate(path));
         add("favorite", true, |place, path| place.toggle_favorite(path));
+        add("export-pdf", true, |place, path| {
+            place.export(path, notebook::ExportFormat::Pdf)
+        });
+        add("export-rnote", true, |place, path| {
+            place.export(path, notebook::ExportFormat::Rnote)
+        });
         add("show-in-files", true, |place, path| {
             place.show_in_files(path)
         });
@@ -796,6 +802,30 @@ impl Place {
 
     /// Moves the folder or notebook at `path` to the system trash, from
     /// where the user can restore it with the file manager.
+    /// Asks where to export the notebook at `path` as `format`, then
+    /// exports it as saved, with changes from a journal.
+    fn export(&self, path: &Path, format: notebook::ExportFormat) {
+        let Some(toasts) = self.toasts.upgrade() else {
+            return;
+        };
+        let file = path.to_path_buf();
+        let weak_toasts = toasts.downgrade();
+        let title = notebook::file_title(path);
+        notebook::ask_where_to_export(&toasts, &title, format, move || {
+            match kritzel_io::journal::open(&file) {
+                Ok(opened) => Some(opened.document),
+                Err(error) => {
+                    glib::g_warning!("kritzel", "Could not open {}: {error}", file.display());
+                    let message = load_error_message(&error, &notebook::file_title(&file));
+                    if let Some(toasts) = weak_toasts.upgrade() {
+                        toasts.add_toast(adw::Toast::new(&message));
+                    }
+                    None
+                }
+            }
+        });
+    }
+
     /// Adds the folder or notebook at `path` to the favorites, or removes
     /// it.
     fn toggle_favorite(self: &Rc<Self>, path: &Path) {
@@ -1070,11 +1100,16 @@ fn tile(
     ));
     edit.append_item(&item(gettext("Rename…"), "library.rename"));
     edit.append_item(&item(gettext("Move To…"), "library.move"));
+    let more = gio::Menu::new();
     if entry.path.is_file() {
         edit.append_item(&item(gettext("Duplicate"), "library.duplicate"));
+        more.append_item(&item(gettext("Export as PDF…"), "library.export-pdf"));
+        more.append_item(&item(
+            gettext("Export as Rnote File…"),
+            "library.export-rnote",
+        ));
     }
     menu.append_section(None, &edit);
-    let more = gio::Menu::new();
     more.append_item(&item(
         gettext("Show in File Manager"),
         "library.show-in-files",
