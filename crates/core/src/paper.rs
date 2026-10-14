@@ -48,6 +48,16 @@ pub struct PaperPattern {
 }
 
 impl Paper {
+    /// Distance between the lines, squares or dots, in points; `None` for
+    /// blank paper.
+    pub fn spacing(self) -> Option<f32> {
+        match self {
+            Paper::Blank => None,
+            Paper::Lined => Some(LINE_SPACING),
+            Paper::Squared | Paper::Dotted => Some(GRID_SPACING),
+        }
+    }
+
     /// Where the pattern goes on a page of `size`.
     pub fn pattern(self, size: PageSize) -> PaperPattern {
         let mut pattern = PaperPattern::default();
