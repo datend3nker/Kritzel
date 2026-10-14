@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 20:11+0200\n"
+"POT-Creation-Date: 2026-10-14 20:13+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -16,6 +16,12 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. Translators: the top folder of the library, shown as its title.
+#: crates/app-gtk/src/folder_tree.rs crates/app-gtk/src/library.rs
+#: crates/app-gtk/src/main.rs
+msgid "Library"
+msgstr "Bibliothek"
 
 #: crates/app-gtk/src/library.rs
 msgid "New Notebook"
@@ -37,6 +43,10 @@ msgstr "Rnote-Datei importieren …"
 #: crates/app-gtk/src/library.rs
 msgid "New"
 msgstr "Neu"
+
+#: crates/app-gtk/src/library.rs
+msgid "Folders"
+msgstr "Ordner"
 
 #: crates/app-gtk/src/library.rs crates/app-gtk/src/notebook.rs
 msgid "Main Menu"
@@ -271,11 +281,6 @@ msgstr "Über Kritzel"
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
 msgid "Kritzel"
 msgstr "Kritzel"
-
-#. Translators: the top folder of the library, shown as its title.
-#: crates/app-gtk/src/main.rs
-msgid "Library"
-msgstr "Bibliothek"
 
 #: crates/app-gtk/src/notebook.rs
 msgid "Could not save “{name}”"

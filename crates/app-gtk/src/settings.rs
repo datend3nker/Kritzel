@@ -49,6 +49,8 @@ pub struct Settings {
     /// The colors offered for the pen, newest custom color first.
     pub pen_palette: Vec<[u8; 3]>,
     pub highlighter_palette: Vec<[u8; 3]>,
+    /// Whether the library shows its folder tree.
+    pub library_sidebar: bool,
 }
 
 impl Default for Settings {
@@ -76,6 +78,7 @@ impl Default for Settings {
                 [0x99, 0xc1, 0xf1],
                 [0xdc, 0x8a, 0xdd],
             ],
+            library_sidebar: true,
         }
     }
 }

@@ -6,6 +6,7 @@
 mod canvas;
 mod cursor;
 mod debug;
+mod folder_tree;
 mod library;
 mod logging;
 mod notebook;

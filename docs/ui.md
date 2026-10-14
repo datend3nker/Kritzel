@@ -33,6 +33,10 @@ The library shows the content of one folder as a grid:
   the ⋮ button, a right click or a long press. Deleting moves to the system
   trash, so nothing is lost by accident.
 - **Sorting** by name or by last change.
+- A **folder tree** beside the grid shows every folder of the library at
+  once, like semester › course › notebook. Choosing a folder opens it;
+  the button at the top left hides or shows the tree, and Kritzel keeps
+  that choice.
 
 Creating a notebook asks for a title, the paper (blank, lined, squared,
 dotted) and the page size (A4, Letter or endless). An endless page, like in

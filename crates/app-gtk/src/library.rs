@@ -55,10 +55,18 @@ pub fn page(
     // The content is listed again every time the page is shown, after every
     // change made here and when the folder changes on disk.
     let content = adw::Bin::new();
+    // The folder tree beside the grid, see `folder_tree`.
+    let split = adw::OverlaySplitView::builder()
+        .content(&content)
+        .min_sidebar_width(180.0)
+        .max_sidebar_width(280.0)
+        .show_sidebar(crate::settings::get().library_sidebar)
+        .build();
     let place = Rc::new(Place {
         navigation: navigation.downgrade(),
         toasts: toasts.downgrade(),
         content: content.downgrade(),
+        split: split.downgrade(),
         dir: dir.to_path_buf(),
         path: path.clone(),
         monitor: RefCell::default(),
@@ -83,6 +91,20 @@ pub fn page(
     let header_bar = adw::HeaderBar::builder()
         .title_widget(&adw::WindowTitle::new(&title, &path.join(" › ")))
         .build();
+    let sidebar_button = gtk::ToggleButton::builder()
+        .icon_name("sidebar-show-symbolic")
+        .tooltip_text(gettext("Folders"))
+        .active(split.shows_sidebar())
+        .build();
+    sidebar_button
+        .bind_property("active", &split, "show-sidebar")
+        .bidirectional()
+        .build();
+    sidebar_button.connect_toggled(|button| {
+        let shown = button.is_active();
+        crate::settings::update(|settings| settings.library_sidebar = shown);
+    });
+    header_bar.pack_start(&sidebar_button);
     header_bar.pack_start(&new_button);
     header_bar.pack_end(
         &gtk::MenuButton::builder()
@@ -95,10 +117,13 @@ pub fn page(
 
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header_bar);
-    view.set_content(Some(&content));
+    view.set_content(Some(&split));
     view.insert_action_group("library", Some(&place.actions()));
 
     let page = adw::NavigationPage::new(&view, &title);
+    if path.len() == 1 {
+        page.set_tag(Some(ROOT_TAG));
+    }
     // Listed when the page starts to appear and again when it is fully
     // shown, in case a notebook being left was saved in between and has a
     // new preview.
@@ -117,6 +142,8 @@ struct Place {
     toasts: glib::WeakRef<adw::ToastOverlay>,
     /// Where the grid goes.
     content: glib::WeakRef<adw::Bin>,
+    /// Holds the folder tree as its sidebar.
+    split: glib::WeakRef<adw::OverlaySplitView>,
     dir: PathBuf,
     path: Vec<String>,
     /// Reports changes to the folder made by other programs, such as a file
@@ -125,6 +152,9 @@ struct Place {
     /// A pending refresh after changes on disk, see `watch`.
     refresh_timer: RefCell<Option<glib::SourceId>>,
 }
+
+/// Tag of the page of the library's top folder, to go back to it.
+const ROOT_TAG: &str = "library";
 
 /// How long to wait after a change on disk before listing the folder
 /// again. Saving or syncing often changes several files at once; they are
@@ -213,6 +243,39 @@ impl Place {
     fn refresh(self: &Rc<Self>) {
         if let Some(content) = self.content.upgrade() {
             content.set_child(Some(&self.content()));
+        }
+        if let Some(split) = self.split.upgrade() {
+            let place = Rc::downgrade(self);
+            let tree = crate::folder_tree::new(&library_dir(), &self.dir, move |dir| {
+                if let Some(place) = place.upgrade() {
+                    place.open_dir(&dir);
+                }
+            });
+            split.set_sidebar(Some(&tree));
+        }
+    }
+
+    /// Shows the library folder `dir`, with a page for each folder on the
+    /// way, so the back button leads up the path.
+    fn open_dir(&self, dir: &Path) {
+        let (Some(navigation), Some(toasts)) = (self.navigation.upgrade(), self.toasts.upgrade())
+        else {
+            return;
+        };
+        let root = library_dir();
+        let Ok(below) = dir.strip_prefix(&root) else {
+            return;
+        };
+        if dir == self.dir {
+            return;
+        }
+        navigation.pop_to_tag(ROOT_TAG);
+        let mut path = root;
+        let mut names = vec![gettext("Library")];
+        for component in below.components() {
+            path.push(component);
+            names.push(component.as_os_str().to_string_lossy().into_owned());
+            navigation.push(&page(&navigation, &toasts, &path, names.clone()));
         }
     }
 
