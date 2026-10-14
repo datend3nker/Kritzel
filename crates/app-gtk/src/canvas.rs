@@ -221,6 +221,13 @@ mod imp {
                         gesture.set_state(gtk::EventSequenceState::Denied);
                         return;
                     }
+                    // Only the pen tip and the left mouse button write. The
+                    // pen's side buttons and the right mouse button come in
+                    // as other buttons; without this they drew lines.
+                    if gesture.current_button() > gdk::BUTTON_PRIMARY {
+                        gesture.set_state(gtk::EventSequenceState::Denied);
+                        return;
+                    }
                     canvas
                         .imp()
                         .pen_down(&PenSample::from_gesture(gesture, x, y));
