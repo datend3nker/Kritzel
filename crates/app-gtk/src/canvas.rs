@@ -600,7 +600,7 @@ mod imp {
                 return;
             }
             let mut stroke = if tool == Tool::Highlighter {
-                let pen = Pen::HIGHLIGHTER;
+                let pen = self.notebook().highlighter.get();
                 let mut stroke = Stroke::new(pen.width, pen.color);
                 stroke.brush = Brush::Highlighter;
                 stroke
@@ -702,19 +702,19 @@ mod imp {
         /// eraser.
         fn update_cursor(&self) {
             let notebook = self.notebook();
-            let key = (notebook.tool.get(), notebook.pen.get(), notebook.zoom.get());
+            let tool = notebook.tool.get();
+            let pen = match tool {
+                Tool::Highlighter => notebook.highlighter.get(),
+                _ => notebook.pen.get(),
+            };
+            let key = (tool, pen, notebook.zoom.get());
             if self.state.borrow().cursor_for == Some(key) {
                 return;
             }
             let (tool, pen, zoom) = key;
             let cursor = match tool {
-                Tool::Pen => cursor::new(Shape::Dot(pen.color), f64::from(pen.width) * zoom),
-                Tool::Highlighter => {
-                    let highlighter = Pen::HIGHLIGHTER;
-                    cursor::new(
-                        Shape::Dot(highlighter.color),
-                        f64::from(highlighter.width) * zoom,
-                    )
+                Tool::Pen | Tool::Highlighter => {
+                    cursor::new(Shape::Dot(pen.color), f64::from(pen.width) * zoom)
                 }
                 Tool::Eraser => cursor::new(Shape::Ring, ERASER_RADIUS * 2.0),
                 Tool::Lasso => gdk::Cursor::from_name("crosshair", None)

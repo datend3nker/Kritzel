@@ -939,6 +939,8 @@ dependencies = [
  "kritzel-render",
  "kritzel-text",
  "libadwaita",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

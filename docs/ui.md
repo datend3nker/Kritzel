@@ -51,8 +51,12 @@ The page takes up as much space as possible. Around it:
 - **Header bar:** back to the library, undo and redo, and a button to show
   or hide the page sidebar. The notebook title is the window title.
 - **Tools** sit in the middle of the header bar, so there is only one bar
-  above the page: pen, highlighter, eraser and lasso, plus a few presets for
-  color and width. The selected tool stays selected until you choose another.
+  above the page: pen, highlighter, eraser, lasso and text. Pen and
+  highlighter each have their own palette, color and width: the colors next
+  to the tools and a slider behind the width button belong to whichever of
+  the two is chosen. *+* picks any color and adds it to the front of that
+  palette. These choices are kept for the next notebook and the next start.
+  The selected tool stays selected until you choose another.
   Buttons are at least 40 pixels, large enough for a finger or a pen tip.
 - **Lasso:** circling strokes selects them. Dragging the round handle above
   the dashed frame moves them; a lasso drawn anywhere else, even inside the

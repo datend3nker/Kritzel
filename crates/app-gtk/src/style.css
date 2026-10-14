@@ -1,5 +1,5 @@
-/* Styles of Kritzel's own widgets, loaded at startup by `main.rs`. The pen
-   colors are added from `toolbar.rs`, so they are defined only once. */
+/* Styles of Kritzel's own widgets, loaded at startup by `main.rs`. Color
+   swatches are drawn in `toolbar.rs`, since their colors can be chosen. */
 
 /* The desk behind the pages: a bit darker than the window, so the white
    pages stand out in light and dark mode. */
@@ -17,22 +17,4 @@
   min-width: 40px;
   min-height: 40px;
   padding: 0;
-}
-
-.pen-swatch,
-.pen-width {
-  border-radius: 9999px;
-}
-
-/* A thin ring keeps black visible on a dark header bar. */
-.pen-swatch {
-  box-shadow: inset 0 0 0 1px alpha(currentColor, 0.3);
-}
-
-.pen-width {
-  background-color: currentColor;
-}
-
-.highlighter-swatch {
-  border-radius: 3px;
 }

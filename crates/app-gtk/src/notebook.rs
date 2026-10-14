@@ -68,6 +68,8 @@ pub struct Notebook {
     pub document: RefCell<Document>,
     pub tool: Cell<Tool>,
     pub pen: Cell<Pen>,
+    /// What the highlighter draws with.
+    pub highlighter: Cell<Pen>,
     /// Logical pixels per point on the page.
     pub zoom: Cell<f64>,
     /// Shows the latest pen sample, if the debug overlay is on.
@@ -403,7 +405,8 @@ pub fn new(
     let notebook = Rc::new_cyclic(|weak_self| Notebook {
         document: RefCell::new(document),
         tool: Cell::new(Tool::Pen),
-        pen: Cell::new(Pen::DEFAULT),
+        pen: Cell::new(Pen::from(crate::settings::get().pen)),
+        highlighter: Cell::new(Pen::from(crate::settings::get().highlighter)),
         zoom: Cell::new(1.0),
         debug_overlay: debug::options().overlay.then(debug::new_overlay_label),
         latency: debug::options().latency.then(debug::LatencyMeter::new),

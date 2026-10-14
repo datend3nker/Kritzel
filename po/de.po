@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 15:29+0200\n"
+"POT-Creation-Date: 2026-10-14 20:11+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -57,7 +57,9 @@ msgstr "Erstellen Sie ein neues Notizbuch, um mit dem Schreiben zu beginnen."
 #. Translators: {name} is the name of a notebook.
 #: crates/app-gtk/src/library.rs
 msgid "Some recent changes to “{name}” could not be recovered"
-msgstr "Einige der letzten Änderungen an „{name}“ konnten nicht wiederhergestellt werden"
+msgstr ""
+"Einige der letzten Änderungen an „{name}“ konnten nicht wiederhergestellt "
+"werden"
 
 #. Translators: the name of a new notebook, also its file name.
 #: crates/app-gtk/src/library.rs
@@ -343,35 +345,18 @@ msgstr "„{name}“ konnte nicht exportiert werden"
 msgid "Page {number}"
 msgstr "Seite {number}"
 
-#. Translators: a pen color.
+#. Translators: tooltip of a color button; {color} is like #1c71d8.
 #: crates/app-gtk/src/toolbar.rs
-msgid "Black"
-msgstr "Schwarz"
+msgid "Color {color}"
+msgstr "Farbe {color}"
 
-#. Translators: a pen color.
 #: crates/app-gtk/src/toolbar.rs
-msgid "Blue"
-msgstr "Blau"
+msgid "Other Color…"
+msgstr "Andere Farbe …"
 
-#. Translators: a pen color.
 #: crates/app-gtk/src/toolbar.rs
-msgid "Red"
-msgstr "Rot"
-
-#. Translators: a pen width.
-#: crates/app-gtk/src/toolbar.rs
-msgid "Fine"
-msgstr "Fein"
-
-#. Translators: a pen width.
-#: crates/app-gtk/src/toolbar.rs
-msgid "Medium"
-msgstr "Mittel"
-
-#. Translators: a pen width.
-#: crates/app-gtk/src/toolbar.rs
-msgid "Thick"
-msgstr "Dick"
+msgid "Choose a Color"
+msgstr "Farbe wählen"
 
 #: crates/app-gtk/src/toolbar.rs
 msgid "Pen"
@@ -392,6 +377,10 @@ msgstr "Lasso"
 #: crates/app-gtk/src/toolbar.rs
 msgid "Text"
 msgstr "Text"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Width"
+msgstr "Breite"
 
 #: data/io.github.datend3nker.Kritzel.desktop
 #: data/io.github.datend3nker.Kritzel.metainfo.xml

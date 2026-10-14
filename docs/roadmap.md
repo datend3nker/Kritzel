@@ -342,9 +342,9 @@ use pleasant and come before recognition, which needs larger decisions.
 
 **Tickets:**
 
-- [ ] **E15.1** Choose the pen width with a slider and preview · `feature` `app-gtk`
-- [ ] **E15.2** Pick custom colors with a color chooser · `feature` `app-gtk`
-- [ ] **E15.3** Give each tool its own palette and remember the last choice · `feature` `app-gtk`
+- [x] **E15.1** Choose the pen width with a slider and preview · `feature` `app-gtk`
+- [x] **E15.2** Pick custom colors with a color chooser · `feature` `app-gtk`
+- [x] **E15.3** Give each tool its own palette and remember the last choice · `feature` `app-gtk`
 - [ ] **E15.4** Choose what the pen's side button does · `feature` `app-gtk`
   - Nothing, erase, or open a menu. Today it does nothing.
 - [ ] **E15.5** Store pen tilt per point and shape strokes with it · `feature` `core` `ink`

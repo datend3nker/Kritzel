@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 15:29+0200\n"
+"POT-Creation-Date: 2026-10-14 20:11+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -342,34 +342,17 @@ msgstr ""
 msgid "Page {number}"
 msgstr ""
 
-#. Translators: a pen color.
+#. Translators: tooltip of a color button; {color} is like #1c71d8.
 #: crates/app-gtk/src/toolbar.rs
-msgid "Black"
+msgid "Color {color}"
 msgstr ""
 
-#. Translators: a pen color.
 #: crates/app-gtk/src/toolbar.rs
-msgid "Blue"
+msgid "Other Color…"
 msgstr ""
 
-#. Translators: a pen color.
 #: crates/app-gtk/src/toolbar.rs
-msgid "Red"
-msgstr ""
-
-#. Translators: a pen width.
-#: crates/app-gtk/src/toolbar.rs
-msgid "Fine"
-msgstr ""
-
-#. Translators: a pen width.
-#: crates/app-gtk/src/toolbar.rs
-msgid "Medium"
-msgstr ""
-
-#. Translators: a pen width.
-#: crates/app-gtk/src/toolbar.rs
-msgid "Thick"
+msgid "Choose a Color"
 msgstr ""
 
 #: crates/app-gtk/src/toolbar.rs
@@ -390,6 +373,10 @@ msgstr ""
 
 #: crates/app-gtk/src/toolbar.rs
 msgid "Text"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Width"
 msgstr ""
 
 #: data/io.github.datend3nker.Kritzel.desktop

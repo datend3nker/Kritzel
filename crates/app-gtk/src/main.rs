@@ -12,6 +12,7 @@ mod notebook;
 mod pen;
 mod report;
 mod saving;
+mod settings;
 mod sidebar;
 mod toolbar;
 
@@ -133,9 +134,8 @@ fn show_about(app: &adw::Application) {
 
 /// Registers the styles of Kritzel's own widgets for the whole app.
 fn install_css() {
-    let css = format!("{}{}", include_str!("style.css"), toolbar::swatch_css());
     let provider = gtk::CssProvider::new();
-    provider.load_from_data(&css);
+    provider.load_from_data(include_str!("style.css"));
     gtk::style_context_add_provider_for_display(
         &gtk::gdk::Display::default().expect("GTK is initialized"),
         &provider,
@@ -170,6 +170,7 @@ fn build_window(app: &adw::Application) {
         .build();
     window.connect_close_request(|_| {
         notebook::save_all();
+        settings::save_now();
         glib::Propagation::Proceed
     });
     if debug::options().simulate_stylus {
