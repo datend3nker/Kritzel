@@ -70,6 +70,10 @@ pub fn page(
     new_menu.append(Some(&gettext("New Notebook")), Some("library.new-notebook"));
     new_menu.append(Some(&gettext("New Folder")), Some("library.new-folder"));
     new_menu.append(Some(&gettext("Import PDF…")), Some("library.import-pdf"));
+    new_menu.append(
+        Some(&gettext("Import Rnote File…")),
+        Some("library.import-rnote"),
+    );
     let new_button = gtk::MenuButton::builder()
         .icon_name("list-add-symbolic")
         .tooltip_text(gettext("New"))
@@ -188,6 +192,9 @@ impl Place {
         add("new-notebook", false, |place, _| place.create_notebook());
         add("new-folder", false, |place, _| place.create_folder());
         add("import-pdf", false, |place, _| place.ask_pdf_to_import());
+        add("import-rnote", false, |place, _| {
+            place.ask_rnote_to_import()
+        });
         add("rename", true, |place, path| place.ask_new_name(path));
         add("move", true, |place, path| place.ask_target_folder(path));
         add("trash", true, |place, path| place.trash(path));
@@ -417,6 +424,70 @@ impl Place {
         self.create_notebook_file(&name, document, vec![Some(pdf)]);
     }
 
+    /// Asks for an Rnote file and imports it, see `import_rnote`.
+    fn ask_rnote_to_import(self: &Rc<Self>) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        // Rnote files have no registered MIME type on every system, so the
+        // file name decides.
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some(&gettext("Rnote Files")));
+        filter.add_suffix("rnote");
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&filter);
+        let dialog = gtk::FileDialog::builder()
+            .title(gettext("Import Rnote File"))
+            .filters(&filters)
+            .modal(true)
+            .build();
+        let place = self.clone();
+        dialog.open(Some(&window), None::<&gio::Cancellable>, move |result| {
+            // Cancelling the dialog is an error too; there is nothing to do.
+            if let Some(path) = result.ok().and_then(|file| file.path()) {
+                place.import_rnote(&path);
+            }
+        });
+    }
+
+    /// Creates a notebook in this folder from the Rnote file at `path`,
+    /// named after it, and opens it. Says what could not be imported.
+    fn import_rnote(&self, path: &Path) {
+        let name = notebook::file_title(path);
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                glib::g_warning!("kritzel", "Could not read {}: {error}", path.display());
+                // Translators: {name} is the name of an Rnote file.
+                self.toast(&gettext("Could not read “{name}”").replace("{name}", &name));
+                return;
+            }
+        };
+        let import = match kritzel_io::rnote::import(&bytes) {
+            Ok(import) => import,
+            Err(error) => {
+                glib::g_warning!("kritzel", "Could not import {}: {error:?}", path.display());
+                self.toast(&rnote_error_message(&error, &name));
+                return;
+            }
+        };
+        let left_out = import.left_out;
+        if left_out != kritzel_io::rnote::LeftOut::default() {
+            glib::g_info!("kritzel", "Left out of {}: {left_out:?}", path.display());
+        }
+        self.create_notebook_file(&name, import.document, Vec::new());
+        if left_out.images > 0 {
+            // Translators: {name} is the name of an Rnote file.
+            let message = gettext("Images in “{name}” were left out; Kritzel cannot show them yet");
+            self.toast(&message.replace("{name}", &name));
+        }
+        if left_out.unknown > 0 {
+            // Translators: {name} is the name of an Rnote file.
+            let message = gettext("Some objects in “{name}” could not be read and were left out");
+            self.toast(&message.replace("{name}", &name));
+        }
+    }
+
     /// Saves `document` as a new notebook named `name` in this folder, so it
     /// exists as a file, and opens it. `pdfs` are its attached PDFs, read.
     fn create_notebook_file(
@@ -616,6 +687,22 @@ fn pdf_error_message(error: kritzel_pdf::OpenError, name: &str) -> String {
         kritzel_pdf::OpenError::Encrypted => gettext("“{name}” is protected and cannot be opened"),
         // Translators: {name} is the name of a PDF file.
         kritzel_pdf::OpenError::Empty => gettext("“{name}” has no pages"),
+    };
+    message.replace("{name}", name)
+}
+
+/// What to tell the user when the Rnote file `name` cannot be imported.
+fn rnote_error_message(error: &kritzel_io::rnote::RnoteError, name: &str) -> String {
+    use kritzel_io::rnote::RnoteError;
+    let message = match error {
+        // Translators: {name} is the name of a file.
+        RnoteError::NotRnote => gettext("“{name}” is not an Rnote file"),
+        // Translators: {name} is the name of an Rnote file.
+        RnoteError::TooOld(_) => gettext("“{name}” is from an Rnote version older than 0.5"),
+        // Translators: {name} is the name of an Rnote file.
+        RnoteError::TooNew(_) => gettext("“{name}” needs a newer version of Kritzel"),
+        // Translators: {name} is the name of an Rnote file.
+        RnoteError::Damaged(_) => gettext("“{name}” is damaged and cannot be imported"),
     };
     message.replace("{name}", name)
 }

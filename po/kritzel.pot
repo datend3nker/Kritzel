@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 12:32+0200\n"
+"POT-Creation-Date: 2026-10-14 14:32+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -28,6 +28,10 @@ msgstr ""
 
 #: crates/app-gtk/src/library.rs
 msgid "Import PDF…"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Import Rnote File…"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs
@@ -105,8 +109,27 @@ msgid "Import PDF"
 msgstr ""
 
 #. Translators: {name} is the name of a PDF file.
+#. Translators: {name} is the name of an Rnote file.
 #: crates/app-gtk/src/library.rs
 msgid "Could not read “{name}”"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Rnote Files"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Import Rnote File"
+msgstr ""
+
+#. Translators: {name} is the name of an Rnote file.
+#: crates/app-gtk/src/library.rs
+msgid "Images in “{name}” were left out; Kritzel cannot show them yet"
+msgstr ""
+
+#. Translators: {name} is the name of an Rnote file.
+#: crates/app-gtk/src/library.rs
+msgid "Some objects in “{name}” could not be read and were left out"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs
@@ -145,6 +168,7 @@ msgid "“{name}” is not a Kritzel notebook"
 msgstr ""
 
 #. Translators: {name} is the name of a notebook.
+#. Translators: {name} is the name of an Rnote file.
 #: crates/app-gtk/src/library.rs
 msgid "“{name}” needs a newer version of Kritzel"
 msgstr ""
@@ -172,6 +196,21 @@ msgstr ""
 #. Translators: {name} is the name of a PDF file.
 #: crates/app-gtk/src/library.rs
 msgid "“{name}” has no pages"
+msgstr ""
+
+#. Translators: {name} is the name of a file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is not an Rnote file"
+msgstr ""
+
+#. Translators: {name} is the name of an Rnote file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is from an Rnote version older than 0.5"
+msgstr ""
+
+#. Translators: {name} is the name of an Rnote file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is damaged and cannot be imported"
 msgstr ""
 
 #. Translators: {name} is the name of a folder or notebook.
