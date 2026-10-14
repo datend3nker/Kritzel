@@ -951,6 +951,7 @@ dependencies = [
  "kritzel-render",
  "kritzel-text",
  "libadwaita",
+ "pulldown-cmark",
  "serde",
  "serde_json",
 ]

@@ -330,6 +330,9 @@ use pleasant and come before recognition, which needs larger decisions.
   - ADR compares portable Rust options with GPL-compatible licenses; also
     used for recognized formulas (E11.4).
 - [x] **E14.6** Render `$…$` and `$$…$$` formulas · `feature` `text` `math`
+- [x] **E14.8** Preview Markdown while typing, like Obsidian · `feature` `app-gtk`
+  - Formatting shows in the text field, signs only in the cursor's line;
+    the page updates live.
 - [ ] **E14.7** Check whether Mermaid diagrams can be drawn without a browser · `research` `text`
   - Mermaid itself is JavaScript; dropping it is a valid result.
   - Candidates in ADR 0013: merman, mermaid-rs-renderer, ariel-rs.

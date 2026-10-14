@@ -77,7 +77,10 @@ The page takes up as much space as possible. Around it:
   frame, selects anew. A floating *Delete* button below the pages (or the
   Delete key) removes them.
 - **Text:** tapping the page with the text tool opens a small text field
-  for Markdown there; tapping a text box edits it. Dragging a text box
+  for Markdown below it; tapping a text box edits it. The field previews
+  like Obsidian: headings, emphasis, code, links and highlights look
+  formatted, and their Markdown signs show only in the line with the
+  cursor. The page above shows the full result while typing. Dragging a text box
   moves it, dragging its right edge changes its width. The page shows the
   formatted text: besides headings, emphasis, lists and code also tables,
   task lists, ~~strikethrough~~, ==highlight==, links, `[[wiki links]]`,

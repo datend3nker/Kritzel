@@ -9,6 +9,7 @@ mod debug;
 mod folder_tree;
 mod library;
 mod logging;
+mod markdown_editor;
 mod notebook;
 mod pen;
 mod preferences;

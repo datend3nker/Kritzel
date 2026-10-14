@@ -464,10 +464,26 @@ mod imp {
                     None => Vec::new(),
                 };
                 raster.draw_strokes(kept.chain(&moved).chain(&state.current));
-                match &state.text_drag {
-                    Some(drag) if drag.moved() => {
+                match (&state.text_drag, &state.editor) {
+                    (Some(drag), _) if drag.moved() => {
                         let mut texts = page.texts.clone();
                         texts[drag.index] = drag.result();
+                        raster.draw_texts(&texts);
+                    }
+                    // While a box is edited, it shows what is typed.
+                    (_, Some(editor)) => {
+                        let buffer = editor.view.buffer();
+                        let typed = TextBox {
+                            markdown: buffer
+                                .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                                .to_string(),
+                            ..editor.text.clone()
+                        };
+                        let mut texts = page.texts.clone();
+                        match editor.index {
+                            Some(index) => texts[index] = typed,
+                            None => texts.push(typed),
+                        }
                         raster.draw_texts(&texts);
                     }
                     _ => raster.draw_texts(&page.texts),
@@ -895,15 +911,13 @@ mod imp {
         }
 
         fn open_editor(&self, index: Option<usize>, text: TextBox) {
-            let view = gtk::TextView::builder()
-                .wrap_mode(gtk::WrapMode::WordChar)
-                .monospace(true)
-                .top_margin(6)
-                .bottom_margin(6)
-                .left_margin(6)
-                .right_margin(6)
-                .build();
-            view.buffer().set_text(&text.markdown);
+            let view = crate::markdown_editor::new(&text.markdown);
+            // The page shows the result while typing.
+            view.buffer().connect_changed(glib::clone!(
+                #[weak(rename_to = canvas)]
+                self.obj(),
+                move |_| canvas.imp().redraw()
+            ));
             let scrolled = gtk::ScrolledWindow::builder()
                 .child(&view)
                 .min_content_width(320)
@@ -912,14 +926,18 @@ mod imp {
 
             let canvas = self.obj();
             let zoom = self.notebook().zoom.get();
+            // Below the text box, so the box stays in view while typing.
+            let height = kritzel_text::layout(&text.markdown, text.width)
+                .height
+                .max(kritzel_text::BODY_SIZE * 1.3);
             let popover = gtk::Popover::builder()
                 .child(&scrolled)
                 .position(gtk::PositionType::Bottom)
                 .pointing_to(&gdk::Rectangle::new(
                     (f64::from(text.x) * zoom) as i32,
                     (f64::from(text.y) * zoom) as i32,
-                    1,
-                    1,
+                    (f64::from(text.width) * zoom) as i32,
+                    (f64::from(height) * zoom) as i32,
                 ))
                 .build();
             popover.set_parent(&*canvas);
