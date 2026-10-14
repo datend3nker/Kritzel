@@ -29,6 +29,10 @@ const NEWEST_KNOWN_VERSION: (u64, u64) = (0, 14);
 /// memory. Real notes with many pages stay far below.
 const MAX_JSON_BYTES: u64 = 512 * 1024 * 1024;
 
+/// Files that would make more pages are refused as damaged. A broken page
+/// size or canvas height could otherwise ask for billions of pages.
+const MAX_PAGES: usize = 10_000;
+
 /// Points a Bézier curve of a stroke is divided into. Pen strokes are
 /// made of many short curves.
 const CURVE_STEPS: usize = 8;
@@ -40,6 +44,9 @@ const SHAPE_CURVE_STEPS: usize = 32;
 /// Longest distance between two points on the edge of a shape, in Rnote's
 /// units, see `Line::through`.
 const SHAPE_STEP: f64 = 2.0;
+
+/// Most pieces one edge of a shape is divided into.
+const MAX_EDGE_STEPS: f64 = 10_000.0;
 
 /// Points the outline of an ellipse is divided into.
 const ELLIPSE_STEPS: usize = 48;
@@ -166,13 +173,17 @@ fn convert(data: &Value) -> Result<RnoteImport, String> {
     // The order strokes were made in, so later ones are drawn on top.
     items.sort_by_key(|(time, _)| *time);
 
-    let pages = paginate(&config, &extent, items.into_iter().map(|(_, item)| item));
+    let pages = paginate(&config, &extent, items.into_iter().map(|(_, item)| item))?;
     let document = Document::from_pages(pages).ok_or("no pages")?;
     Ok(RnoteImport { document, left_out })
 }
 
 /// Cuts the canvas into pages and places the items on them.
-fn paginate(config: &Config, extent: &Extent, items: impl Iterator<Item = Item>) -> Vec<Page> {
+fn paginate(
+    config: &Config,
+    extent: &Extent,
+    items: impl Iterator<Item = Item>,
+) -> Result<Vec<Page>, String> {
     let format = &config.format;
     let scale = 72.0 / format.dpi;
     let size = PageSize {
@@ -194,10 +205,16 @@ fn paginate(config: &Config, extent: &Extent, items: impl Iterator<Item = Item>)
     // Layouts with a fixed width show all pages, empty ones too. A tiny
     // margin keeps rounding from adding an empty page at the end.
     if !config.layout.grows_sideways() {
-        let rows = ((extent.height / format.height) - 0.01).ceil().max(1.0) as i64;
-        tiles.extend((0..rows).map(|row| (row, 0)));
+        let rows = ((extent.height / format.height) - 0.01).ceil().max(1.0);
+        if rows > MAX_PAGES as f64 {
+            return Err(format!("{rows} pages"));
+        }
+        tiles.extend((0..rows as i64).map(|row| (row, 0)));
     }
 
+    if tiles.len() > MAX_PAGES {
+        return Err(format!("{} pages", tiles.len()));
+    }
     // BTreeSet sorts by row, then column: the reading order.
     let tiles: Vec<(i64, i64)> = tiles.into_iter().collect();
     let mut pages: Vec<Page> = tiles
@@ -246,7 +263,7 @@ fn paginate(config: &Config, extent: &Extent, items: impl Iterator<Item = Item>)
             }
         }
     }
-    pages
+    Ok(pages)
 }
 
 /// Something on the canvas, in Rnote's units.
@@ -341,7 +358,9 @@ impl Line {
         for (x, y) in points {
             if let Some(&(last_x, last_y, _)) = line.points.last() {
                 let length = (x - last_x).hypot(y - last_y);
-                let steps = (length / SHAPE_STEP).ceil().max(1.0) as usize;
+                // Capped, so a damaged file with a huge shape cannot fill
+                // the memory.
+                let steps = (length / SHAPE_STEP).ceil().clamp(1.0, MAX_EDGE_STEPS) as usize;
                 for step in 1..steps {
                     let t = step as f64 / steps as f64;
                     line.push((last_x + (x - last_x) * t, last_y + (y - last_y) * t), 1.0);
@@ -1027,6 +1046,61 @@ mod tests {
             }
         );
         assert_eq!(import.document.pages().len(), 1);
+    }
+
+    #[test]
+    fn too_many_pages_are_refused() {
+        let json = r#"{"version": "0.14.2", "data": {"engine_snapshot": {
+            "document": {"config": {
+                "format": {"width": 800.0, "height": 1e-9, "dpi": 96.0},
+                "background": {"pattern": "none"}, "layout": "fixed_size"},
+                "x": 0.0, "y": 0.0, "width": 800.0, "height": 1e300},
+            "stroke_components": [], "chrono_components": []}}}"#;
+        assert!(matches!(import(&gzip(json)), Err(RnoteError::Damaged(_))));
+    }
+
+    #[test]
+    fn huge_shapes_stay_small() {
+        let json = r#"{"version": "0.14.2", "data": {"engine_snapshot": {
+            "document": {"config": {
+                "format": {"width": 800.0, "height": 1000.0, "dpi": 96.0},
+                "background": {"pattern": "none"}, "layout": "infinite"},
+                "x": 0.0, "y": 0.0, "width": 800.0, "height": 1000.0},
+            "stroke_components": [{"value": {"shapestroke": {
+                "shape": {"line": {"start": [0.0, 0.0], "end": [1e300, 0.0]}},
+                "style": {"smooth": {"stroke_width": 1.0, "stroke_color": null}}}}}],
+            "chrono_components": [{"value": {"t": 1}}]}}}"#;
+        let import = import(&gzip(json)).unwrap();
+        assert_eq!(stroke_count(&import.document), 1);
+    }
+
+    /// Damaged files must give an error, never a crash or a hang. Changes
+    /// bytes of the test files at random, with a fixed seed so failures
+    /// can be repeated. A light stand-in for fuzzing (roadmap E8.5).
+    #[test]
+    fn damaged_files_do_not_crash() {
+        let mut seed: u64 = 0x5eed;
+        let mut random = move || {
+            // xorshift64
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for name in ["v0-5-5.rnote", "v0-9-0.rnote", "v0-14-2.rnote"] {
+            let mut json = Vec::new();
+            MultiGzDecoder::new(&fixture(name)[..])
+                .read_to_end(&mut json)
+                .unwrap();
+            for _ in 0..200 {
+                let mut damaged = json.clone();
+                for _ in 0..1 + random() % 4 {
+                    let index = random() as usize % damaged.len();
+                    damaged[index] = b"0123456789-.e,:{}[]\"x"[random() as usize % 20];
+                }
+                let _ = import(&gzip(&String::from_utf8_lossy(&damaged)));
+            }
+        }
     }
 
     #[test]
