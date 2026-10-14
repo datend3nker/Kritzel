@@ -1,4 +1,4 @@
-# 0011: Import Rnote files
+# 0011: Import and export Rnote files
 
 - **Status:** proposed
 - **Date:** 2026-10-14
@@ -39,6 +39,11 @@ Kritzel has a list of pages of one size.
   - shapes as outlines;
   - text as plain text in a text box, with Markdown characters escaped.
 - Images and PDF pages are left out and counted, so the app can say so.
+- Export writes the format of Rnote 0.13 and newer, with version
+  "0.13.0", so Rnote 0.13 opens it too. Pages are stacked with the
+  "continuous vertical" layout, using the largest page size. Strokes are
+  written as the smoothed curve Kritzel draws, with each point's width
+  kept; text boxes as plain text without Markdown syntax.
 
 ## Alternatives
 
@@ -50,6 +55,10 @@ Kritzel has a list of pages of one size.
 
 ## Consequences
 
+- Lost on export: PDF backgrounds, Markdown formatting, the paper of all
+  pages but the first (Rnote has one background), and the exact paper
+  look: Rnote's lined paper starts at the top, Kritzel's leaves room for a
+  title. Highlighters become see-through instead of multiplied.
 - Lost on import: images, imported PDF pages, fills of shapes, the page
   background color, pattern size, transparency, font, size and style of
   text, and the textured and rough look of strokes. Light ink on dark Rnote

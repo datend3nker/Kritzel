@@ -960,6 +960,7 @@ dependencies = [
  "flate2",
  "kritzel-core",
  "kritzel-ink",
+ "kritzel-text",
  "serde",
  "serde_json",
  "zip",

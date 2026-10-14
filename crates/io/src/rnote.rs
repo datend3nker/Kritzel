@@ -1,5 +1,5 @@
-//! Import of Rnote's `.rnote` files (ADR 0011,
-//! `docs/decisions/0011-rnote-import.md`).
+//! Import and export of Rnote's `.rnote` files (ADR 0011,
+//! `docs/decisions/0011-rnote-import.md`). The export is in `export`.
 //!
 //! An `.rnote` file is gzip-compressed JSON: a version and a snapshot of
 //! Rnote's engine. Rnote draws on one large canvas; Kritzel has separate
@@ -10,6 +10,10 @@
 //! left out and counted, see `LeftOut`. The format is not documented; the
 //! structures here follow Rnote's source code of version 0.14.2 and the
 //! files in `tests/data/rnote`.
+
+mod export;
+
+pub use export::export;
 
 use std::collections::BTreeSet;
 use std::io::Read;
