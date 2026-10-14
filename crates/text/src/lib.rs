@@ -3,8 +3,12 @@
 //! (`docs/decisions/0010-text-with-cosmic-text.md`).
 //!
 //! Supported Markdown: headings, *emphasis*, **strong**, lists, `code` and
-//! code blocks. Everything else shows as plain text. A single line break
-//! breaks the line, as people expect in notes.
+//! code blocks, and from GitHub and Obsidian: tables, task lists,
+//! ~~strikethrough~~, ==highlight==, links and `[[wiki links]]`
+//! (underlined), footnotes, quotes and callouts (`> [!note]`). Formulas
+//! (`$…$`) show their source in code style until they can be typeset
+//! (roadmap E14.6). Everything else shows as plain text. A single line
+//! break breaks the line, as people expect in notes.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -13,7 +17,7 @@ use cosmic_text::{
     Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FontSystem, Metrics, Shaping, Style,
     SwashCache, Weight,
 };
-use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{BlockQuoteKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 /// Size of normal text, in points.
 pub const BODY_SIZE: f32 = 12.0;
@@ -37,10 +41,28 @@ pub enum PathCommand {
 /// box's top left corner, and the height the text takes.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Layout {
-    /// Fill these with the nonzero rule to draw the text.
+    /// Fill these with the nonzero rule to draw the text, including the
+    /// lines of strikethrough and underline.
     pub outline: Vec<PathCommand>,
+    /// Areas marked with `==highlight==`, to fill in a marker color before
+    /// the text.
+    pub highlights: Vec<Rect>,
     pub height: f32,
 }
+
+/// A rectangle relative to the text box, in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// Bits of a glyph's metadata: which lines go with it.
+const STRIKE: usize = 1;
+const UNDERLINE: usize = 1 << 1;
+const HIGHLIGHT: usize = 1 << 2;
 
 /// The fonts of the system and a cache of glyph outlines. Loading the fonts
 /// takes a moment, so it happens once, on first use.
@@ -95,6 +117,7 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
     for run in buffer.layout_runs() {
         layout.height = layout.height.max(run.line_top + run.line_height);
         for glyph in run.glyphs {
+            decorate(&mut layout, glyph, &run);
             // Positions as exact numbers; cosmic-text's `physical` rounds
             // them to pixels, which only fits drawing pixels directly.
             let x = glyph.x + glyph.font_size * glyph.x_offset;
@@ -139,6 +162,38 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
     layout
 }
 
+/// Adds the strikethrough, underline and highlight of `glyph`, if it has
+/// any. Each glyph gets its own piece; neighbors touch, so the lines look
+/// whole.
+fn decorate(layout: &mut Layout, glyph: &cosmic_text::LayoutGlyph, run: &cosmic_text::LayoutRun) {
+    let size = glyph.font_size;
+    let thickness = (size * 0.06).max(0.5);
+    let mut line = |y: f32| {
+        let (x, right, bottom) = (glyph.x, glyph.x + glyph.w, y + thickness);
+        layout.outline.extend([
+            PathCommand::MoveTo(x, y),
+            PathCommand::LineTo(right, y),
+            PathCommand::LineTo(right, bottom),
+            PathCommand::LineTo(x, bottom),
+            PathCommand::Close,
+        ]);
+    };
+    if glyph.metadata & STRIKE != 0 {
+        line(run.line_y - size * 0.3);
+    }
+    if glyph.metadata & UNDERLINE != 0 {
+        line(run.line_y + size * 0.12);
+    }
+    if glyph.metadata & HIGHLIGHT != 0 {
+        layout.highlights.push(Rect {
+            x: glyph.x,
+            y: run.line_top,
+            width: glyph.w,
+            height: run.line_height,
+        });
+    }
+}
+
 /// The text of `markdown` as it reads on the page: Markdown syntax removed,
 /// list markers kept. For formats without Markdown.
 pub fn plain_text(markdown: &str) -> String {
@@ -153,6 +208,9 @@ struct TextStyle {
     bold: bool,
     italic: bool,
     code: bool,
+    strike: bool,
+    underline: bool,
+    highlight: bool,
 }
 
 impl TextStyle {
@@ -161,6 +219,9 @@ impl TextStyle {
         bold: false,
         italic: false,
         code: false,
+        strike: false,
+        underline: false,
+        highlight: false,
     };
 
     fn attrs(&self) -> Attrs<'static> {
@@ -181,6 +242,11 @@ impl TextStyle {
                 Style::Normal
             })
             .metrics(Metrics::new(self.size, self.size * LINE_HEIGHT))
+            .metadata(
+                usize::from(self.strike) * STRIKE
+                    | usize::from(self.underline) * UNDERLINE
+                    | usize::from(self.highlight) * HIGHLIGHT,
+            )
             // Outlines are scaled freely for zoom and PDF; hinting would
             // bend them towards one pixel size.
             .cache_key_flags(CacheKeyFlags::DISABLE_HINTING)
@@ -196,22 +262,123 @@ fn heading_scale(level: HeadingLevel) -> f32 {
     }
 }
 
+/// The Markdown extensions Kritzel understands, see the module comment.
+fn options() -> Options {
+    Options::ENABLE_TABLES
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_GFM
+        | Options::ENABLE_MATH
+        | Options::ENABLE_WIKILINKS
+}
+
+/// Builds the styled pieces of a text, joining neighbors of the same style.
+#[derive(Default)]
+struct Spans(Vec<(String, TextStyle)>);
+
+impl Spans {
+    fn push(&mut self, text: &str, style: TextStyle) {
+        match self.0.last_mut() {
+            Some((last, last_style)) if *last_style == style => last.push_str(text),
+            _ => self.0.push((text.to_owned(), style)),
+        }
+    }
+
+    /// Removes `marker` from the end, if the text ends with it.
+    fn remove_ending(&mut self, marker: &str) {
+        if let Some((last, _)) = self.0.last_mut()
+            && last.ends_with(marker)
+        {
+            last.truncate(last.len() - marker.len());
+        }
+    }
+}
+
+/// A table being read: its rows of cells as plain text, the first row
+/// being the header.
+#[derive(Default)]
+struct Table {
+    rows: Vec<Vec<String>>,
+    cell: String,
+}
+
+impl Table {
+    /// The table as lines of monospace text with the columns lined up.
+    /// ASCII lines, since monospace fonts often lack box drawing signs.
+    fn write(self, spans: &mut Spans) {
+        let columns = self.rows.iter().map(Vec::len).max().unwrap_or(0);
+        let widths: Vec<usize> = (0..columns)
+            .map(|column| {
+                self.rows
+                    .iter()
+                    .filter_map(|row| row.get(column))
+                    .map(|cell| cell.chars().count())
+                    .max()
+                    .unwrap_or(0)
+            })
+            .collect();
+        let code = TextStyle {
+            code: true,
+            ..TextStyle::BODY
+        };
+        for (index, row) in self.rows.iter().enumerate() {
+            let line: Vec<String> = widths
+                .iter()
+                .enumerate()
+                .map(|(column, width)| {
+                    let cell = row.get(column).map_or("", String::as_str);
+                    format!("{cell:<width$}")
+                })
+                .collect();
+            let style = TextStyle {
+                bold: index == 0,
+                ..code
+            };
+            spans.push(line.join(" | ").trim_end(), style);
+            spans.push("\n", code);
+            if index == 0 {
+                let rule: Vec<String> = widths.iter().map(|width| "-".repeat(*width)).collect();
+                spans.push(&rule.join("-+-"), code);
+                spans.push("\n", code);
+            }
+        }
+    }
+}
+
 /// The text of `markdown` split into pieces of the same style, with the
 /// Markdown syntax removed and list markers added.
 fn spans(markdown: &str) -> Vec<(String, TextStyle)> {
-    let mut spans: Vec<(String, TextStyle)> = Vec::new();
+    let mut spans = Spans::default();
     let mut style = TextStyle::BODY;
     // For each open list: the number of the next item, or `None` for
     // bullets.
     let mut lists: Vec<Option<u64>> = Vec::new();
-    let push = |spans: &mut Vec<(String, TextStyle)>, text: &str, style: TextStyle| match spans
-        .last_mut()
-    {
-        Some((last, last_style)) if *last_style == style => last.push_str(text),
-        _ => spans.push((text.to_owned(), style)),
-    };
+    let mut quotes = 0;
+    let mut table: Option<Table> = None;
 
-    for event in Parser::new_ext(markdown, Options::empty()) {
+    for event in Parser::new_ext(markdown, options()) {
+        // Inside a table, text is gathered per cell and laid out at the end.
+        if let Some(current) = &mut table {
+            match event {
+                Event::Text(text) | Event::Code(text) => current.cell.push_str(&text),
+                Event::End(TagEnd::TableCell) => {
+                    let cell = std::mem::take(&mut current.cell);
+                    match current.rows.last_mut() {
+                        Some(row) => row.push(cell),
+                        None => current.rows.push(vec![cell]),
+                    }
+                }
+                Event::Start(Tag::TableHead | Tag::TableRow) => current.rows.push(Vec::new()),
+                Event::End(TagEnd::Table) => {
+                    if let Some(finished) = table.take() {
+                        finished.write(&mut spans);
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
         match event {
             Event::Start(Tag::Heading { level, .. }) => {
                 style.size = BODY_SIZE * heading_scale(level);
@@ -219,7 +386,37 @@ fn spans(markdown: &str) -> Vec<(String, TextStyle)> {
             }
             Event::Start(Tag::Emphasis) => style.italic = true,
             Event::Start(Tag::Strong) => style.bold = true,
+            Event::Start(Tag::Strikethrough) => style.strike = true,
+            Event::Start(Tag::Link { .. }) => style.underline = true,
             Event::Start(Tag::CodeBlock(_)) => style.code = true,
+            Event::Start(Tag::Table(_)) => table = Some(Table::default()),
+            Event::Start(Tag::BlockQuote(kind)) => {
+                quotes += 1;
+                // Callouts start with a sign for their kind.
+                let sign = match kind {
+                    Some(BlockQuoteKind::Note) => "ℹ",
+                    Some(BlockQuoteKind::Tip) => "✱",
+                    Some(BlockQuoteKind::Important) => "❗",
+                    Some(BlockQuoteKind::Warning) => "⚠",
+                    Some(BlockQuoteKind::Caution) => "⛔",
+                    None => "",
+                };
+                if !sign.is_empty() {
+                    spans.push(&"▎ ".repeat(quotes), TextStyle::BODY);
+                    let bold = TextStyle {
+                        bold: true,
+                        ..TextStyle::BODY
+                    };
+                    spans.push(sign, bold);
+                    spans.push("\n", TextStyle::BODY);
+                }
+            }
+            Event::Start(Tag::Paragraph) if quotes > 0 => {
+                spans.push(&"▎ ".repeat(quotes), TextStyle::BODY);
+            }
+            Event::Start(Tag::FootnoteDefinition(label)) => {
+                spans.push(&format!("[{label}] "), TextStyle::BODY);
+            }
             Event::Start(Tag::List(first)) => lists.push(first),
             Event::Start(Tag::Item) => {
                 let depth = lists.len().saturating_sub(1);
@@ -230,36 +427,72 @@ fn spans(markdown: &str) -> Vec<(String, TextStyle)> {
                     }
                     _ => "• ".to_owned(),
                 };
-                push(
-                    &mut spans,
+                spans.push(
                     &format!("{}{marker}", "    ".repeat(depth)),
                     TextStyle::BODY,
                 );
             }
+            Event::TaskListMarker(done) => {
+                // The box takes the place of the bullet.
+                spans.remove_ending("• ");
+                spans.push(if done { "☑ " } else { "☐ " }, TextStyle::BODY);
+            }
             Event::End(TagEnd::Heading(_)) => {
-                push(&mut spans, "\n", style);
+                spans.push("\n", style);
                 style = TextStyle::BODY;
             }
             Event::End(TagEnd::Emphasis) => style.italic = false,
             Event::End(TagEnd::Strong) => style.bold = false,
+            Event::End(TagEnd::Strikethrough) => style.strike = false,
+            Event::End(TagEnd::Link) => style.underline = false,
             Event::End(TagEnd::CodeBlock) => style.code = false,
+            Event::End(TagEnd::BlockQuote(_)) => quotes -= 1,
             Event::End(TagEnd::List(_)) => {
                 lists.pop();
             }
-            Event::End(TagEnd::Paragraph | TagEnd::Item) => push(&mut spans, "\n", style),
-            Event::Text(text) => push(&mut spans, &text, style),
-            Event::Code(text) => push(
-                &mut spans,
+            Event::End(TagEnd::Paragraph | TagEnd::Item) => {
+                // A highlight ends with its paragraph at the latest.
+                style.highlight = false;
+                spans.push("\n", style);
+            }
+            Event::Text(text) => push_highlighted(&mut spans, &text, &mut style),
+            Event::Code(text) => spans.push(
                 &text,
                 TextStyle {
                     code: true,
                     ..style
                 },
             ),
-            Event::SoftBreak | Event::HardBreak => push(&mut spans, "\n", style),
+            Event::InlineMath(formula) => spans.push(
+                &formula,
+                TextStyle {
+                    code: true,
+                    italic: true,
+                    ..style
+                },
+            ),
+            Event::DisplayMath(formula) => {
+                let math = TextStyle {
+                    code: true,
+                    italic: true,
+                    ..TextStyle::BODY
+                };
+                spans.push("\n", style);
+                spans.push(formula.trim(), math);
+                spans.push("\n", style);
+            }
+            Event::FootnoteReference(label) => spans.push(
+                &format!("[{label}]"),
+                TextStyle {
+                    size: style.size * 0.75,
+                    ..style
+                },
+            ),
+            Event::SoftBreak | Event::HardBreak => spans.push("\n", style),
             _ => {}
         }
     }
+    let mut spans = spans.0;
     // Blocks end with a line break; the last one would add an empty line.
     while let Some((last, _)) = spans.last_mut() {
         let trimmed = last.trim_end_matches('\n').len();
@@ -271,6 +504,19 @@ fn spans(markdown: &str) -> Vec<(String, TextStyle)> {
         }
     }
     spans
+}
+
+/// Adds `text`, where each `==` switches highlighting on or off. Markdown
+/// itself has no highlight; this follows Obsidian.
+fn push_highlighted(spans: &mut Spans, text: &str, style: &mut TextStyle) {
+    let mut parts = text.split("==");
+    if let Some(first) = parts.next() {
+        spans.push(first, *style);
+    }
+    for part in parts {
+        style.highlight = !style.highlight;
+        spans.push(part, *style);
+    }
 }
 
 #[cfg(test)]
@@ -302,6 +548,55 @@ mod tests {
         let spans = spans("## Topic");
         assert!(spans[0].1.bold);
         assert_eq!(spans[0].1.size, BODY_SIZE * 1.35);
+    }
+
+    #[test]
+    fn task_lists_get_boxes_instead_of_bullets() {
+        assert_eq!(
+            texts("- [ ] open\n- [x] done").concat(),
+            "☐ open\n☑ done"
+        );
+    }
+
+    #[test]
+    fn tables_line_up_their_columns() {
+        let text = texts("| a | long |\n|---|---|\n| xyz | b |").concat();
+        assert_eq!(text, "a   | long\n----+-----\nxyz | b");
+    }
+
+    #[test]
+    fn highlight_follows_obsidian() {
+        let spans = spans("plain ==marked== plain");
+        let marked: Vec<&str> = spans
+            .iter()
+            .filter(|(_, style)| style.highlight)
+            .map(|(text, _)| text.as_str())
+            .collect();
+        assert_eq!(marked, ["marked"]);
+        assert_eq!(plain_text("a ==b== c"), "a b c");
+    }
+
+    #[test]
+    fn struck_and_linked_text_gets_lines() {
+        let plain = layout("word", 200.0).outline.len();
+        let struck = layout("~~word~~", 200.0).outline.len();
+        assert!(struck > plain);
+        let link = spans("[site](https://example.org) and [[Page]]");
+        assert!(link[0].1.underline);
+        assert_eq!(plain_text("[[Page]]"), "Page");
+    }
+
+    #[test]
+    fn highlights_become_areas() {
+        let layout = layout("==yes== no", 200.0);
+        assert!(!layout.highlights.is_empty());
+        assert!(layout.highlights.iter().all(|area| area.width > 0.0));
+    }
+
+    #[test]
+    fn callouts_and_formulas_keep_their_content() {
+        assert_eq!(plain_text("> [!NOTE]\n> Read this"), "▎ ℹ\n▎ Read this");
+        assert_eq!(plain_text("Area $a^2$"), "Area a^2");
     }
 
     #[test]

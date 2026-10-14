@@ -70,7 +70,10 @@ The page takes up as much space as possible. Around it:
 - **Text:** tapping the page with the text tool opens a small text field
   for Markdown there; tapping a text box edits it. Dragging a text box
   moves it, dragging its right edge changes its width. The page shows the
-  formatted text. An emptied text box disappears.
+  formatted text: besides headings, emphasis, lists and code also tables,
+  task lists, ~~strikethrough~~, ==highlight==, links, `[[wiki links]]`,
+  footnotes, quotes and callouts, as in Obsidian. Formulas show their
+  source until they can be typeset. An emptied text box disappears.
 - **Page sidebar:** thumbnails of all pages. Clicking one scrolls there; new
   pages are added at the end or after the current page.
 - **Pages** scroll vertically and continuously.

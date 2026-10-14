@@ -101,6 +101,27 @@ fn draw_text(surface: &mut Surface, text: &TextBox) {
 
     let layout = kritzel_text::layout(&text.markdown, text.width);
     let (left, top) = (text.x, text.y);
+    if !layout.highlights.is_empty() {
+        let marker = Color::TEXT_MARKER;
+        surface.set_stroke(None);
+        surface.set_fill(Some(Fill {
+            paint: rgb::Color::new(marker.red, marker.green, marker.blue).into(),
+            ..Default::default()
+        }));
+        surface.push_blend_mode(BlendMode::Multiply);
+        for area in &layout.highlights {
+            let mut builder = PathBuilder::new();
+            if let Some(rect) =
+                krilla::geom::Rect::from_xywh(left + area.x, top + area.y, area.width, area.height)
+            {
+                builder.push_rect(rect);
+            }
+            if let Some(path) = builder.finish() {
+                surface.draw_path(&path);
+            }
+        }
+        surface.pop();
+    }
     let mut builder = PathBuilder::new();
     for command in &layout.outline {
         match *command {

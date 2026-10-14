@@ -148,8 +148,22 @@ impl Raster {
     pub fn draw_texts(&mut self, texts: &[TextBox]) {
         let mut paint = Paint::default();
         paint.set_color(Color::BLACK);
+        let mut marker = Paint::default();
+        let PageColor { red, green, blue } = PageColor::TEXT_MARKER;
+        marker.set_color_rgba8(red, green, blue, 255);
+        marker.blend_mode = BlendMode::Multiply;
         for text in texts {
             let layout = kritzel_text::layout(&text.markdown, text.width);
+            for area in &layout.highlights {
+                if let Some(rect) = tiny_skia::Rect::from_xywh(
+                    text.x + area.x,
+                    text.y + area.y,
+                    area.width,
+                    area.height,
+                ) {
+                    self.pixmap.fill_rect(rect, &marker, self.transform(), None);
+                }
+            }
             let mut builder = PathBuilder::new();
             for command in &layout.outline {
                 match *command {
