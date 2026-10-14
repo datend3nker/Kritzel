@@ -11,6 +11,7 @@ mod logging;
 mod notebook;
 mod pen;
 mod report;
+mod saving;
 mod sidebar;
 mod toolbar;
 

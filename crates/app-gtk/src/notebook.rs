@@ -2,8 +2,8 @@
 //! a header bar above them that holds the pen tools.
 //!
 //! A notebook is a file in the library and is saved automatically: shortly
-//! after a change, when the user leaves it and when the window closes.
-//! There is no save button.
+//! after a change, in the background (see `saving`), and when the user
+//! leaves it or the window closes. There is no save button.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -18,6 +18,7 @@ use kritzel_core::{Changed, Document};
 
 use crate::canvas::Canvas;
 use crate::debug;
+use crate::saving::{Snapshot, Written};
 use crate::sidebar;
 use crate::toolbar::{self, Pen, Tool};
 
@@ -26,7 +27,7 @@ const PAGE_GAP: i32 = 24;
 
 /// Width of the preview stored in the notebook file, in pixels. Twice the
 /// size shown in the library, so it stays sharp on HiDPI screens.
-const FILE_PREVIEW_WIDTH: u32 = 2 * crate::library::PREVIEW_WIDTH as u32;
+pub const FILE_PREVIEW_WIDTH: u32 = 2 * crate::library::PREVIEW_WIDTH as u32;
 
 /// How long after a change the notebook is saved. Changes in between are
 /// saved together, so writing does not save after every stroke.
@@ -92,6 +93,12 @@ pub struct Notebook {
     unsaved: Cell<bool>,
     /// The pending delayed save, if one is scheduled.
     save_timer: RefCell<Option<glib::SourceId>>,
+    /// Version of the latest snapshot taken for saving, see `saving`.
+    save_version: Cell<u64>,
+    /// The version last written to the file, shared with save threads.
+    written: Written,
+    /// Whether a save is running in the background.
+    saving_in_background: Cell<bool>,
     /// Where to tell the user that saving failed. Weak, because the window
     /// holds the pages, which hold the notebook.
     toasts: glib::WeakRef<adw::ToastOverlay>,
@@ -109,8 +116,8 @@ impl Drop for Notebook {
         if let Some(timer) = self.save_timer.take() {
             timer.remove();
         }
-        if self.unsaved.get()
-            && let Err(error) = save_with_preview(&self.document.borrow(), &self.pdfs, &self.path)
+        if (self.unsaved.get() || self.saving_in_background.get())
+            && let Err(error) = self.snapshot().write()
         {
             glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
         }
@@ -145,7 +152,8 @@ impl Notebook {
         &self.pdfs
     }
 
-    /// Saves after `SAVE_DELAY`, unless a save is already scheduled.
+    /// Saves in the background after `SAVE_DELAY`, unless a save is
+    /// already scheduled.
     fn schedule_save(&self) {
         if self.save_timer.borrow().is_some() {
             return;
@@ -156,32 +164,82 @@ impl Notebook {
                 // The timer has fired and is gone; forget its ID before
                 // saving, so saving does not try to cancel it.
                 notebook.save_timer.take();
-                notebook.save_now();
+                notebook.save_in_background();
             }
         });
         self.save_timer.replace(Some(timer));
     }
 
-    /// Saves the notebook now if it has unsaved changes. If that fails, the
-    /// user is told, and the changes stay marked as unsaved.
+    /// The current state for saving, with a new version.
+    fn snapshot(&self) -> Snapshot {
+        let version = self.save_version.get() + 1;
+        self.save_version.set(version);
+        Snapshot::new(
+            &self.document.borrow(),
+            &self.pdfs,
+            self.path.clone(),
+            version,
+            self.written.clone(),
+        )
+    }
+
+    /// Writes unsaved changes on another thread, so writing on the pages
+    /// goes on meanwhile. One save runs at a time; changes made during it
+    /// are saved by the next one.
+    fn save_in_background(&self) {
+        if !self.unsaved.get() {
+            return;
+        }
+        if self.saving_in_background.get() {
+            self.schedule_save();
+            return;
+        }
+        let snapshot = self.snapshot();
+        self.unsaved.set(false);
+        self.saving_in_background.set(true);
+        let weak = self.weak_self.clone();
+        glib::spawn_future_local(async move {
+            let result = gio::spawn_blocking(move || snapshot.write())
+                .await
+                .unwrap_or_else(|_| Err(std::io::Error::other("the save thread panicked")));
+            let Some(notebook) = weak.upgrade() else {
+                return;
+            };
+            notebook.saving_in_background.set(false);
+            if let Err(error) = result {
+                notebook.save_failed(&error);
+            }
+        });
+    }
+
+    /// Saves the notebook now if it has unsaved changes, and waits until
+    /// it is written. For leaving the notebook and closing the window.
     pub fn save_now(&self) {
         if let Some(timer) = self.save_timer.take() {
             timer.remove();
         }
-        if !self.unsaved.get() {
+        // A save still running in the background may not finish before
+        // the app quits, so its state is written again here. The versions
+        // make sure the background save cannot overwrite it afterwards.
+        if !self.unsaved.get() && !self.saving_in_background.get() {
             return;
         }
-        match save_with_preview(&self.document.borrow(), &self.pdfs, &self.path) {
-            Ok(()) => self.unsaved.set(false),
-            Err(error) => {
-                glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
-                if let Some(toasts) = self.toasts.upgrade() {
-                    // Translators: {name} is the name of a notebook.
-                    let message = gettext("Could not save “{name}”")
-                        .replace("{name}", &file_title(&self.path));
-                    toasts.add_toast(adw::Toast::new(&message));
-                }
-            }
+        self.unsaved.set(false);
+        if let Err(error) = self.snapshot().write() {
+            self.save_failed(&error);
+        }
+    }
+
+    /// Tells the user that saving failed, and keeps the changes marked as
+    /// unsaved so the next change tries again.
+    fn save_failed(&self, error: &std::io::Error) {
+        glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
+        self.unsaved.set(true);
+        if let Some(toasts) = self.toasts.upgrade() {
+            // Translators: {name} is the name of a notebook.
+            let message =
+                gettext("Could not save “{name}”").replace("{name}", &file_title(&self.path));
+            toasts.add_toast(adw::Toast::new(&message));
         }
     }
 
@@ -224,16 +282,15 @@ impl Notebook {
 }
 
 /// Saves `document` to `path`, with a preview of its first page for the
-/// library. `pdfs` are the document's attached PDFs, as read by the
-/// notebook, for a first page with a PDF background.
+/// library, and waits until it is written. `pdfs` are the document's
+/// attached PDFs, as read by the notebook, for a first page with a PDF
+/// background.
 pub fn save_with_preview(
     document: &Document,
     pdfs: &[Option<kritzel_pdf::PdfFile>],
     path: &std::path::Path,
 ) -> std::io::Result<()> {
-    let preview =
-        draw_page(document, pdfs, 0, FILE_PREVIEW_WIDTH).map(|raster| raster.encode_png());
-    kritzel_io::native::save(document, preview.as_deref(), path)
+    Snapshot::new(document, pdfs, path.to_path_buf(), 1, Written::default()).write()
 }
 
 /// The page at `index` drawn `width` pixels wide, including its PDF
@@ -306,6 +363,9 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
         path,
         unsaved: Cell::new(false),
         save_timer: RefCell::default(),
+        save_version: Cell::new(0),
+        written: Written::default(),
+        saving_in_background: Cell::new(false),
         toasts: toasts.downgrade(),
         weak_self: weak_self.clone(),
     });
