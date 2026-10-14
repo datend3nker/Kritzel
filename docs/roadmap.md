@@ -45,6 +45,7 @@ Area labels name the crate or topic: `core`, `ink`, `render`, `pdf`, `text`,
 | **M0: Foundation** | E1, E2 | Workspace builds, pen input works, rendering backend chosen |
 | **M1: Usable notebook** (v0.1) | E3, E4, E5, E6, E7 | Write notes in notebooks organized in folders, annotate PDFs, install via Flatpak |
 | **M2: Rnote and text** (v0.2) | E8, E9, E10 | Open and save `.rnote`, Markdown text boxes |
+| **M2.5: Everyday comfort** (v0.2.x) | E14, E15, E16, E17, E18, E19 | Rich Markdown, tool settings, a tidy library, preferences, shapes and templates, fast large pages |
 | **M3: Recognition** (v0.3) | E11, E12 | Formula and handwriting recognition as suggestions |
 | **Later** | E13 | Windows |
 
@@ -294,6 +295,121 @@ GoodNotes. See [ui.md](ui.md#library) and
 - [x] **E10.1** Export documents as `.rnote` · `feature` `io`
 - [x] **E10.2** Add Rnote round-trip tests · `test` `io`
 - [x] **E10.3** Document what is lost when exporting to Rnote · `docs`
+
+---
+
+## M2.5: Everyday comfort (v0.2.x)
+
+Wishes from the first round of testing on a real device. They make daily
+use pleasant and come before recognition, which needs larger decisions.
+
+### E14: Markdown like Obsidian
+
+`epic` · `feature` · `text`
+
+**Goal:** text boxes support what people know from Obsidian.
+
+**Acceptance criteria:**
+- Obsidian's standard Markdown renders in text boxes, on screen and in the
+  PDF export.
+- Typing in a text box is spell-checked.
+
+**Tickets:**
+
+- [ ] **E14.1** Check spelling while typing in a text box · `feature` `app-gtk`
+  - Needs `libspelling` and GtkSourceView 5 as new system libraries, also in
+    development.md and the Flatpak manifest; decide first.
+- [ ] **E14.2** Render tables, task lists, strikethrough, footnotes and links · `feature` `text`
+  - `pulldown-cmark` parses them already; task list boxes can be ticked.
+- [ ] **E14.3** Highlight code blocks by language · `feature` `text`
+- [ ] **E14.4** Support `==highlight==`, `[[wiki links]]` and callouts · `feature` `text`
+  - Wiki links open another notebook or page.
+- [ ] **E14.5** Choose a way to typeset formulas without a browser · `research` `math`
+  - ADR compares portable Rust options with GPL-compatible licenses; also
+    used for recognized formulas (E11.4).
+- [ ] **E14.6** Render `$…$` and `$$…$$` formulas · `feature` `text` `math`
+- [ ] **E14.7** Check whether Mermaid diagrams can be drawn without a browser · `research` `text`
+  - Mermaid itself is JavaScript; dropping it is a valid result.
+
+### E15: Pen and tool settings
+
+`epic` · `feature` · `app-gtk` · `ink`
+
+**Goal:** every tool can be set up the way the user writes.
+
+**Acceptance criteria:**
+- Width, color and palette can be chosen freely per tool and are kept.
+
+**Tickets:**
+
+- [ ] **E15.1** Choose the pen width with a slider and preview · `feature` `app-gtk`
+- [ ] **E15.2** Pick custom colors with a color chooser · `feature` `app-gtk`
+- [ ] **E15.3** Give each tool its own palette and remember the last choice · `feature` `app-gtk`
+- [ ] **E15.4** Choose what the pen's side button does · `feature` `app-gtk`
+  - Nothing, erase, or open a menu. Today it does nothing.
+- [ ] **E15.5** Store pen tilt per point and shape strokes with it · `feature` `core` `ink`
+  - Only after testing that tilt arrives from the tablet (E2.1).
+- [ ] **E15.6** Ship own icons for pen, highlighter, eraser, lasso and text · `task` `app-gtk`
+  - Icon themes such as Breeze lack some of the icons used now.
+
+### E16: A tidy library
+
+`epic` · `feature` · `app-gtk` · `io`
+
+**Goal:** many notebooks, for example a whole degree, stay easy to find.
+
+**Acceptance criteria:**
+- Notebooks can be found by folder tree, favorites and tags.
+
+**Tickets:**
+
+- [ ] **E16.1** Show the folders as a tree in a sidebar · `feature` `app-gtk`
+  - Like the folders of a degree: semester, course, notebook. Can be hidden.
+- [ ] **E16.2** Duplicate, export and show in the file manager from the menu · `feature` `app-gtk`
+- [ ] **E16.3** Mark notebooks as favorites and pin them to the top · `feature` `app-gtk`
+- [ ] **E16.4** Add colors and tags to notebooks and filter by them · `feature` `io` `app-gtk`
+  - Stored where other apps keep them too, if possible; decide in an ADR.
+- [ ] **E16.5** Bookmark pages and list the bookmarks in the sidebar · `feature` `core` `app-gtk`
+
+### E17: Preferences
+
+`epic` · `feature` · `app-gtk`
+
+**Goal:** choices that are not part of a notebook have one place.
+
+**Tickets:**
+
+- [ ] **E17.1** Add a preferences dialog · `feature` `app-gtk`
+- [ ] **E17.2** Choose where the library is · `feature` `app-gtk`
+  - Today it is always `Kritzel` in the documents folder.
+- [ ] **E17.3** Choose the default paper and page size of new notebooks · `feature` `app-gtk`
+- [ ] **E17.4** Choose whether fingers may write · `feature` `app-gtk`
+
+### E18: Shapes and templates
+
+`epic` · `feature` · `ink` · `app-gtk`
+
+**Goal:** ready-made elements save drawing the same things by hand.
+
+**Tickets:**
+
+- [ ] **E18.1** Decide which ready-made elements come first · `research` `docs`
+  - Shapes (line, arrow, rectangle, circle, axes), stamps, or page templates
+    (Cornell, planner, table).
+- [ ] **E18.2** Add a shape tool · `feature` `ink` `app-gtk`
+- [ ] **E18.3** Add page templates to new notebooks and pages · `feature` `core` `app-gtk`
+
+### E19: Fast large pages
+
+`epic` · `feature` · `render` · `app-gtk`
+
+**Goal:** endless pages and high zoom stay as fast as an A4 page.
+
+**Tickets:**
+
+- [ ] **E19.1** Draw pages in tiles and only the visible ones · `feature` `render` `app-gtk`
+  - Today each page is one picture of its full size.
+- [ ] **E19.2** Grow an endless page while scrolling down · `feature` `app-gtk`
 
 ---
 
