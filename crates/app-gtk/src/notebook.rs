@@ -491,6 +491,10 @@ pub fn new(
         Some(&gettext("Export as Rnote File…")),
         Some("notebook.export-rnote"),
     );
+    main_menu.append(
+        Some(&gettext("Bookmark Page")),
+        Some("notebook.bookmark-page"),
+    );
     main_menu.append(Some(&gettext("Delete Page")), Some("notebook.delete-page"));
     main_menu.append_section(None, &crate::app_menu_section());
     header_bar.pack_end(
@@ -624,6 +628,30 @@ fn add_actions(
             }
         }
     });
+    let bookmark = gio::SimpleAction::new("bookmark-page", None);
+    bookmark.connect_activate({
+        let notebook = notebook.clone();
+        let pages = pages.clone();
+        let scrolled = scrolled.clone();
+        move |_, _| {
+            let index = current_page(&pages, &scrolled);
+            let bookmarked = !notebook.document.borrow().pages()[index].bookmarked;
+            notebook
+                .document
+                .borrow_mut()
+                .set_bookmark(index, bookmarked);
+            notebook.changed(Changed::Page(index));
+            let number = (index + 1).to_string();
+            let message = if bookmarked {
+                // Translators: {number} is a page number.
+                gettext("Page {number} bookmarked")
+            } else {
+                // Translators: {number} is a page number.
+                gettext("Bookmark of page {number} removed")
+            };
+            offer_undo(&notebook, &message.replace("{number}", &number));
+        }
+    });
     notebook.delete_action.connect_activate({
         let notebook = notebook.clone();
         move |_, _| {
@@ -661,6 +689,7 @@ fn add_actions(
     actions.add_action(&notebook.redo_action);
     actions.add_action(&notebook.delete_action);
     actions.add_action(&notebook.delete_page_action);
+    actions.add_action(&bookmark);
     for (name, format) in [
         ("export-pdf", ExportFormat::Pdf),
         ("export-rnote", ExportFormat::Rnote),

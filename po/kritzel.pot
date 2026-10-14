@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 20:24+0200\n"
+"POT-Creation-Date: 2026-10-14 20:26+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -351,6 +351,10 @@ msgid "Export as Rnote File…"
 msgstr ""
 
 #: crates/app-gtk/src/notebook.rs
+msgid "Bookmark Page"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
 msgid "Delete Page"
 msgstr ""
 
@@ -364,6 +368,16 @@ msgstr ""
 
 #: crates/app-gtk/src/notebook.rs
 msgid "Page deleted"
+msgstr ""
+
+#. Translators: {number} is a page number.
+#: crates/app-gtk/src/notebook.rs
+msgid "Page {number} bookmarked"
+msgstr ""
+
+#. Translators: {number} is a page number.
+#: crates/app-gtk/src/notebook.rs
+msgid "Bookmark of page {number} removed"
 msgstr ""
 
 #: crates/app-gtk/src/notebook.rs
@@ -427,6 +441,10 @@ msgstr ""
 
 #: crates/app-gtk/src/preferences.rs
 msgid "Holding the pen's side button, or the right mouse button, erases"
+msgstr ""
+
+#: crates/app-gtk/src/sidebar.rs
+msgid "Bookmarks Only"
 msgstr ""
 
 #. Translators: below the preview of a page; {number} is the page number.

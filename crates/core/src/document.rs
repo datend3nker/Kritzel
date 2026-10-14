@@ -76,6 +76,8 @@ pub struct Page {
     /// An endless page grows downwards while it is written on, like a
     /// roll of paper, see `endless_step`. It never shrinks.
     pub endless: bool,
+    /// Bookmarked pages are listed for quick access.
+    pub bookmarked: bool,
 }
 
 impl Page {
@@ -88,6 +90,7 @@ impl Page {
             texts: Vec::new(),
             strokes: Vec::new(),
             endless: false,
+            bookmarked: false,
         }
     }
 
@@ -196,6 +199,8 @@ pub enum Change {
         index: usize,
         text: TextBox,
     },
+    /// The page at `page` was bookmarked, or its bookmark removed.
+    SetBookmark { page: usize, bookmarked: bool },
 }
 
 /// What undo or redo changed, so a view knows what to update.
@@ -390,6 +395,16 @@ impl Document {
         }
     }
 
+    /// Bookmarks the page at `page`, or removes its bookmark. Does nothing
+    /// if it already is as asked.
+    ///
+    /// Panics if there is no such page.
+    pub fn set_bookmark(&mut self, page: usize, bookmarked: bool) {
+        if self.pages[page].bookmarked != bookmarked {
+            self.record(Change::SetBookmark { page, bookmarked });
+        }
+    }
+
     /// Removes the text box at `index` from the page at `page`.
     ///
     /// Panics if there is no such page or text box.
@@ -477,9 +492,9 @@ impl Document {
                         .background
                         .is_none_or(|background| background.pdf < self.pdfs.len())
             }
-            Change::AddStroke { page: index, .. } | Change::AddText { page: index, .. } => {
-                *index < page_count
-            }
+            Change::AddStroke { page: index, .. }
+            | Change::AddText { page: index, .. }
+            | Change::SetBookmark { page: index, .. } => *index < page_count,
             Change::RemoveStrokes { page, removed } => {
                 // Removed back to front, each index in the document before.
                 *page < page_count
@@ -583,6 +598,10 @@ impl Document {
                 self.pages[*page].texts.remove(*index);
                 Changed::Page(*page)
             }
+            Change::SetBookmark { page, bookmarked } => {
+                self.pages[*page].bookmarked = *bookmarked;
+                Changed::Page(*page)
+            }
         }
     }
 
@@ -633,6 +652,10 @@ impl Document {
             }
             Change::RemoveText { page, index, text } => {
                 self.pages[*page].texts.insert(*index, text.clone());
+                Changed::Page(*page)
+            }
+            Change::SetBookmark { page, bookmarked } => {
+                self.pages[*page].bookmarked = !bookmarked;
                 Changed::Page(*page)
             }
         }
@@ -723,6 +746,17 @@ mod tests {
             assert_eq!(document.replay(step), Err(StepDoesNotFit));
         }
         assert_eq!(document, Document::new(PageSize::A4));
+    }
+
+    #[test]
+    fn bookmarks_can_be_undone() {
+        let mut document = Document::new(PageSize::A4);
+        document.set_bookmark(0, true);
+        assert!(document.pages()[0].bookmarked);
+        document.set_bookmark(0, true);
+        document.undo();
+        assert!(!document.pages()[0].bookmarked);
+        assert!(!document.can_undo());
     }
 
     #[test]

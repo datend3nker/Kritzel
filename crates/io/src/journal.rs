@@ -269,6 +269,10 @@ enum FileStep {
         index: u32,
         text: FileText,
     },
+    SetBookmark {
+        page: u32,
+        bookmarked: bool,
+    },
     Undo,
     Redo,
 }
@@ -340,6 +344,10 @@ fn step_to_file(step: &Step) -> FileStep {
             page: index(page),
             index: index(at),
             text: text_to_file(text),
+        },
+        Change::SetBookmark { page, bookmarked } => FileStep::SetBookmark {
+            page: index(page),
+            bookmarked: *bookmarked,
         },
     }
 }
@@ -417,6 +425,10 @@ fn step_from_file(file: FileStep) -> Option<Step> {
             index: index(at),
             text: text_from_file(text)?,
         },
+        FileStep::SetBookmark { page, bookmarked } => Change::SetBookmark {
+            page: index(page),
+            bookmarked,
+        },
     };
     Some(Step::Change(change))
 }
@@ -473,6 +485,7 @@ mod tests {
         document.add_page();
         document.remove_page(1);
         document.remove_text(0, 0);
+        document.set_bookmark(0, true);
         let steps = document.take_steps();
         (path, document, steps)
     }

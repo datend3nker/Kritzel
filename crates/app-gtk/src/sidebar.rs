@@ -1,6 +1,8 @@
 //! The page sidebar: a small preview of every page. Tapping one scrolls the
-//! notebook to that page.
+//! notebook to that page. Bookmarked pages carry a star, and a switch at
+//! the top shows only them.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use adw::gtk;
@@ -16,11 +18,27 @@ const PREVIEW_WIDTH: i32 = 120;
 
 /// Builds the sidebar. `on_activate` is called with the index of the page
 /// the user picked.
-pub fn new(notebook: &Rc<Notebook>, on_activate: impl Fn(usize) + 'static) -> gtk::ScrolledWindow {
+pub fn new(notebook: &Rc<Notebook>, on_activate: impl Fn(usize) + 'static) -> gtk::Box {
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["navigation-sidebar"])
         .build();
+    let only_bookmarks = Rc::new(Cell::new(false));
+    list.set_filter_func({
+        let only_bookmarks = only_bookmarks.clone();
+        let notebook = Rc::downgrade(notebook);
+        move |row| {
+            !only_bookmarks.get()
+                || notebook.upgrade().is_some_and(|notebook| {
+                    notebook
+                        .document
+                        .borrow()
+                        .pages()
+                        .get(row.index() as usize)
+                        .is_some_and(|page| page.bookmarked)
+                })
+        }
+    });
     for index in 0..notebook.document.borrow().pages().len() {
         list.append(&row_content(notebook, index, list.scale_factor()));
     }
@@ -35,6 +53,8 @@ pub fn new(notebook: &Rc<Notebook>, on_activate: impl Fn(usize) + 'static) -> gt
             return;
         };
         let scale_factor = list.scale_factor();
+        // A bookmark may have changed.
+        list.invalidate_filter();
         match changed {
             Changed::Page(index) => {
                 if let Some(row) = list.row_at_index(index as i32) {
@@ -54,10 +74,35 @@ pub fn new(notebook: &Rc<Notebook>, on_activate: impl Fn(usize) + 'static) -> gt
         }
     });
 
-    gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&list)
-        .build()
+    let filter = gtk::ToggleButton::builder()
+        .child(
+            &adw::ButtonContent::builder()
+                .icon_name("starred-symbolic")
+                .label(gettext("Bookmarks Only"))
+                .build(),
+        )
+        .css_classes(["flat"])
+        .margin_top(6)
+        .margin_start(6)
+        .margin_end(6)
+        .build();
+    filter.connect_toggled({
+        let list = list.clone();
+        move |button| {
+            only_bookmarks.set(button.is_active());
+            list.invalidate_filter();
+        }
+    });
+    let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    sidebar.append(&filter);
+    sidebar.append(
+        &gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vexpand(true)
+            .child(&list)
+            .build(),
+    );
+    sidebar
 }
 
 /// A preview of the page at `index` with its number below.
@@ -73,7 +118,21 @@ fn row_content(notebook: &Notebook, index: usize, scale_factor: i32) -> gtk::Box
     }
     // Translators: below the preview of a page; {number} is the page number.
     let label = gettext("Page {number}").replace("{number}", &(index + 1).to_string());
-    content.append(&gtk::Label::new(Some(&label)));
+    let caption = gtk::Box::builder()
+        .spacing(4)
+        .halign(gtk::Align::Center)
+        .build();
+    if notebook
+        .document
+        .borrow()
+        .pages()
+        .get(index)
+        .is_some_and(|page| page.bookmarked)
+    {
+        caption.append(&gtk::Image::from_icon_name("starred-symbolic"));
+    }
+    caption.append(&gtk::Label::new(Some(&label)));
+    content.append(&caption);
     content
 }
 

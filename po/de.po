@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 20:24+0200\n"
+"POT-Creation-Date: 2026-10-14 20:26+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -354,6 +354,10 @@ msgid "Export as Rnote File…"
 msgstr "Als Rnote-Datei exportieren …"
 
 #: crates/app-gtk/src/notebook.rs
+msgid "Bookmark Page"
+msgstr "Lesezeichen setzen/entfernen"
+
+#: crates/app-gtk/src/notebook.rs
 msgid "Delete Page"
 msgstr "Seite löschen"
 
@@ -368,6 +372,16 @@ msgstr "Löschen"
 #: crates/app-gtk/src/notebook.rs
 msgid "Page deleted"
 msgstr "Seite gelöscht"
+
+#. Translators: {number} is a page number.
+#: crates/app-gtk/src/notebook.rs
+msgid "Page {number} bookmarked"
+msgstr "Lesezeichen auf Seite {number} gesetzt"
+
+#. Translators: {number} is a page number.
+#: crates/app-gtk/src/notebook.rs
+msgid "Bookmark of page {number} removed"
+msgstr "Lesezeichen von Seite {number} entfernt"
 
 #: crates/app-gtk/src/notebook.rs
 msgid "Export as PDF"
@@ -433,6 +447,10 @@ msgstr "Seitentaste radiert"
 #: crates/app-gtk/src/preferences.rs
 msgid "Holding the pen's side button, or the right mouse button, erases"
 msgstr "Mit gedrückter Seitentaste des Stifts oder rechter Maustaste radieren"
+
+#: crates/app-gtk/src/sidebar.rs
+msgid "Bookmarks Only"
+msgstr "Nur Lesezeichen"
 
 #. Translators: below the preview of a page; {number} is the page number.
 #: crates/app-gtk/src/sidebar.rs

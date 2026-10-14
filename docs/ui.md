@@ -68,6 +68,9 @@ The page takes up as much space as possible. Around it:
   palette. These choices are kept for the next notebook and the next start.
   The selected tool stays selected until you choose another.
   Buttons are at least 40 pixels, large enough for a finger or a pen tip.
+- **Bookmarks:** *Main Menu › Bookmark Page* bookmarks the page in the
+  middle of the view, or removes its bookmark. Bookmarked pages show a star
+  in the page sidebar, whose *Bookmarks Only* switch lists only them.
 - **Lasso:** circling strokes selects them. Dragging the round handle above
   the dashed frame moves them; a lasso drawn anywhere else, even inside the
   frame, selects anew. A floating *Delete* button below the pages (or the

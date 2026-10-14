@@ -119,6 +119,9 @@ pub(crate) struct FilePage {
     /// Older versions of Kritzel ignore it and keep the page's size.
     #[serde(default)]
     endless: bool,
+    /// Missing in files from before bookmarks.
+    #[serde(default)]
+    bookmarked: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -364,6 +367,7 @@ pub(crate) fn page_to_file(page: &Page) -> FilePage {
         strokes: page.strokes.iter().map(stroke_to_file).collect(),
         texts: page.texts.iter().map(text_to_file).collect(),
         endless: page.endless,
+        bookmarked: page.bookmarked,
     }
 }
 
@@ -429,6 +433,7 @@ pub(crate) fn page_from_file(file_page: FilePage) -> Option<Page> {
     }
     let mut page = Page::new(size);
     page.endless = file_page.endless;
+    page.bookmarked = file_page.bookmarked;
     page.paper = paper_from_file(file_page.paper);
     page.background = file_page.background.map(|(pdf, page)| Background {
         pdf: pdf as usize,
