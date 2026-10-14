@@ -172,7 +172,7 @@ fn draw_pen_stroke(surface: &mut Surface, stroke: &Stroke) {
         return;
     }
     for index in 1..points.len() {
-        let curve = curve_to(points, index);
+        let curve = kritzel_ink::curve_to(points, index);
         for piece in curve.windows(2) {
             draw_line(surface, stroke, piece[0], piece[1]);
         }
@@ -213,23 +213,14 @@ fn draw_highlighter(surface: &mut Surface, stroke: &Stroke) {
 
 /// The smoothed curve through all points, or `None` for fewer than two.
 fn smooth_path(points: &[StrokePoint]) -> Option<Path> {
-    let first = points.first()?;
+    let smoothed = kritzel_ink::smoothed(points);
+    let (first, rest) = smoothed.split_first()?;
     let mut builder = PathBuilder::new();
     builder.move_to(first.x, first.y);
-    for index in 1..points.len() {
-        for point in &curve_to(points, index)[1..] {
-            builder.line_to(point.x, point.y);
-        }
+    for point in rest {
+        builder.line_to(point.x, point.y);
     }
     builder.finish()
-}
-
-/// The smoothed curve from the point before `index` to the one at `index`,
-/// with the same neighbors as `kritzel_render` uses.
-fn curve_to(points: &[StrokePoint], index: usize) -> Vec<StrokePoint> {
-    let before = points[index.saturating_sub(2)];
-    let after = points.get(index + 1).copied().unwrap_or(points[index]);
-    kritzel_ink::curve(before, points[index - 1], points[index], after)
 }
 
 fn color(stroke: &Stroke) -> krilla::paint::Paint {

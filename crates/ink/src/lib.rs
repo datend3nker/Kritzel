@@ -81,6 +81,26 @@ pub fn curve(
         .collect()
 }
 
+/// The smoothed curve of a stroke from the point before `index` to the one
+/// at `index`, both included. The neighbors are the points around them;
+/// the last point, whose next one is not known yet while writing, ends
+/// straight. `index` must be at least 1.
+pub fn curve_to(points: &[StrokePoint], index: usize) -> Vec<StrokePoint> {
+    let before = points[index.saturating_sub(2)];
+    let after = points.get(index + 1).copied().unwrap_or(points[index]);
+    curve(before, points[index - 1], points[index], after)
+}
+
+/// All points along the smoothed curve through `points`, as drawn.
+pub fn smoothed(points: &[StrokePoint]) -> Vec<StrokePoint> {
+    let mut smoothed: Vec<StrokePoint> = points.first().copied().into_iter().collect();
+    for index in 1..points.len() {
+        // The first point of each curve is the last of the one before.
+        smoothed.extend_from_slice(&curve_to(points, index)[1..]);
+    }
+    smoothed
+}
+
 /// One coordinate of a uniform Catmull-Rom spline between `p1` (t = 0) and
 /// `p2` (t = 1).
 fn catmull_rom(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
@@ -217,6 +237,24 @@ mod tests {
     fn no_pressure_still_gives_visible_line() {
         let stroke = Stroke::new(4.0, Color::BLACK);
         assert_eq!(width_at(&stroke, 0.0), 4.0 * MIN_WIDTH_FACTOR);
+    }
+
+    #[test]
+    fn smoothed_curve_passes_through_every_sample() {
+        let points: Vec<StrokePoint> = [(0.0, 0.0), (10.0, 5.0), (20.0, 0.0)]
+            .map(|(x, y)| StrokePoint {
+                x,
+                y,
+                pressure: 1.0,
+                time_ms: 0,
+            })
+            .to_vec();
+        let smoothed = smoothed(&points);
+        assert!(smoothed.len() > points.len());
+        for point in &points {
+            assert!(smoothed.contains(point));
+        }
+        assert!(super::smoothed(&[]).is_empty());
     }
 
     #[test]

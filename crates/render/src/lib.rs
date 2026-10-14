@@ -235,15 +235,10 @@ impl Raster {
     /// Draws the piece of `stroke` that ends at the point at `index`, as a
     /// smooth curve through the samples (see `kritzel_ink::curve`).
     fn draw_segment(&mut self, stroke: &Stroke, index: usize) {
-        let points = &stroke.points;
-        let from = points[index - 1];
-        let to = points[index];
         // While writing, the next sample is not known yet; the curve then
         // ends straight. Drawing the page again later uses the real
         // neighbor, which may differ a tiny bit.
-        let before = points[index.saturating_sub(2)];
-        let after = points.get(index + 1).copied().unwrap_or(to);
-        let curve = kritzel_ink::curve(before, from, to, after);
+        let curve = kritzel_ink::curve_to(&stroke.points, index);
 
         let paint = paint_for(stroke);
         for piece in curve.windows(2) {
@@ -277,20 +272,14 @@ impl Raster {
     /// Draws a highlighter as one smooth path of constant width. Drawn piece
     /// by piece, the see-through pieces would darken where they overlap.
     fn draw_highlighter(&mut self, stroke: &Stroke) {
-        let points = &stroke.points;
-        let Some(first) = points.first() else {
+        let smoothed = kritzel_ink::smoothed(&stroke.points);
+        let Some((first, rest)) = smoothed.split_first() else {
             return;
         };
         let mut builder = PathBuilder::new();
         builder.move_to(first.x, first.y);
-        for index in 1..points.len() {
-            let before = points[index.saturating_sub(2)];
-            let after = points.get(index + 1).copied().unwrap_or(points[index]);
-            let curve = kritzel_ink::curve(before, points[index - 1], points[index], after);
-            // The first point of each curve is the last of the one before.
-            for point in &curve[1..] {
-                builder.line_to(point.x, point.y);
-            }
+        for point in rest {
+            builder.line_to(point.x, point.y);
         }
         let Some(path) = builder.finish() else {
             // A single point, or all points in one place.
