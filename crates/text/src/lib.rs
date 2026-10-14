@@ -139,6 +139,13 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
     layout
 }
 
+/// The text of `markdown` as it reads on the page: Markdown syntax removed,
+/// list markers kept. For formats without Markdown.
+pub fn plain_text(markdown: &str) -> String {
+    let text: String = spans(markdown).into_iter().map(|(text, _)| text).collect();
+    text.trim_end().to_owned()
+}
+
 /// How a piece of text looks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct TextStyle {
@@ -269,6 +276,14 @@ fn spans(markdown: &str) -> Vec<(String, TextStyle)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_text_drops_the_syntax() {
+        assert_eq!(
+            plain_text("# Title\n**bold** and *it*\n\n- a\n- b\n\n1. one"),
+            "Title\nbold and it\n• a\n• b\n1. one"
+        );
+    }
 
     fn texts(markdown: &str) -> Vec<String> {
         spans(markdown).into_iter().map(|(text, _)| text).collect()
