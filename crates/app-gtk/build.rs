@@ -48,24 +48,31 @@ fn main() {
 /// changes. "unknown" when building outside a Git checkout, such as from a
 /// release tarball.
 fn git_commit(manifest_dir: &Path) -> String {
-    let git_dir = manifest_dir.join("../../.git");
-    // Rebuild when a commit is made or files are staged. In a worktree
-    // `.git` is a file, then these paths do not exist and the commit is only
-    // read again when something else triggers the build script.
+    // Rebuild when a commit is made or files are staged. Git tells where
+    // these files are; in a worktree they are not below `.git` of the
+    // checkout.
     for file in ["HEAD", "index"] {
-        if git_dir.join(file).exists() {
-            println!("cargo::rerun-if-changed={}", git_dir.join(file).display());
+        if let Some(path) = git(manifest_dir, &["rev-parse", "--git-path", file]) {
+            println!(
+                "cargo::rerun-if-changed={}",
+                manifest_dir.join(path).display()
+            );
         }
     }
+    git(manifest_dir, &["describe", "--always", "--dirty"]).unwrap_or_else(|| "unknown".to_owned())
+}
+
+/// Runs `git` with `args` in `dir` and returns its trimmed output, or `None`
+/// if it fails, for example outside a Git checkout.
+fn git(dir: &Path, args: &[&str]) -> Option<String> {
     Command::new("git")
-        .args(["describe", "--always", "--dirty"])
-        .current_dir(manifest_dir)
+        .args(args)
+        .current_dir(dir)
         .output()
         .ok()
         .filter(|output| output.status.success())
         .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|commit| commit.trim().to_owned())
-        .unwrap_or_else(|| "unknown".to_owned())
+        .map(|text| text.trim().to_owned())
 }
 
 /// All `.po` files in `po_dir`, sorted so the build output is stable.
