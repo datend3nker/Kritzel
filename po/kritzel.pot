@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 20:13+0200\n"
+"POT-Creation-Date: 2026-10-14 20:14+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -173,6 +173,20 @@ msgstr ""
 msgid "Move Here"
 msgstr ""
 
+#. Translators: the name of a copy of the notebook {name}.
+#: crates/app-gtk/src/library.rs
+msgid "{name} (Copy)"
+msgstr ""
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "Could not copy “{name}”"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Could not open the file manager"
+msgstr ""
+
 #. Translators: {name} is the name of a folder or notebook.
 #: crates/app-gtk/src/library.rs
 msgid "“{name}” moved to the trash"
@@ -255,6 +269,14 @@ msgstr ""
 
 #: crates/app-gtk/src/library.rs
 msgid "Move To…"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Duplicate"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Show in File Manager"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs

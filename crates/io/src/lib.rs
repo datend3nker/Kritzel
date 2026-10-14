@@ -90,6 +90,18 @@ pub fn new_notebook_path(dir: &Path, name: &str) -> PathBuf {
         .expect("the numbers do not run out")
 }
 
+/// Copies the notebook at `path` into the same folder as a notebook named
+/// `name`, or `name 2` and so on if that exists, and returns its path.
+pub fn duplicate_notebook(path: &Path, name: &str) -> io::Result<PathBuf> {
+    check_name(name)?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no folder"))?;
+    let target = new_notebook_path(dir, name);
+    fs::copy(path, &target)?;
+    Ok(target)
+}
+
 /// Creates a folder called `name` in `dir`, or `name 2`, `name 3` and so on
 /// if that exists, and returns its path.
 pub fn create_folder(dir: &Path, name: &str) -> io::Result<PathBuf> {
@@ -198,6 +210,18 @@ mod tests {
 
     fn names(entries: &[Entry]) -> Vec<&str> {
         entries.iter().map(|entry| entry.name.as_str()).collect()
+    }
+
+    #[test]
+    fn duplicates_get_a_free_name() {
+        let dir = TestDir::new("duplicate");
+        let path = dir.0.join("Notes.kritzel");
+        fs::write(&path, b"notebook").unwrap();
+        let first = duplicate_notebook(&path, "Notes (Copy)").unwrap();
+        let second = duplicate_notebook(&path, "Notes (Copy)").unwrap();
+        assert_eq!(first, dir.0.join("Notes (Copy).kritzel"));
+        assert_eq!(second, dir.0.join("Notes (Copy) 2.kritzel"));
+        assert_eq!(fs::read(second).unwrap(), b"notebook");
     }
 
     #[test]

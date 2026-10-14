@@ -236,6 +236,10 @@ impl Place {
         add("rename", true, |place, path| place.ask_new_name(path));
         add("move", true, |place, path| place.ask_target_folder(path));
         add("trash", true, |place, path| place.trash(path));
+        add("duplicate", true, |place, path| place.duplicate(path));
+        add("show-in-files", true, |place, path| {
+            place.show_in_files(path)
+        });
         actions
     }
 
@@ -704,6 +708,42 @@ impl Place {
 
     /// Moves the folder or notebook at `path` to the system trash, from
     /// where the user can restore it with the file manager.
+    /// Copies the notebook at `path` next to it, named "… (Copy)".
+    fn duplicate(self: &Rc<Self>, path: &Path) {
+        let title = notebook::file_title(path);
+        // Translators: the name of a copy of the notebook {name}.
+        let name = gettext("{name} (Copy)").replace("{name}", &title);
+        match kritzel_io::duplicate_notebook(path, &name) {
+            Ok(_) => self.refresh(),
+            Err(error) => {
+                glib::g_warning!("kritzel", "Could not copy {}: {error}", path.display());
+                // Translators: {name} is the name of a notebook.
+                let message = gettext("Could not copy “{name}”");
+                self.toast(&message.replace("{name}", &title));
+            }
+        }
+    }
+
+    /// Opens the file manager at the folder or notebook at `path`.
+    fn show_in_files(&self, path: &Path) {
+        let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(path)));
+        let place_toasts = self.toasts.clone();
+        launcher.open_containing_folder(
+            self.window().as_ref(),
+            None::<&gio::Cancellable>,
+            move |result| {
+                if let Err(error) = result {
+                    glib::g_warning!("kritzel", "Could not open the file manager: {error}");
+                    if let Some(toasts) = place_toasts.upgrade() {
+                        toasts.add_toast(adw::Toast::new(&gettext(
+                            "Could not open the file manager",
+                        )));
+                    }
+                }
+            },
+        );
+    }
+
     fn trash(self: &Rc<Self>, path: &Path) {
         let name = notebook::file_title(path);
         match gio::File::for_path(path).trash(None::<&gio::Cancellable>) {
@@ -867,15 +907,27 @@ fn tile(
 
     let path = entry.path.to_string_lossy().into_owned();
     let menu = gio::Menu::new();
-    for (label, action) in [
-        (gettext("Rename…"), "library.rename"),
-        (gettext("Move To…"), "library.move"),
-        (gettext("Move to Trash"), "library.trash"),
-    ] {
+    let item = |label: String, action: &str| {
         let item = gio::MenuItem::new(Some(&label), None);
         item.set_action_and_target_value(Some(action), Some(&path.to_variant()));
-        menu.append_item(&item);
+        item
+    };
+    let edit = gio::Menu::new();
+    edit.append_item(&item(gettext("Rename…"), "library.rename"));
+    edit.append_item(&item(gettext("Move To…"), "library.move"));
+    if entry.path.is_file() {
+        edit.append_item(&item(gettext("Duplicate"), "library.duplicate"));
     }
+    menu.append_section(None, &edit);
+    let more = gio::Menu::new();
+    more.append_item(&item(
+        gettext("Show in File Manager"),
+        "library.show-in-files",
+    ));
+    menu.append_section(None, &more);
+    let remove = gio::Menu::new();
+    remove.append_item(&item(gettext("Move to Trash"), "library.trash"));
+    menu.append_section(None, &remove);
     let menu_button = gtk::MenuButton::builder()
         .icon_name("view-more-symbolic")
         .tooltip_text(gettext("More"))
