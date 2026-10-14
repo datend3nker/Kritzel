@@ -413,7 +413,7 @@ use pleasant and come before recognition, which needs larger decisions.
 
 - [ ] **E19.1** Draw pages in tiles and only the visible ones · `feature` `render` `app-gtk`
   - Today each page is one picture of its full size.
-- [ ] **E19.2** Grow an endless page while scrolling down · `feature` `app-gtk`
+- [x] **E19.2** Grow an endless page while scrolling down · `feature` `app-gtk`
 
 ---
 

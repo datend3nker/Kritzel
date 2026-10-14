@@ -516,9 +516,13 @@ pub fn new(
     add_actions(&notebook, &pages, &scrolled, &view);
     add_zoom_controllers(&notebook, &pages, &scrolled);
     // Pages with a PDF background render it when they come into view.
+    // An endless last page grows when scrolling comes near its end.
     scrolled.vadjustment().connect_value_changed({
         let pages = pages.clone();
+        let notebook = notebook.clone();
+        let scrolled = scrolled.clone();
         move |_| {
+            make_room_at_end(&notebook, &pages, &scrolled);
             let mut child = pages.first_child();
             while let Some(widget) = child {
                 if let Some(canvas) = widget.downcast_ref::<Canvas>() {
@@ -875,6 +879,37 @@ fn current_page(pages: &gtk::Box, scrolled: &gtk::ScrolledWindow) -> usize {
         child = widget.next_sibling();
     }
     closest.0
+}
+
+/// Grows an endless last page when the bottom of the view comes within half
+/// a page of its end, so scrolling down never runs out of paper.
+fn make_room_at_end(notebook: &Notebook, pages: &gtk::Box, scrolled: &gtk::ScrolledWindow) {
+    let Some(canvas) = pages.last_child().and_downcast::<Canvas>() else {
+        return;
+    };
+    let Some(bounds) = canvas.compute_bounds(scrolled) else {
+        return;
+    };
+    let (index, endless, size) = {
+        let document = notebook.document.borrow();
+        let index = document.pages().len() - 1;
+        let page = &document.pages()[index];
+        (index, page.endless, page.size)
+    };
+    if !endless {
+        return;
+    }
+    // The lowest point in view, in points on the page.
+    let zoom = notebook.zoom.get() as f32;
+    let bottom = (scrolled.height() as f32 - bounds.y()) / zoom;
+    let half_page = size.width * std::f32::consts::FRAC_1_SQRT_2;
+    if bottom + half_page < size.height {
+        return;
+    }
+    if notebook.document.borrow_mut().make_room(index, bottom) {
+        notebook.changed(Changed::Page(index));
+        canvas.redraw();
+    }
 }
 
 /// Shows `message` with an Undo button, for changes that are easy to make

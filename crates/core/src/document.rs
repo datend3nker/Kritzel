@@ -395,6 +395,22 @@ impl Document {
         }
     }
 
+    /// Grows the endless page at `page` so that a page step of room lies
+    /// below `y` points from its top, for scrolling down past its end.
+    /// Only room, like the growing while writing: nothing to undo. Returns
+    /// whether the page grew; other pages never do.
+    ///
+    /// Panics if there is no such page.
+    pub fn make_room(&mut self, page: usize, y: f32) -> bool {
+        let page = &mut self.pages[page];
+        let wanted = (y + endless_step(page.size.width)).min(PageSize::MAX_SIDE);
+        if !page.endless || wanted <= page.size.height {
+            return false;
+        }
+        page.size.height = wanted;
+        true
+    }
+
     /// Bookmarks the page at `page`, or removes its bookmark. Does nothing
     /// if it already is as asked.
     ///
@@ -804,6 +820,22 @@ mod tests {
         let mut document = Document::with_page(PageSize::A4, Paper::Blank, true);
         document.add_stroke(0, stroke_down_to(20_000.0));
         assert_eq!(document.pages()[0].size.height, PageSize::MAX_SIDE);
+    }
+
+    #[test]
+    fn endless_page_makes_room_for_scrolling() {
+        let mut document = Document::with_page(PageSize::A4, Paper::Blank, true);
+        let start = document.pages()[0].size.height;
+        assert!(!document.make_room(0, 10.0));
+        assert!(document.make_room(0, start));
+        assert_eq!(
+            document.pages()[0].size.height,
+            start + endless_step(PageSize::A4.width)
+        );
+        assert!(!document.can_undo());
+
+        let mut normal = Document::new(PageSize::A4);
+        assert!(!normal.make_room(0, 10_000.0));
     }
 
     #[test]
