@@ -95,10 +95,9 @@ fn draw_page(surface: &mut Surface, page: &Page, pdfs: &[Option<Embedded>]) {
     }
 }
 
-/// Draws a text box by filling its glyph outlines in black.
+/// Draws a text box by filling its glyph outlines, black or, for
+/// highlighted code, in their color.
 fn draw_text(surface: &mut Surface, text: &TextBox) {
-    use kritzel_text::PathCommand;
-
     let layout = kritzel_text::layout(&text.markdown, text.width);
     let (left, top) = (text.x, text.y);
     if !layout.highlights.is_empty() {
@@ -122,8 +121,29 @@ fn draw_text(surface: &mut Surface, text: &TextBox) {
         }
         surface.pop();
     }
+    surface.set_stroke(None);
+    let black = (layout.outline.as_slice(), (0, 0, 0));
+    let inked = layout
+        .inked
+        .iter()
+        .map(|(ink, outline)| (outline.as_slice(), ink.rgb()));
+    for (outline, (red, green, blue)) in std::iter::once(black).chain(inked) {
+        let Some(path) = text_path(outline, left, top) else {
+            continue;
+        };
+        surface.set_fill(Some(Fill {
+            paint: rgb::Color::new(red, green, blue).into(),
+            ..Default::default()
+        }));
+        surface.draw_path(&path);
+    }
+}
+
+/// A path from text outline commands, moved to (`left`, `top`).
+fn text_path(outline: &[kritzel_text::PathCommand], left: f32, top: f32) -> Option<Path> {
+    use kritzel_text::PathCommand;
     let mut builder = PathBuilder::new();
-    for command in &layout.outline {
+    for command in outline {
         match *command {
             PathCommand::MoveTo(x, y) => builder.move_to(left + x, top + y),
             PathCommand::LineTo(x, y) => builder.line_to(left + x, top + y),
@@ -136,15 +156,7 @@ fn draw_text(surface: &mut Surface, text: &TextBox) {
             PathCommand::Close => builder.close(),
         }
     }
-    let Some(path) = builder.finish() else {
-        return;
-    };
-    surface.set_stroke(None);
-    surface.set_fill(Some(Fill {
-        paint: rgb::Color::new(0, 0, 0).into(),
-        ..Default::default()
-    }));
-    surface.draw_path(&path);
+    builder.finish()
 }
 
 /// Draws the pattern of the paper, as `kritzel_render` does on screen.

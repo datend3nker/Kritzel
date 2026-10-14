@@ -16,6 +16,25 @@ use tiny_skia::{
     PixmapPaint, PixmapRef, Transform,
 };
 
+/// A path from text outline commands, moved to (`left`, `top`).
+fn text_path(outline: &[PathCommand], left: f32, top: f32) -> Option<tiny_skia::Path> {
+    let mut builder = PathBuilder::new();
+    for command in outline {
+        match *command {
+            PathCommand::MoveTo(x, y) => builder.move_to(left + x, top + y),
+            PathCommand::LineTo(x, y) => builder.line_to(left + x, top + y),
+            PathCommand::QuadTo(cx, cy, x, y) => {
+                builder.quad_to(left + cx, top + cy, left + x, top + y)
+            }
+            PathCommand::CurveTo(ax, ay, bx, by, x, y) => {
+                builder.cubic_to(left + ax, top + ay, left + bx, top + by, left + x, top + y)
+            }
+            PathCommand::Close => builder.close(),
+        }
+    }
+    builder.finish()
+}
+
 /// Background color of the page.
 const PAPER: Color = Color::WHITE;
 
@@ -164,28 +183,17 @@ impl Raster {
                     self.pixmap.fill_rect(rect, &marker, self.transform(), None);
                 }
             }
-            let mut builder = PathBuilder::new();
-            for command in &layout.outline {
-                match *command {
-                    PathCommand::MoveTo(x, y) => builder.move_to(text.x + x, text.y + y),
-                    PathCommand::LineTo(x, y) => builder.line_to(text.x + x, text.y + y),
-                    PathCommand::QuadTo(cx, cy, x, y) => {
-                        builder.quad_to(text.x + cx, text.y + cy, text.x + x, text.y + y)
-                    }
-                    PathCommand::CurveTo(ax, ay, bx, by, x, y) => builder.cubic_to(
-                        text.x + ax,
-                        text.y + ay,
-                        text.x + bx,
-                        text.y + by,
-                        text.x + x,
-                        text.y + y,
-                    ),
-                    PathCommand::Close => builder.close(),
+            let black = (layout.outline.as_slice(), (0, 0, 0));
+            let inked = layout
+                .inked
+                .iter()
+                .map(|(ink, outline)| (outline.as_slice(), ink.rgb()));
+            for (outline, (red, green, blue)) in std::iter::once(black).chain(inked) {
+                paint.set_color_rgba8(red, green, blue, 255);
+                if let Some(path) = text_path(outline, text.x, text.y) {
+                    self.pixmap
+                        .fill_path(&path, &paint, FillRule::Winding, self.transform(), None);
                 }
-            }
-            if let Some(path) = builder.finish() {
-                self.pixmap
-                    .fill_path(&path, &paint, FillRule::Winding, self.transform(), None);
             }
         }
     }

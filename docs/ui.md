@@ -89,8 +89,9 @@ The page takes up as much space as possible. Around it:
   moves it, dragging its right edge changes its width. The page shows the
   formatted text: besides headings, emphasis, lists and code also tables,
   task lists, ~~strikethrough~~, ==highlight==, links, `[[wiki links]]`,
-  footnotes, quotes, callouts and LaTeX formulas (`$…$`, `$$…$$`), as
-  in Obsidian. With the text tool, a
+  footnotes, quotes, callouts, LaTeX formulas (`$…$`, `$$…$$`) and
+  code blocks with colors for their language (```` ```rust ````), as in
+  Obsidian. With the text tool, a
   tap on a task box ticks it, a tap on a web link opens it, and a tap on
   a `[[wiki link]]` opens the notebook of that name from anywhere in the
   library; *Back* returns. An emptied text box disappears.

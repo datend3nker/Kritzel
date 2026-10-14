@@ -10,6 +10,7 @@
 //! plain text. A single line
 //! break breaks the line, as people expect in notes.
 
+mod code;
 mod formula;
 
 use std::collections::HashMap;
@@ -19,7 +20,9 @@ use cosmic_text::{
     Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FontSystem, Metrics, Shaping, Style,
     SwashCache, Weight,
 };
-use pulldown_cmark::{BlockQuoteKind, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{
+    BlockQuoteKind, CodeBlockKind, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd,
+};
 
 /// Size of normal text, in points.
 pub const BODY_SIZE: f32 = 12.0;
@@ -49,6 +52,9 @@ pub struct Layout {
     /// Areas marked with `==highlight==`, to fill in a marker color before
     /// the text.
     pub highlights: Vec<Rect>,
+    /// Outlines of colored text, such as highlighted code, filled in the
+    /// color of their `Ink` after `outline`.
+    pub inked: Vec<(Ink, Vec<PathCommand>)>,
     /// Places that do something when tapped: task boxes and links.
     pub actions: Vec<(Rect, Action)>,
     pub height: f32,
@@ -93,6 +99,30 @@ pub fn toggle_task(markdown: &str, range: std::ops::Range<usize>) -> String {
     )
 }
 
+/// The colors of highlighted code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ink {
+    Keyword,
+    String,
+    Comment,
+    Number,
+}
+
+impl Ink {
+    const ALL: [Ink; 4] = [Ink::Keyword, Ink::String, Ink::Comment, Ink::Number];
+
+    /// The color as red, green and blue, from the GNOME palette, dark
+    /// enough to read on white paper.
+    pub fn rgb(self) -> (u8, u8, u8) {
+        match self {
+            Ink::Keyword => (0x81, 0x3d, 0x9c),
+            Ink::String => (0x26, 0xa2, 0x69),
+            Ink::Comment => (0x77, 0x76, 0x7b),
+            Ink::Number => (0xc6, 0x46, 0x00),
+        }
+    }
+}
+
 /// A rectangle relative to the text box, in points.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
@@ -111,6 +141,10 @@ const ACTION_SHIFT: usize = 8;
 /// Actions get 12 bits, formulas the bits above.
 const ACTION_MASK: usize = 0xfff;
 const FORMULA_SHIFT: usize = 20;
+/// Formulas get 8 bits, so at most this many per text box are typeset.
+const MAX_FORMULAS: usize = 0xff;
+/// The ink of highlighted code, counted from 1, in the bits from here.
+const INK_SHIFT: usize = 28;
 
 /// Width of a no-break space as a share of the font size, for making room
 /// for a formula; measured once.
@@ -194,7 +228,7 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
         layout.height = layout.height.max(run.line_top + run.line_height);
         for glyph in run.glyphs {
             decorate(&mut layout, glyph, &run, &actions);
-            let formula = glyph.metadata >> FORMULA_SHIFT;
+            let formula = (glyph.metadata >> FORMULA_SHIFT) & MAX_FORMULAS;
             if let Some(index) = formula.checked_sub(1)
                 && !std::mem::replace(&mut placed[index], true)
             {
@@ -223,9 +257,25 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
             };
             // Font outlines have y pointing up.
             let at = |point: zeno::Point| (x + point.x, y - point.y);
+            let ink = (glyph.metadata >> INK_SHIFT)
+                .checked_sub(1)
+                .and_then(|index| Ink::ALL.get(index));
+            let target = match ink {
+                Some(&ink) => {
+                    let index = match layout.inked.iter().position(|(known, _)| *known == ink) {
+                        Some(index) => index,
+                        None => {
+                            layout.inked.push((ink, Vec::new()));
+                            layout.inked.len() - 1
+                        }
+                    };
+                    &mut layout.inked[index].1
+                }
+                None => &mut layout.outline,
+            };
             for command in commands {
                 use zeno::Command;
-                layout.outline.push(match *command {
+                target.push(match *command {
                     Command::MoveTo(p) => {
                         let (px, py) = at(p);
                         PathCommand::MoveTo(px, py)
@@ -362,6 +412,9 @@ struct TextStyle {
     /// Number of the formula this text stands for, counted from 1; 0 for
     /// none. Its text is the formula's source.
     formula: usize,
+    /// The color of highlighted code, as in `Ink::ALL` counted from 1; 0
+    /// for the text color.
+    ink: usize,
 }
 
 impl TextStyle {
@@ -375,6 +428,7 @@ impl TextStyle {
         highlight: false,
         action: 0,
         formula: 0,
+        ink: 0,
     };
 
     /// The lines and marks that go with this style, as glyph metadata
@@ -390,7 +444,9 @@ impl TextStyle {
                 bits |= bit;
             }
         }
-        bits | (self.action.min(ACTION_MASK) << ACTION_SHIFT) | (self.formula << FORMULA_SHIFT)
+        bits | (self.action.min(ACTION_MASK) << ACTION_SHIFT)
+            | (self.formula << FORMULA_SHIFT)
+            | (self.ink << INK_SHIFT)
     }
 
     fn attrs(&self) -> Attrs<'static> {
@@ -528,6 +584,8 @@ struct Parsed {
 fn parse(markdown: &str) -> Parsed {
     let mut actions: Vec<Action> = Vec::new();
     let mut formulas: Vec<formula::Formula> = Vec::new();
+    // The language of the code block being read, for highlighting.
+    let mut code_language: Option<String> = None;
     let mut spans = Spans::default();
     let mut style = TextStyle::BODY;
     // For each open list: the number of the next item, or `None` for
@@ -594,7 +652,15 @@ fn parse(markdown: &str) -> Parsed {
                     style.action = actions.len();
                 }
             }
-            Event::Start(Tag::CodeBlock(_)) => style.code = true,
+            Event::Start(Tag::CodeBlock(kind)) => {
+                style.code = true;
+                code_language = match kind {
+                    CodeBlockKind::Fenced(language) if !language.is_empty() => {
+                        Some(language.to_lowercase())
+                    }
+                    _ => None,
+                };
+            }
             Event::Start(Tag::Table(_)) => table = Some(Table::default()),
             Event::Start(Tag::BlockQuote(kind)) => {
                 quotes += 1;
@@ -660,7 +726,10 @@ fn parse(markdown: &str) -> Parsed {
                 style.underline = false;
                 style.action = 0;
             }
-            Event::End(TagEnd::CodeBlock) => style.code = false,
+            Event::End(TagEnd::CodeBlock) => {
+                style.code = false;
+                code_language = None;
+            }
             Event::End(TagEnd::BlockQuote(_)) => quotes -= 1,
             Event::End(TagEnd::List(_)) => {
                 lists.pop();
@@ -670,7 +739,17 @@ fn parse(markdown: &str) -> Parsed {
                 style.highlight = false;
                 spans.push("\n", style);
             }
-            Event::Text(text) => push_highlighted(&mut spans, &text, &mut style),
+            Event::Text(text) => match &code_language {
+                Some(language) => {
+                    for (piece, ink) in code::highlight(&text, language) {
+                        let ink = ink.map_or(0, |ink| {
+                            Ink::ALL.iter().position(|known| *known == ink).unwrap_or(0) + 1
+                        });
+                        spans.push(piece, TextStyle { ink, ..style });
+                    }
+                }
+                None => push_highlighted(&mut spans, &text, &mut style),
+            },
             Event::Code(text) => spans.push(
                 &text,
                 TextStyle {
@@ -725,7 +804,10 @@ fn math_style(
     style: TextStyle,
     display: bool,
 ) -> TextStyle {
-    match formula::typeset(source, style.size, display) {
+    let typeset = (formulas.len() < MAX_FORMULAS)
+        .then(|| formula::typeset(source, style.size, display))
+        .flatten();
+    match typeset {
         Some(formula) => {
             formulas.push(formula);
             TextStyle {

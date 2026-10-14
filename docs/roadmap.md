@@ -322,7 +322,8 @@ use pleasant and come before recognition, which needs larger decisions.
 - [x] **E14.2** Render tables, task lists, strikethrough, footnotes and links · `feature` `text`
   - `pulldown-cmark` parses them already; task list boxes can be ticked.
   - Done; with the text tool, task boxes tick and web links open.
-- [ ] **E14.3** Highlight code blocks by language · `feature` `text`
+- [x] **E14.3**
+  - A small tokenizer: comments, strings, numbers and common keywords. Highlight code blocks by language · `feature` `text`
 - [x] **E14.4** Support `==highlight==`, `[[wiki links]]` and callouts · `feature` `text`
   - Wiki links open another notebook or page.
   - Done; wiki links open the notebook of that name.
