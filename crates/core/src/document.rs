@@ -128,11 +128,31 @@ pub struct Document {
     /// Undone changes that can be redone, the most recently undone last.
     /// Cleared by every new change.
     redo: Vec<Change>,
+    /// Steps not yet taken by `take_steps`, oldest first, while the caller
+    /// asked for them with `record_steps`.
+    steps: Option<Vec<Step>>,
 }
 
-/// One change to a document, with everything needed to apply and revert it.
+/// One step in the history of a document: a change, an undo or a redo.
+/// Written to a journal, the steps since the last save rebuild the
+/// document and its undo history after a crash (ADR 0012).
 #[derive(Debug, Clone, PartialEq)]
-enum Change {
+pub enum Step {
+    Change(Change),
+    Undo,
+    Redo,
+}
+
+/// A step from a journal that does not fit the document it is replayed on,
+/// for example a stroke on a page that does not exist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepDoesNotFit;
+
+/// One change to a document, with everything needed to apply and revert it.
+/// Public so it can be written to a journal, see `Step`; changes are made
+/// with the methods of `Document`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Change {
     /// An empty page was added at the end.
     AddPage {
         size: PageSize,
@@ -208,6 +228,7 @@ impl Document {
             pdfs: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            steps: None,
         }
     }
 
@@ -234,6 +255,7 @@ impl Document {
             pdfs,
             undo: Vec::new(),
             redo: Vec::new(),
+            steps: None,
         })
     }
 
@@ -382,6 +404,7 @@ impl Document {
         let change = self.undo.pop()?;
         let changed = self.revert(&change);
         self.redo.push(change);
+        self.note(Step::Undo);
         Some(changed)
     }
 
@@ -391,13 +414,101 @@ impl Document {
         let change = self.redo.pop()?;
         let changed = self.apply(&change);
         self.undo.push(change);
+        self.note(Step::Redo);
         Some(changed)
+    }
+
+    /// From now on, keeps every step for `take_steps`.
+    pub fn record_steps(&mut self) {
+        self.steps.get_or_insert_with(Vec::new);
+    }
+
+    /// The steps since the last call, oldest first. Empty unless
+    /// `record_steps` was called.
+    pub fn take_steps(&mut self) -> Vec<Step> {
+        self.steps.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// Applies a step read from a journal, as it happened the first time.
+    /// The step is untrusted: one that does not fit, such as a stroke on a
+    /// missing page, changes nothing and gives an error.
+    pub fn replay(&mut self, step: Step) -> Result<Changed, StepDoesNotFit> {
+        match step {
+            Step::Change(change) if self.fits(&change) => {
+                let changed = self.apply(&change);
+                self.undo.push(change.clone());
+                self.redo.clear();
+                self.note(Step::Change(change));
+                Ok(changed)
+            }
+            Step::Change(_) => Err(StepDoesNotFit),
+            Step::Undo => self.undo().ok_or(StepDoesNotFit),
+            Step::Redo => self.redo().ok_or(StepDoesNotFit),
+        }
+    }
+
+    /// Whether `change` can be applied to the document as it is: its pages,
+    /// strokes and text boxes exist, its numbers are usable.
+    fn fits(&self, change: &Change) -> bool {
+        let page_count = self.pages.len();
+        let page = |index: usize| self.pages.get(index);
+        let stroke_count = |index: usize| page(index).map_or(0, |page| page.strokes.len());
+        let text_count = |index: usize| page(index).map_or(0, |page| page.texts.len());
+        let valid_size = |size: &PageSize| {
+            [size.width, size.height]
+                .iter()
+                .all(|side| side.is_finite() && *side > 0.0 && *side <= PageSize::MAX_SIDE)
+        };
+        match change {
+            Change::AddPage { size, .. } => valid_size(size),
+            Change::RemovePage { index, page } => {
+                *index < page_count
+                    && page_count > 1
+                    && valid_size(&page.size)
+                    && page
+                        .background
+                        .is_none_or(|background| background.pdf < self.pdfs.len())
+            }
+            Change::AddStroke { page: index, .. } | Change::AddText { page: index, .. } => {
+                *index < page_count
+            }
+            Change::RemoveStrokes { page, removed } => {
+                // Removed back to front, each index in the document before.
+                *page < page_count
+                    && !removed.is_empty()
+                    && ascending_below(removed.iter().map(|(index, _)| *index), stroke_count(*page))
+            }
+            Change::MoveStrokes {
+                page,
+                indices,
+                dx,
+                dy,
+            } => {
+                *page < page_count
+                    && dx.is_finite()
+                    && dy.is_finite()
+                    && ascending_below(indices.iter().copied(), stroke_count(*page))
+            }
+            Change::EditText { page, index, .. } | Change::RemoveText { page, index, .. } => {
+                *index < text_count(*page)
+            }
+        }
+    }
+
+    /// Keeps `step` for `take_steps`, if asked to.
+    fn note(&mut self, step: Step) {
+        if let Some(steps) = &mut self.steps {
+            steps.push(step);
+        }
     }
 
     /// Applies a new change and makes it undoable. Anything undone before
     /// can no longer be redone.
     fn record(&mut self, change: Change) {
         self.apply(&change);
+        if self.steps.is_some() {
+            self.note(Step::Change(change.clone()));
+        }
         self.undo.push(change);
         self.redo.clear();
     }
@@ -531,10 +642,87 @@ impl Document {
     }
 }
 
+/// Whether `indices` go strictly up and all stay below `limit`.
+fn ascending_below(indices: impl IntoIterator<Item = usize>, limit: usize) -> bool {
+    let mut previous = None;
+    indices.into_iter().all(|index| {
+        let fits = index < limit && previous.is_none_or(|previous| previous < index);
+        previous = Some(index);
+        fits
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Color, StrokePoint};
+
+    #[test]
+    fn replaying_steps_rebuilds_document_and_history() {
+        let mut original = Document::new(PageSize::A4);
+        original.record_steps();
+        original.add_stroke(0, stroke_down_to(100.0));
+        original.add_page();
+        original.add_stroke(1, stroke_down_to(200.0));
+        original.remove_strokes(0, &[0]);
+        original.undo();
+        original.move_strokes(1, &[0], 5.0, 5.0);
+        original.undo();
+        original.redo();
+
+        let mut copy = Document::new(PageSize::A4);
+        for step in original.take_steps() {
+            copy.replay(step).unwrap();
+        }
+        assert_eq!(copy.pages(), original.pages());
+        // The history came along: undo works the same on both.
+        assert_eq!(copy.undo(), original.undo());
+        assert_eq!(copy.pages(), original.pages());
+        assert_eq!(original.take_steps(), vec![Step::Undo]);
+    }
+
+    #[test]
+    fn steps_that_do_not_fit_change_nothing() {
+        let mut document = Document::new(PageSize::A4);
+        let stroke = stroke_down_to(100.0);
+        let bad = [
+            Step::Change(Change::AddStroke {
+                page: 3,
+                stroke: stroke.clone(),
+            }),
+            Step::Change(Change::RemoveStrokes {
+                page: 0,
+                removed: vec![(0, stroke)],
+            }),
+            Step::Change(Change::MoveStrokes {
+                page: 0,
+                indices: vec![0],
+                dx: 1.0,
+                dy: 1.0,
+            }),
+            Step::Change(Change::AddPage {
+                size: PageSize {
+                    width: f32::NAN,
+                    height: 10.0,
+                },
+                paper: Paper::Blank,
+                endless: false,
+            }),
+            Step::Undo,
+            Step::Redo,
+        ];
+        for step in bad {
+            assert_eq!(document.replay(step), Err(StepDoesNotFit));
+        }
+        assert_eq!(document, Document::new(PageSize::A4));
+    }
+
+    #[test]
+    fn steps_are_only_kept_when_asked_for() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_page();
+        assert!(document.take_steps().is_empty());
+    }
 
     /// A stroke from (10, 10) down to (10, `y`).
     fn stroke_down_to(y: f32) -> Stroke {
