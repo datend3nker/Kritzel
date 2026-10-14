@@ -93,14 +93,16 @@ measurements and decisions stay.
 
 **Tickets:**
 
-- [ ] **E2.1** Read pen position, pressure, tilt and eraser in GTK4 · `feature` `app-gtk`
+- [x] **E2.1** Read pen position, pressure, tilt and eraser in GTK4 · `feature` `app-gtk`
   - Pen values are logged per event via `GdkDeviceTool` and axes.
-- [ ] **E2.2** Draw strokes with pressure-dependent width · `feature` `render`
+- [x] **E2.2** Draw strokes with pressure-dependent width · `feature` `render`
   - Harder pressure gives visibly wider strokes.
 - [ ] **E2.3** Prototype rendering with vello/wgpu and tiny-skia · `research` `render`
   - Both prototypes draw the same strokes.
 - [ ] **E2.4** Measure latency from input event to frame · `research` `render`
   - Numbers for both prototypes are recorded in the ADR.
+  - `KRITZEL_DEBUG=latency` measures it (see development.md); numbers
+    from a real tablet are still missing.
 - [ ] **E2.5** Test pen input on native Linux and WSLg · `research` `app-gtk`
   - Results per environment are documented in [development.md](development.md).
 - [ ] **E2.6** Decide the rendering backend · `research` `docs`
@@ -127,18 +129,19 @@ view described in [ui.md](ui.md#notebook).
 **Tickets:**
 
 - [ ] **E3.1** Add document model with pages, layers and stroke objects · `feature` `core`
-- [ ] **E3.2** Smooth strokes and map pressure to width · `feature` `ink`
-- [ ] **E3.3** Erase whole strokes · `feature` `ink`
-- [ ] **E3.4** Add undo and redo · `feature` `core`
-- [ ] **E3.5** Select, move and delete strokes · `feature` `ink` `app-gtk`
-- [ ] **E3.6** Add, remove and scroll through pages · `feature` `app-gtk`
+  - Pages and strokes exist; layers do not yet.
+- [x] **E3.2** Smooth strokes and map pressure to width · `feature` `ink`
+- [x] **E3.3** Erase whole strokes · `feature` `ink`
+- [x] **E3.4** Add undo and redo · `feature` `core`
+- [x] **E3.5** Select, move and delete strokes · `feature` `ink` `app-gtk`
+- [x] **E3.6** Add, remove and scroll through pages · `feature` `app-gtk`
   - Main Menu › Delete Page removes the page in the middle of the view; undo brings it back.
-- [ ] **E3.7** Draw with the pen, scroll and zoom with fingers · `feature` `app-gtk`
+- [x] **E3.7** Draw with the pen, scroll and zoom with fingers · `feature` `app-gtk`
   - Touching the page with a hand or finger never leaves ink.
-- [ ] **E3.8** Add a highlighter that draws behind the ink · `feature` `ink`
-- [ ] **E3.9** Add a tool bar with tools, colors and widths · `feature` `app-gtk`
+- [x] **E3.8** Add a highlighter that draws behind the ink · `feature` `ink`
+- [x] **E3.9** Add a tool bar with tools, colors and widths · `feature` `app-gtk`
   - Pen, highlighter, eraser and lasso; a few color and width presets.
-- [ ] **E3.10** Show page thumbnails in a sidebar · `feature` `app-gtk`
+- [x] **E3.10** Show page thumbnails in a sidebar · `feature` `app-gtk`
   - Clicking a thumbnail scrolls to that page.
 
 ### E4: Native file format
@@ -153,11 +156,14 @@ view described in [ui.md](ui.md#notebook).
 
 **Tickets:**
 
-- [ ] **E4.1** Decide the storage format (SQLite or ZIP with CBOR) · `research` `io`
-- [ ] **E4.2** Save and open documents in the native format · `feature` `io`
-- [ ] **E4.3** Add a format version field and migration plan · `feature` `io`
-- [ ] **E4.4** Fuzz test the native format reader · `test` `io`
-- [ ] **E4.5** Recover unsaved work after a crash · `feature` `app-gtk`
+- [x] **E4.1** Decide the storage format (SQLite or ZIP with CBOR) · `research` `io`
+- [x] **E4.2** Save and open documents in the native format · `feature` `io`
+- [x] **E4.3** Add a format version field and migration plan · `feature` `io`
+- [x] **E4.4** Fuzz test the native format reader · `test` `io`
+  - A test changes saved files at random; no coverage-guided fuzzing yet.
+- [x] **E4.5** Recover unsaved work after a crash · `feature` `app-gtk`
+  - Notebooks are saved one second after each change, replacing the file
+    in one step, so a crash loses at most that second.
 
 ### E5: Library with folders and notebooks
 
@@ -176,17 +182,17 @@ GoodNotes. See [ui.md](ui.md#library) and
 
 - [ ] **E5.1** Confirm storing the library as folders and files · `research` `docs`
   - [ADR 0007](decisions/0007-library-as-folders-and-files.md) accepted.
-- [ ] **E5.2** List folders and notebooks of a library folder · `feature` `io`
+- [x] **E5.2** List folders and notebooks of a library folder · `feature` `io`
   - Sorted by name or by last change; tested without a UI.
-- [ ] **E5.3** Show the library as a grid with a folder path · `feature` `app-gtk`
+- [x] **E5.3** Show the library as a grid with a folder path · `feature` `app-gtk`
   - Opening a folder shows its content, the path leads back up.
-- [ ] **E5.4** Create a notebook with title, paper and page size · `feature` `core` `app-gtk`
-  - Paper: blank, lined, squared or dotted. Page size: A4 or Letter.
-- [ ] **E5.5** Create, rename and move folders and notebooks · `feature` `io` `app-gtk`
-- [ ] **E5.6** Move deleted folders and notebooks to the trash · `feature` `io` `app-gtk`
+- [x] **E5.4** Create a notebook with title, paper and page size · `feature` `core` `app-gtk`
+  - Paper: blank, lined, squared or dotted. Page size: A4, Letter or endless.
+- [x] **E5.5** Create, rename and move folders and notebooks · `feature` `io` `app-gtk`
+- [x] **E5.6** Move deleted folders and notebooks to the trash · `feature` `io` `app-gtk`
   - Deleted items can be restored from the system trash.
-- [ ] **E5.7** Show the first page as notebook thumbnail · `feature` `render` `app-gtk`
-- [ ] **E5.8** Update the library when files change outside Kritzel · `feature` `app-gtk`
+- [x] **E5.7** Show the first page as notebook thumbnail · `feature` `render` `app-gtk`
+- [x] **E5.8** Update the library when files change outside Kritzel · `feature` `app-gtk`
 
 ### E6: PDF annotation
 
@@ -200,12 +206,13 @@ GoodNotes. See [ui.md](ui.md#library) and
 
 **Tickets:**
 
-- [ ] **E6.1** Choose a PDF library compatible with GPL-3.0 · `research` `pdf`
+- [x] **E6.1** Choose a PDF library compatible with GPL-3.0 · `research` `pdf`
   - ADR compares pdfium, MuPDF (AGPL) and others, including licenses.
-- [ ] **E6.2** Import PDF pages as page backgrounds · `feature` `pdf`
-- [ ] **E6.3** Cache rendered PDF pages for smooth scrolling · `feature` `pdf` `render`
-- [ ] **E6.4** Export PDF with annotations · `feature` `pdf`
-- [ ] **E6.5** Fuzz test PDF import · `test` `pdf`
+- [x] **E6.2** Import PDF pages as page backgrounds · `feature` `pdf`
+- [x] **E6.3** Cache rendered PDF pages for smooth scrolling · `feature` `pdf` `render`
+- [x] **E6.4** Export PDF with annotations · `feature` `pdf`
+- [x] **E6.5** Fuzz test PDF import · `test` `pdf`
+  - A test changes PDF files at random; no coverage-guided fuzzing yet.
 
 ### E7: First release
 
@@ -218,9 +225,9 @@ GoodNotes. See [ui.md](ui.md#library) and
 
 **Tickets:**
 
-- [ ] **E7.1** Add Flatpak manifest · `task` `packaging`
-- [ ] **E7.2** Add AppStream metadata, desktop file and icon · `task` `packaging`
-- [ ] **E7.3** Add German translation · `feature` `i18n`
+- [x] **E7.1** Add Flatpak manifest · `task` `packaging`
+- [x] **E7.2** Add AppStream metadata, desktop file and icon · `task` `packaging`
+- [x] **E7.3** Add German translation · `feature` `i18n`
 - [ ] **E7.4** Prepare the repository for going public · `docs`
   - [ADR 0005](decisions/0005-license-gpl-3.0.md) reviewed, code-of-conduct
     contact filled in, private vulnerability reporting enabled (GitHub offers
@@ -246,12 +253,13 @@ GoodNotes. See [ui.md](ui.md#library) and
 
 **Tickets:**
 
-- [ ] **E8.1** Collect `.rnote` test files from several Rnote versions · `test` `io`
+- [x] **E8.1** Collect `.rnote` test files from several Rnote versions · `test` `io`
   - Includes files from `compatibility` reports whose reporters allowed it.
-- [ ] **E8.2** Detect the `.rnote` format version · `feature` `io`
-- [ ] **E8.3** Import strokes, pages and backgrounds from `.rnote` · `feature` `io`
-- [ ] **E8.4** Show a clear error for unsupported `.rnote` content · `feature` `io` `app-gtk`
-- [ ] **E8.5** Fuzz test the Rnote importer · `test` `io`
+- [x] **E8.2** Detect the `.rnote` format version · `feature` `io`
+- [x] **E8.3** Import strokes, pages and backgrounds from `.rnote` · `feature` `io`
+- [x] **E8.4** Show a clear error for unsupported `.rnote` content · `feature` `io` `app-gtk`
+- [x] **E8.5** Fuzz test the Rnote importer · `test` `io`
+  - A test changes `.rnote` files at random; no coverage-guided fuzzing yet.
 
 ### E9: Markdown text boxes
 
@@ -265,12 +273,12 @@ GoodNotes. See [ui.md](ui.md#library) and
 
 **Tickets:**
 
-- [ ] **E9.1** Choose a portable text layout library · `research` `text`
+- [x] **E9.1** Choose a portable text layout library · `research` `text`
   - ADR compares `cosmic-text` and `parley`.
-- [ ] **E9.2** Add text objects to the document model · `feature` `core` `text`
-- [ ] **E9.3** Edit text with cursor, selection and IME · `feature` `text` `app-gtk`
-- [ ] **E9.4** Render Markdown headings, emphasis, lists and code · `feature` `text`
-- [ ] **E9.5** Store text boxes in the native format and PDF export · `feature` `io` `pdf`
+- [x] **E9.2** Add text objects to the document model · `feature` `core` `text`
+- [x] **E9.3** Edit text with cursor, selection and IME · `feature` `text` `app-gtk`
+- [x] **E9.4** Render Markdown headings, emphasis, lists and code · `feature` `text`
+- [x] **E9.5** Store text boxes in the native format and PDF export · `feature` `io` `pdf`
 
 ### E10: Rnote export
 
@@ -283,9 +291,9 @@ GoodNotes. See [ui.md](ui.md#library) and
 
 **Tickets:**
 
-- [ ] **E10.1** Export documents as `.rnote` · `feature` `io`
-- [ ] **E10.2** Add Rnote round-trip tests · `test` `io`
-- [ ] **E10.3** Document what is lost when exporting to Rnote · `docs`
+- [x] **E10.1** Export documents as `.rnote` · `feature` `io`
+- [x] **E10.2** Add Rnote round-trip tests · `test` `io`
+- [x] **E10.3** Document what is lost when exporting to Rnote · `docs`
 
 ---
 
