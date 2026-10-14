@@ -98,6 +98,26 @@ const SELECTION_COLOR: (f64, f64, f64) = (0.21, 0.52, 0.89);
 /// Space between the selected strokes and their frame, in logical pixels.
 const SELECTION_PADDING: f64 = 6.0;
 
+/// Radius of the round handle that moves the selection, in logical pixels.
+/// Only the handle moves it; a lasso drawn anywhere else, even inside the
+/// selection, selects anew.
+const HANDLE_RADIUS: f64 = 9.0;
+
+/// How far above the selection frame the handle sits, in logical pixels.
+const HANDLE_GAP: f64 = 14.0;
+
+/// How close to the handle the pen must come to grab it, in logical
+/// pixels. More than the radius: a pen tip is hard to place exactly.
+const HANDLE_REACH: f64 = 20.0;
+
+/// How far the pen must move on a text box with the text tool before it
+/// moves the box instead of opening it for editing, in points.
+const TEXT_DRAG_THRESHOLD: f32 = 4.0;
+
+/// Width of the strip at the right edge of a text box that changes its
+/// width instead of moving it, in points.
+const TEXT_RESIZE_STRIP: f32 = 10.0;
+
 /// The widget's internals. GTK splits a custom widget into this part, which
 /// holds the state and implements the virtual methods, and the public
 /// wrapper type above.
@@ -142,6 +162,8 @@ mod imp {
         drag: Option<Drag>,
         /// The text box being edited, if any.
         editor: Option<TextEditor>,
+        /// While the text tool holds a text box: which one and how.
+        text_drag: Option<TextDrag>,
         /// The page's PDF background, rendered at some size; stretched to the
         /// page until it is rendered again at the current size.
         background: Option<kritzel_pdf::Image>,
@@ -168,6 +190,37 @@ mod imp {
         index: Option<usize>,
         /// The text box as it was when editing started.
         text: TextBox,
+    }
+
+    /// A text box held with the text tool. Lifting the pen without moving
+    /// opens it for editing.
+    #[derive(Debug, Clone)]
+    struct TextDrag {
+        index: usize,
+        /// The box as it was when the pen came down.
+        text: TextBox,
+        /// Whether the right edge was taken, which changes the width.
+        resize: bool,
+        start: (f32, f32),
+        offset: (f32, f32),
+    }
+
+    impl TextDrag {
+        fn moved(&self) -> bool {
+            self.offset.0.hypot(self.offset.1) >= TEXT_DRAG_THRESHOLD
+        }
+
+        /// The box at its new place or width.
+        fn result(&self) -> TextBox {
+            let mut text = self.text.clone();
+            if self.resize {
+                text.width = (text.width + self.offset.0).max(MIN_TEXT_BOX_WIDTH);
+            } else {
+                text.x += self.offset.0;
+                text.y += self.offset.1;
+            }
+            text
+        }
     }
 
     #[derive(Debug, Clone, Copy)]
@@ -343,6 +396,14 @@ mod imp {
             }
             // Drawing into a snapshot cannot fail in a way we could handle.
             let _ = cr.stroke();
+            if let Some((x, y)) = frame.map(|frame| handle_center(frame, zoom)) {
+                cr.set_dash(&[], 0.0);
+                cr.arc(x, y, HANDLE_RADIUS, 0.0, std::f64::consts::TAU);
+                let _ = cr.fill_preserve();
+                cr.set_source_rgb(1.0, 1.0, 1.0);
+                cr.set_line_width(2.0);
+                let _ = cr.stroke();
+            }
         }
     }
 
@@ -397,7 +458,14 @@ mod imp {
                     None => Vec::new(),
                 };
                 raster.draw_strokes(kept.chain(&moved).chain(&state.current));
-                raster.draw_texts(&page.texts);
+                match &state.text_drag {
+                    Some(drag) if drag.moved() => {
+                        let mut texts = page.texts.clone();
+                        texts[drag.index] = drag.result();
+                        raster.draw_texts(&texts);
+                    }
+                    _ => raster.draw_texts(&page.texts),
+                }
             }
             state.texture = None;
             self.obj().queue_draw();
@@ -563,6 +631,12 @@ mod imp {
                     self.redraw();
                     return;
                 }
+                if let Some(drag) = &mut state.text_drag {
+                    drag.offset = (point.0 - drag.start.0, point.1 - drag.start.1);
+                    drop(state);
+                    self.redraw();
+                    return;
+                }
                 if let Some(lasso) = &mut state.lasso {
                     lasso.push(point);
                     drop(state);
@@ -590,6 +664,20 @@ mod imp {
                 return;
             }
             if self.lasso_up() {
+                return;
+            }
+            let text_drag = self.state.borrow_mut().text_drag.take();
+            if let Some(drag) = text_drag {
+                if drag.moved() {
+                    let page = self.page_index.get();
+                    self.document()
+                        .borrow_mut()
+                        .set_text(page, drag.index, drag.result());
+                    self.notebook().changed(Changed::Page(page));
+                    self.redraw();
+                } else {
+                    self.open_editor(Some(drag.index), drag.text);
+                }
                 return;
             }
             if self.state.borrow().current.is_none() {
@@ -676,6 +764,18 @@ mod imp {
                     (text.x..=text.x + text.width).contains(&x)
                         && (text.y..=text.y + height).contains(&y)
                 });
+                if let Some((index, text)) = hit {
+                    // Moving the pen moves the box, or changes its width at
+                    // the right edge; lifting it at once opens the editor.
+                    self.state.borrow_mut().text_drag = Some(TextDrag {
+                        index,
+                        text: text.clone(),
+                        resize: x >= text.x + text.width - TEXT_RESIZE_STRIP,
+                        start: (x, y),
+                        offset: (0.0, 0.0),
+                    });
+                    return;
+                }
                 match hit {
                     Some((index, text)) => (Some(index), text.clone()),
                     None => {
@@ -783,16 +883,18 @@ mod imp {
             self.redraw();
         }
 
-        /// With the lasso tool: a touch inside the selection starts dragging
-        /// it, anywhere else starts a new lasso.
+        /// With the lasso tool: a touch on the selection's handle starts
+        /// dragging it, anywhere else starts a new lasso.
         fn lasso_down(&self, sample: &PenSample) {
             let point = self.page_point(sample);
-            let inside_selection = {
+            let on_handle = {
                 let state = self.state.borrow();
+                let zoom = self.notebook().zoom.get();
                 self.selection_bounds_in(&state)
-                    .is_some_and(|bounds| bounds.contains(point.0, point.1))
+                    .map(|bounds| handle_center(bounds, zoom))
+                    .is_some_and(|(x, y)| (sample.x - x).hypot(sample.y - y) <= HANDLE_REACH)
             };
-            if inside_selection {
+            if on_handle {
                 self.state.borrow_mut().drag = Some(Drag {
                     start: point,
                     offset: (0.0, 0.0),
@@ -917,6 +1019,20 @@ mod imp {
             }
         }
     }
+}
+
+/// Where the handle of a selection with `bounds` (in points) sits, in
+/// logical pixels: centered above its frame, or below it when the frame
+/// touches the top of the page.
+fn handle_center(bounds: kritzel_ink::Bounds, zoom: f64) -> (f64, f64) {
+    let x = f64::from(bounds.min_x + bounds.max_x) / 2.0 * zoom;
+    let above = f64::from(bounds.min_y) * zoom - SELECTION_PADDING - HANDLE_GAP;
+    let y = if above >= HANDLE_RADIUS {
+        above
+    } else {
+        f64::from(bounds.max_y) * zoom + SELECTION_PADDING + HANDLE_GAP
+    };
+    (x, y)
 }
 
 /// Copies the raster into a texture GTK can show.

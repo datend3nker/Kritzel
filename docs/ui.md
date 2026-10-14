@@ -52,11 +52,13 @@ The page takes up as much space as possible. Around it:
   above the page: pen, highlighter, eraser and lasso, plus a few presets for
   color and width. The selected tool stays selected until you choose another.
   Buttons are at least 40 pixels, large enough for a finger or a pen tip.
-- **Lasso:** circling strokes selects them. Dragging inside the dashed frame
-  moves them; a floating *Delete* button below the pages (or the Delete key)
-  removes them.
+- **Lasso:** circling strokes selects them. Dragging the round handle above
+  the dashed frame moves them; a lasso drawn anywhere else, even inside the
+  frame, selects anew. A floating *Delete* button below the pages (or the
+  Delete key) removes them.
 - **Text:** tapping the page with the text tool opens a small text field
-  for Markdown there; tapping a text box edits it. The page shows the
+  for Markdown there; tapping a text box edits it. Dragging a text box
+  moves it, dragging its right edge changes its width. The page shows the
   formatted text. An emptied text box disappears.
 - **Page sidebar:** thumbnails of all pages. Clicking one scrolls there; new
   pages are added at the end or after the current page.
