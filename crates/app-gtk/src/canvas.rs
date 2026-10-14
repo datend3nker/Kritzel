@@ -765,6 +765,12 @@ mod imp {
                     );
                     true
                 }
+                Some(kritzel_text::Action::OpenNote { name }) => {
+                    let _ = self
+                        .obj()
+                        .activate_action("app.open-note", Some(&name.to_variant()));
+                    true
+                }
                 None => false,
             }
         }

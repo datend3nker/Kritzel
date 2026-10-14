@@ -478,33 +478,9 @@ impl Place {
     }
 
     fn open_notebook(&self, path: &Path) {
-        match kritzel_io::journal::open(path) {
-            Ok(opened) => {
-                if opened.replayed > 0 {
-                    glib::g_info!(
-                        "kritzel",
-                        "Recovered {} unsaved steps of {}",
-                        opened.replayed,
-                        path.display()
-                    );
-                }
-                if let Some(problem) = &opened.problem {
-                    glib::g_warning!("kritzel", "Could not recover everything: {problem}");
-                    // Translators: {name} is the name of a notebook.
-                    let message = gettext("Some recent changes to “{name}” could not be recovered");
-                    self.toast(&message.replace("{name}", &notebook::file_title(path)));
-                }
-                self.show_notebook(
-                    opened.document,
-                    path.to_path_buf(),
-                    opened.generation,
-                    opened.replayed > 0,
-                );
-            }
-            Err(error) => {
-                glib::g_warning!("kritzel", "Could not open {}: {error}", path.display());
-                self.toast(&load_error_message(&error, &notebook::file_title(path)));
-            }
+        if let (Some(navigation), Some(toasts)) = (self.navigation.upgrade(), self.toasts.upgrade())
+        {
+            open_notebook(&navigation, &toasts, path);
         }
     }
 
@@ -919,17 +895,10 @@ impl Place {
 
     /// Opens the notebook view. See `notebook::new` for the arguments.
     fn show_notebook(&self, document: Document, path: PathBuf, generation: u64, recovered: bool) {
-        let (Some(navigation), Some(toasts)) = (self.navigation.upgrade(), self.toasts.upgrade())
-        else {
-            return;
-        };
-        let title = notebook::file_title(&path);
-        let view = notebook::new(document, path, generation, recovered, &toasts);
-        let page = adw::NavigationPage::new(&view, &title);
-        // Leaving the notebook saves it right away, so the library and
-        // other apps see the latest state.
-        page.connect_hiding(|_| notebook::save_all());
-        navigation.push(&page);
+        if let (Some(navigation), Some(toasts)) = (self.navigation.upgrade(), self.toasts.upgrade())
+        {
+            show_notebook(&navigation, &toasts, document, path, generation, recovered);
+        }
     }
 
     fn toast(&self, message: &str) {
@@ -1073,6 +1042,85 @@ fn notebook_preview(path: &Path) -> gtk::Widget {
 /// A tile for `entry`: a card with `image` and the name below, which calls
 /// `open` when tapped, and a menu button in its corner with rename, move and
 /// trash.
+/// Opens the notebook at `path`, with changes from its journals after a
+/// crash, on top of `navigation`. Problems are shown in `toasts`.
+pub fn open_notebook(navigation: &adw::NavigationView, toasts: &adw::ToastOverlay, path: &Path) {
+    let toast = |message: &str| toasts.add_toast(adw::Toast::new(message));
+    let title = notebook::file_title(path);
+    // Two views of one file would overwrite each other's changes.
+    if notebook::is_open(path) {
+        // Translators: {name} is the name of a notebook.
+        toast(&gettext("“{name}” is open already").replace("{name}", &title));
+        return;
+    }
+    match kritzel_io::journal::open(path) {
+        Ok(opened) => {
+            if opened.replayed > 0 {
+                glib::g_info!(
+                    "kritzel",
+                    "Recovered {} unsaved steps of {}",
+                    opened.replayed,
+                    path.display()
+                );
+            }
+            if let Some(problem) = &opened.problem {
+                glib::g_warning!("kritzel", "Could not recover everything: {problem}");
+                // Translators: {name} is the name of a notebook.
+                let message = gettext("Some recent changes to “{name}” could not be recovered");
+                toast(&message.replace("{name}", &title));
+            }
+            show_notebook(
+                navigation,
+                toasts,
+                opened.document,
+                path.to_path_buf(),
+                opened.generation,
+                opened.replayed > 0,
+            );
+        }
+        Err(error) => {
+            glib::g_warning!("kritzel", "Could not open {}: {error}", path.display());
+            toast(&load_error_message(&error, &title));
+        }
+    }
+}
+
+/// Opens the notebook named `name` from anywhere in the library, for a
+/// `[[wiki link]]`.
+pub fn open_notebook_named(
+    navigation: &adw::NavigationView,
+    toasts: &adw::ToastOverlay,
+    name: &str,
+) {
+    match kritzel_io::find_notebook(&library_dir(), name) {
+        Some(path) => open_notebook(navigation, toasts, &path),
+        None => {
+            // Translators: {name} is the name in a link to a notebook.
+            let message = gettext("There is no notebook “{name}”").replace("{name}", name);
+            toasts.add_toast(adw::Toast::new(&message));
+        }
+    }
+}
+
+/// Shows `document`, saved at `path`, on top of `navigation`. See
+/// `notebook::new` for the other arguments.
+fn show_notebook(
+    navigation: &adw::NavigationView,
+    toasts: &adw::ToastOverlay,
+    document: Document,
+    path: PathBuf,
+    generation: u64,
+    recovered: bool,
+) {
+    let title = notebook::file_title(&path);
+    let view = notebook::new(document, path, generation, recovered, toasts);
+    let page = adw::NavigationPage::new(&view, &title);
+    // Leaving the notebook saves it right away, so the library and other
+    // apps see the latest state.
+    page.connect_hiding(|_| notebook::save_all());
+    navigation.push(&page);
+}
+
 /// A heading above a group of tiles.
 fn section_title(title: &str) -> gtk::Label {
     gtk::Label::builder()

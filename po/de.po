@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-15 00:32+0200\n"
+"POT-Creation-Date: 2026-10-15 00:38+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -107,13 +107,6 @@ msgstr "Favoriten"
 #: crates/app-gtk/src/library.rs
 msgid "All"
 msgstr "Alle"
-
-#. Translators: {name} is the name of a notebook.
-#: crates/app-gtk/src/library.rs
-msgid "Some recent changes to “{name}” could not be recovered"
-msgstr ""
-"Einige der letzten Änderungen an „{name}“ konnten nicht wiederhergestellt "
-"werden"
 
 #. Translators: the name of a new notebook, also its file name.
 #: crates/app-gtk/src/library.rs
@@ -282,6 +275,23 @@ msgstr "„{name}“ kann hier nicht verwendet werden"
 #: crates/app-gtk/src/library.rs
 msgid "Could not change “{name}”"
 msgstr "„{name}“ konnte nicht geändert werden"
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is open already"
+msgstr "„{name}“ ist bereits geöffnet"
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "Some recent changes to “{name}” could not be recovered"
+msgstr ""
+"Einige der letzten Änderungen an „{name}“ konnten nicht wiederhergestellt "
+"werden"
+
+#. Translators: {name} is the name in a link to a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "There is no notebook “{name}”"
+msgstr "Es gibt kein Notizbuch „{name}“"
 
 #: crates/app-gtk/src/library.rs
 msgid "Remove from Favorites"

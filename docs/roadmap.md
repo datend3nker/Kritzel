@@ -323,10 +323,9 @@ use pleasant and come before recognition, which needs larger decisions.
   - `pulldown-cmark` parses them already; task list boxes can be ticked.
   - Done; with the text tool, task boxes tick and web links open.
 - [ ] **E14.3** Highlight code blocks by language · `feature` `text`
-- [ ] **E14.4** Support `==highlight==`, `[[wiki links]]` and callouts · `feature` `text`
+- [x] **E14.4** Support `==highlight==`, `[[wiki links]]` and callouts · `feature` `text`
   - Wiki links open another notebook or page.
-  - Highlight and callouts are drawn, wiki links are underlined; opening
-    them is still open.
+  - Done; wiki links open the notebook of that name.
 - [x] **E14.5** Choose a way to typeset formulas without a browser · `research` `math`
   - ADR compares portable Rust options with GPL-compatible licenses; also
     used for recognized formulas (E11.4).

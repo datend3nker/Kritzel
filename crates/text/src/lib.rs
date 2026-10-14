@@ -19,7 +19,7 @@ use cosmic_text::{
     Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FontSystem, Metrics, Shaping, Style,
     SwashCache, Weight,
 };
-use pulldown_cmark::{BlockQuoteKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{BlockQuoteKind, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd};
 
 /// Size of normal text, in points.
 pub const BODY_SIZE: f32 = 12.0;
@@ -62,6 +62,8 @@ pub enum Action {
     ToggleTask { range: std::ops::Range<usize> },
     /// Opens a web or mail link.
     OpenLink { url: String },
+    /// Opens the notebook named `name`, from a `[[wiki link]]`.
+    OpenNote { name: String },
 }
 
 /// The action at (`x`, `y`) in the text box with `markdown` laid out at
@@ -564,17 +566,31 @@ fn parse(markdown: &str) -> Parsed {
             Event::Start(Tag::Emphasis) => style.italic = true,
             Event::Start(Tag::Strong) => style.bold = true,
             Event::Start(Tag::Strikethrough) => style.strike = true,
-            Event::Start(Tag::Link { dest_url, .. }) => {
+            Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                ..
+            }) => {
                 style.underline = true;
-                // Wiki links name pages of the notes; only web and mail
-                // links open something so far.
-                if ["http://", "https://", "mailto:"]
+                let action = if matches!(link_type, LinkType::WikiLink { .. }) {
+                    // `[[Note#Heading]]` names a heading in the note; the
+                    // note is what can be opened.
+                    let name = dest_url.split('#').next().unwrap_or_default().trim();
+                    (!name.is_empty()).then(|| Action::OpenNote {
+                        name: name.to_owned(),
+                    })
+                } else if ["http://", "https://", "mailto:"]
                     .iter()
                     .any(|scheme| dest_url.starts_with(scheme))
                 {
-                    actions.push(Action::OpenLink {
+                    Some(Action::OpenLink {
                         url: dest_url.to_string(),
-                    });
+                    })
+                } else {
+                    None
+                };
+                if let Some(action) = action {
+                    actions.push(action);
                     style.action = actions.len();
                 }
             }
@@ -828,13 +844,15 @@ mod tests {
     }
 
     #[test]
-    fn web_links_open_and_wiki_links_do_not() {
-        let layout = layout("[site](https://example.org) [[Page]]", 300.0);
-        assert!(!layout.actions.is_empty());
-        assert!(layout.actions.iter().all(|(_, action)| *action
-            == Action::OpenLink {
-                url: "https://example.org".to_owned()
-            }));
+    fn web_and_wiki_links_open() {
+        let layout = layout("[site](https://example.org) [[Math#Proofs|notes]]", 300.0);
+        let actions: Vec<&Action> = layout.actions.iter().map(|(_, action)| action).collect();
+        assert!(actions.contains(&&Action::OpenLink {
+            url: "https://example.org".to_owned()
+        }));
+        assert!(actions.contains(&&Action::OpenNote {
+            name: "Math".to_owned()
+        }));
     }
 
     #[test]

@@ -83,7 +83,9 @@ The page takes up as much space as possible. Around it:
   task lists, ~~strikethrough~~, ==highlight==, links, `[[wiki links]]`,
   footnotes, quotes, callouts and LaTeX formulas (`$…$`, `$$…$$`), as
   in Obsidian. With the text tool, a
-  tap on a task box ticks it and a tap on a web link opens it. An emptied text box disappears.
+  tap on a task box ticks it, a tap on a web link opens it, and a tap on
+  a `[[wiki link]]` opens the notebook of that name from anywhere in the
+  library; *Back* returns. An emptied text box disappears.
 - **Page sidebar:** thumbnails of all pages. Clicking one scrolls there; new
   pages are added at the end or after the current page.
 - **Pages** scroll vertically and continuously.

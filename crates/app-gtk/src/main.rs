@@ -107,7 +107,28 @@ fn add_app_actions(app: &adw::Application) {
         })
         .build();
 
-    app.add_action_entries([about, detailed_logging, preferences]);
+    // Opens a notebook by name, for `[[wiki links]]` in text boxes.
+    let open_note = gio::ActionEntry::builder("open-note")
+        .parameter_type(Some(glib::VariantTy::STRING))
+        .activate(|app: &adw::Application, _, parameter| {
+            let name = parameter.and_then(|value| value.get::<String>());
+            let window = app.active_window();
+            let toasts = window
+                .as_ref()
+                .and_then(|window| window.downcast_ref::<adw::ApplicationWindow>())
+                .and_then(|window| window.content())
+                .and_downcast::<adw::ToastOverlay>();
+            let navigation = toasts
+                .as_ref()
+                .and_then(|toasts| toasts.child())
+                .and_downcast::<adw::NavigationView>();
+            if let (Some(name), Some(toasts), Some(navigation)) = (name, toasts, navigation) {
+                library::open_notebook_named(&navigation, &toasts, &name);
+            }
+        })
+        .build();
+
+    app.add_action_entries([about, detailed_logging, preferences, open_note]);
     app.set_accels_for_action("app.preferences", &["<Control>comma"]);
 }
 

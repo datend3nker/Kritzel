@@ -90,6 +90,27 @@ pub fn new_notebook_path(dir: &Path, name: &str) -> PathBuf {
         .expect("the numbers do not run out")
 }
 
+/// The notebook named `name` in `dir` or a folder below it, ignoring case;
+/// the one nearest to `dir` if there are several. For links between notes.
+pub fn find_notebook(dir: &Path, name: &str) -> Option<PathBuf> {
+    let name = name.to_lowercase();
+    let mut folders = std::collections::VecDeque::from([dir.to_path_buf()]);
+    while let Some(folder) = folders.pop_front() {
+        let Ok(content) = list_folder(&folder) else {
+            continue;
+        };
+        if let Some(notebook) = content
+            .notebooks
+            .into_iter()
+            .find(|notebook| notebook.name.to_lowercase() == name)
+        {
+            return Some(notebook.path);
+        }
+        folders.extend(content.folders.into_iter().map(|folder| folder.path));
+    }
+    None
+}
+
 /// Copies the notebook at `path` into the same folder as a notebook named
 /// `name`, or `name 2` and so on if that exists, and returns its path.
 pub fn duplicate_notebook(path: &Path, name: &str) -> io::Result<PathBuf> {
@@ -210,6 +231,19 @@ mod tests {
 
     fn names(entries: &[Entry]) -> Vec<&str> {
         entries.iter().map(|entry| entry.name.as_str()).collect()
+    }
+
+    #[test]
+    fn notebooks_are_found_by_name_in_subfolders() {
+        let dir = TestDir::new("find");
+        let course = dir.0.join("Uni").join("Math");
+        fs::create_dir_all(&course).unwrap();
+        fs::write(course.join("Linear Algebra.kritzel"), b"").unwrap();
+        assert_eq!(
+            find_notebook(&dir.0, "linear algebra"),
+            Some(course.join("Linear Algebra.kritzel"))
+        );
+        assert_eq!(find_notebook(&dir.0, "Missing"), None);
     }
 
     #[test]

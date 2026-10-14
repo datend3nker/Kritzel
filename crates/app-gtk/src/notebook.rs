@@ -43,6 +43,15 @@ thread_local! {
     static OPEN_NOTEBOOKS: RefCell<Vec<Weak<Notebook>>> = RefCell::default();
 }
 
+/// Whether the notebook at `path` is open in a view.
+pub fn is_open(path: &std::path::Path) -> bool {
+    OPEN_NOTEBOOKS.with_borrow(|open| {
+        open.iter()
+            .filter_map(Weak::upgrade)
+            .any(|notebook| notebook.path == path)
+    })
+}
+
 /// Saves every open notebook that has unsaved changes. Called when the
 /// window closes.
 pub fn save_all() {

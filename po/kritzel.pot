@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-15 00:32+0200\n"
+"POT-Creation-Date: 2026-10-15 00:38+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -106,11 +106,6 @@ msgstr ""
 #. folder, below the favorites.
 #: crates/app-gtk/src/library.rs
 msgid "All"
-msgstr ""
-
-#. Translators: {name} is the name of a notebook.
-#: crates/app-gtk/src/library.rs
-msgid "Some recent changes to “{name}” could not be recovered"
 msgstr ""
 
 #. Translators: the name of a new notebook, also its file name.
@@ -278,6 +273,21 @@ msgstr ""
 #. Translators: {name} is the name of a folder or notebook.
 #: crates/app-gtk/src/library.rs
 msgid "Could not change “{name}”"
+msgstr ""
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is open already"
+msgstr ""
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "Some recent changes to “{name}” could not be recovered"
+msgstr ""
+
+#. Translators: {name} is the name in a link to a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "There is no notebook “{name}”"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs
