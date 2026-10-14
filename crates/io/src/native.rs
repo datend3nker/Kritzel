@@ -46,10 +46,6 @@ const MAX_PDFS: u32 = 256;
 /// Longest text of a text box that is read, in bytes.
 const MAX_TEXT_LENGTH: usize = 1024 * 1024;
 
-/// Largest page side accepted, in points: the largest a PDF page may be
-/// (about 5 m), so every imported PDF page fits.
-const MAX_PAGE_SIDE: f32 = 14_400.0;
-
 /// Why a file could not be opened.
 #[derive(Debug)]
 pub enum LoadError {
@@ -114,6 +110,10 @@ struct FilePage {
     /// Missing in files from before text boxes.
     #[serde(default)]
     texts: Vec<FileText>,
+    /// Missing in files from before endless pages; those are not endless.
+    /// Older versions of Kritzel ignore it and keep the page's size.
+    #[serde(default)]
+    endless: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -347,6 +347,7 @@ fn to_file(document: &Document) -> FileDocument {
                     markdown: text.markdown.clone(),
                 })
                 .collect(),
+            endless: page.endless,
         })
         .collect();
     FileDocument {
@@ -382,11 +383,12 @@ fn from_file(file: FileDocument, pdfs: Vec<Arc<[u8]>>) -> Result<Document, LoadE
             width: file_page.width,
             height: file_page.height,
         };
-        let valid_side = |side: f32| side.is_finite() && side > 0.0 && side <= MAX_PAGE_SIDE;
+        let valid_side = |side: f32| side.is_finite() && side > 0.0 && side <= PageSize::MAX_SIDE;
         if !valid_side(size.width) || !valid_side(size.height) {
             return Err(damaged(format!("page {number} has an invalid size")));
         }
         let mut page = Page::new(size);
+        page.endless = file_page.endless;
         page.paper = match file_page.paper {
             FilePaper::Blank => Paper::Blank,
             FilePaper::Lined => Paper::Lined,
@@ -692,6 +694,15 @@ mod tests {
         let loaded = load(&path).unwrap();
         assert_eq!(loaded.pages(), document.pages());
         assert_eq!(loaded.pdfs(), document.pdfs());
+    }
+
+    #[test]
+    fn endless_pages_are_saved_and_opened() {
+        let dir = TestDir::new("endless");
+        let path = dir.0.join("roll.kritzel");
+        let document = Document::with_page(PageSize::A4, Paper::Lined, true);
+        save(&document, None, &path).unwrap();
+        assert!(load(&path).unwrap().pages()[0].endless);
     }
 
     #[test]
