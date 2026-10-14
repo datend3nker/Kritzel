@@ -77,6 +77,8 @@ pub enum PaperChoice {
     Lined,
     Squared,
     Dotted,
+    Cornell,
+    Planner,
 }
 
 /// The page sizes a new notebook can have.

@@ -140,6 +140,8 @@ pub(crate) enum FilePaper {
     Lined,
     Squared,
     Dotted,
+    Cornell,
+    Planner,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -377,6 +379,8 @@ pub(crate) fn paper_to_file(paper: Paper) -> FilePaper {
         Paper::Lined => FilePaper::Lined,
         Paper::Squared => FilePaper::Squared,
         Paper::Dotted => FilePaper::Dotted,
+        Paper::Cornell => FilePaper::Cornell,
+        Paper::Planner => FilePaper::Planner,
     }
 }
 
@@ -464,6 +468,8 @@ pub(crate) fn paper_from_file(paper: FilePaper) -> Paper {
         FilePaper::Lined => Paper::Lined,
         FilePaper::Squared => Paper::Squared,
         FilePaper::Dotted => Paper::Dotted,
+        FilePaper::Cornell => Paper::Cornell,
+        FilePaper::Planner => Paper::Planner,
     }
 }
 

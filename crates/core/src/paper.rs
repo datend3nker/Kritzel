@@ -17,6 +17,11 @@ pub enum Paper {
     Squared,
     /// A grid of dots, a quieter guide than squares.
     Dotted,
+    /// Cornell notes: lines, a column on the left for key words and
+    /// questions, and room for a summary at the bottom.
+    Cornell,
+    /// A week to plan: eight boxes, one per day and one for notes.
+    Planner,
 }
 
 /// Color of the printed pattern: a light blue-gray that guides the hand
@@ -38,6 +43,15 @@ const LINE_SPACING: f32 = 8.0 * MM;
 /// Size of a square on squared paper, and distance between dots.
 const GRID_SPACING: f32 = 5.0 * MM;
 
+/// Width of the key word column of Cornell paper.
+const CORNELL_COLUMN: f32 = 180.0;
+
+/// Height of the summary at the bottom of Cornell paper.
+const CORNELL_SUMMARY: f32 = 144.0;
+
+/// Margin around the boxes of planner paper.
+const PLANNER_MARGIN: f32 = 36.0;
+
 /// The pattern of a paper on a page of a certain size, in points.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PaperPattern {
@@ -53,8 +67,9 @@ impl Paper {
     pub fn spacing(self) -> Option<f32> {
         match self {
             Paper::Blank => None,
-            Paper::Lined => Some(LINE_SPACING),
+            Paper::Lined | Paper::Cornell => Some(LINE_SPACING),
             Paper::Squared | Paper::Dotted => Some(GRID_SPACING),
+            Paper::Planner => None,
         }
     }
 
@@ -81,6 +96,31 @@ impl Paper {
                 for y in steps(GRID_SPACING, size.height, GRID_SPACING) {
                     let columns = steps(GRID_SPACING, size.width, GRID_SPACING);
                     pattern.dots.extend(columns.map(|x| (x, y)));
+                }
+            }
+            Paper::Cornell => {
+                // On small pages the column and summary shrink with it.
+                let column = CORNELL_COLUMN.min(size.width * 0.35);
+                let summary_top = size.height - CORNELL_SUMMARY.min(size.height * 0.2);
+                let rows = steps(2.0 * LINE_SPACING, summary_top, LINE_SPACING);
+                pattern.lines.extend(rows.map(horizontal));
+                pattern.lines.push(horizontal(summary_top));
+                pattern
+                    .lines
+                    .push((column, 2.0 * LINE_SPACING, column, summary_top));
+            }
+            Paper::Planner => {
+                let margin = PLANNER_MARGIN.min(size.width * 0.1);
+                let (left, right) = (margin, size.width - margin);
+                let (top, bottom) = (margin, size.height - margin);
+                let middle = (left + right) / 2.0;
+                // Two columns of four boxes.
+                for row in 0..=4 {
+                    let y = top + (bottom - top) * row as f32 / 4.0;
+                    pattern.lines.push((left, y, right, y));
+                }
+                for x in [left, middle, right] {
+                    pattern.lines.push((x, top, x, bottom));
                 }
             }
         }
@@ -124,6 +164,29 @@ mod tests {
         let columns = pattern.lines.len() - rows;
         assert_eq!(rows, columns);
         assert!(rows > 0);
+    }
+
+    #[test]
+    fn cornell_paper_has_a_column_and_a_summary() {
+        let size = PageSize::A4;
+        let pattern = Paper::Cornell.pattern(size);
+        let vertical: Vec<_> = pattern
+            .lines
+            .iter()
+            .filter(|line| line.0 == line.2)
+            .collect();
+        assert_eq!(vertical.len(), 1);
+        assert_eq!(vertical[0].0, CORNELL_COLUMN);
+        let lowest = pattern.lines.iter().map(|line| line.1).fold(0.0, f32::max);
+        assert_eq!(lowest, size.height - CORNELL_SUMMARY);
+    }
+
+    #[test]
+    fn planner_paper_has_eight_boxes() {
+        let pattern = Paper::Planner.pattern(PageSize::A4);
+        let horizontal = pattern.lines.iter().filter(|line| line.1 == line.3).count();
+        let vertical = pattern.lines.len() - horizontal;
+        assert_eq!((horizontal, vertical), (5, 3));
     }
 
     #[test]

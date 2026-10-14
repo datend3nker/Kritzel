@@ -50,12 +50,25 @@ pub fn default_library_dir() -> PathBuf {
 }
 
 /// The papers a new notebook can have, with their names.
-pub fn paper_choices() -> [(String, PaperChoice, Paper); 4] {
+pub fn paper_choices() -> [(String, PaperChoice, Paper); 6] {
     [
         (gettext("Blank"), PaperChoice::Blank, Paper::Blank),
         (gettext("Lined"), PaperChoice::Lined, Paper::Lined),
         (gettext("Squared"), PaperChoice::Squared, Paper::Squared),
         (gettext("Dotted"), PaperChoice::Dotted, Paper::Dotted),
+        // Translators: a paper template with a column for key words and a
+        // summary at the bottom, named after Cornell University.
+        (
+            gettext("Cornell Notes"),
+            PaperChoice::Cornell,
+            Paper::Cornell,
+        ),
+        // Translators: a paper template with a box for each day of a week.
+        (
+            gettext("Weekly Planner"),
+            PaperChoice::Planner,
+            Paper::Planner,
+        ),
     ]
 }
 

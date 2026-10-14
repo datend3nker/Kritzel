@@ -169,6 +169,9 @@ fn background(paper: Paper) -> Value {
         Paper::Lined => "lines",
         Paper::Squared => "grid",
         Paper::Dotted => "dots",
+        // Rnote has no templates; their lines come closest.
+        Paper::Cornell => "lines",
+        Paper::Planner => "none",
     };
     let spacing = round(f64::from(paper.spacing().unwrap_or(24.0)) * SCALE);
     json!({

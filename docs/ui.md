@@ -44,7 +44,7 @@ The library shows the content of one folder as a grid:
   that choice.
 
 Creating a notebook asks for a title, the paper (blank, lined, squared,
-dotted) and the page size (A4, Letter or endless). An endless page, like in
+dotted, or the templates Cornell notes and weekly planner) and the page size (A4, Letter or endless). An endless page, like in
 OneNote, has the width of the regional paper size and grows downwards while
 writing: it starts two pages tall and always keeps a whole page free below
 the lowest ink. Scrolling down near its end makes room too.
