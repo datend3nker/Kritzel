@@ -149,8 +149,16 @@ impl Place {
         };
         // Weak, since the place keeps the monitor.
         let place = Rc::downgrade(self);
-        monitor.connect_changed(move |_, _, _, _| {
-            if let Some(place) = place.upgrade() {
+        monitor.connect_changed(move |_, file, other_file, _| {
+            // Hidden files are not listed, so their changes do not matter.
+            // Journals change with every stroke while a notebook is open
+            // (ADR 0012); listing the folder each time would cost time
+            // while writing. A save moves a hidden file onto the notebook,
+            // which `other_file` names.
+            let visible = std::iter::once(file)
+                .chain(other_file)
+                .any(|file| !is_hidden(file));
+            if visible && let Some(place) = place.upgrade() {
                 place.refresh_soon();
             }
         });
@@ -677,6 +685,12 @@ impl Place {
             toasts.add_toast(adw::Toast::new(message));
         }
     }
+}
+
+/// Whether `file` is hidden: its name starts with a dot.
+fn is_hidden(file: &gio::File) -> bool {
+    file.basename()
+        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
 }
 
 /// What to tell the user when the notebook `name` cannot be opened.
