@@ -29,8 +29,9 @@ The library shows the content of one folder as a grid:
   are and leads back up. Clicking a folder opens it.
 - A **New** button offers: new notebook, new folder, import PDF. Importing a
   PDF creates a notebook whose pages show the PDF.
-- Each tile has a **menu** with rename, move to folder and delete. Deleting
-  moves to the system trash, so nothing is lost by accident.
+- Each tile has a **menu** with rename, move to folder and delete, behind
+  the ⋮ button, a right click or a long press. Deleting moves to the system
+  trash, so nothing is lost by accident.
 - **Sorting** by name or by last change.
 
 Creating a notebook asks for a title, the paper (blank, lined, squared,

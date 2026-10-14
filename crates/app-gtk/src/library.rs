@@ -814,6 +814,42 @@ fn tile(
     // top of the card.
     let tile = gtk::Overlay::builder().child(&card).build();
     tile.add_overlay(&menu_button);
+
+    // The same menu opens with a right click, and with a long press for
+    // touch screens and pens, where the pointer is.
+    let popover = gtk::PopoverMenu::builder()
+        .menu_model(&menu)
+        .has_arrow(false)
+        .halign(gtk::Align::Start)
+        .build();
+    popover.set_parent(&tile);
+    let show_menu_at = {
+        let popover = popover.clone();
+        move |x: f64, y: f64| {
+            popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+            popover.popup();
+        }
+    };
+    let right_click = gtk::GestureClick::builder()
+        .button(gdk::BUTTON_SECONDARY)
+        .build();
+    right_click.connect_pressed({
+        let show_menu_at = show_menu_at.clone();
+        move |gesture, _, x, y| {
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            show_menu_at(x, y);
+        }
+    });
+    tile.add_controller(right_click);
+    let long_press = gtk::GestureLongPress::new();
+    long_press.connect_pressed(move |gesture, x, y| {
+        // Claimed, so the card does not open as well when the finger lifts.
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+        show_menu_at(x, y);
+    });
+    tile.add_controller(long_press);
+    // A popover must be removed with its parent.
+    tile.connect_destroy(move |_| popover.unparent());
     tile
 }
 
