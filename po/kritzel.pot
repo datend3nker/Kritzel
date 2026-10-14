@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 14:32+0200\n"
+"POT-Creation-Date: 2026-10-14 14:38+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -285,6 +285,10 @@ msgid "Export as PDF…"
 msgstr ""
 
 #: crates/app-gtk/src/notebook.rs
+msgid "Export as Rnote File…"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
 msgid "Delete Page"
 msgstr ""
 
@@ -304,12 +308,21 @@ msgstr ""
 msgid "Export as PDF"
 msgstr ""
 
-#. Translators: {name} is the name of the exported PDF file.
+#: crates/app-gtk/src/notebook.rs
+msgid "Export as Rnote File"
+msgstr ""
+
+#. Translators: {name} is the name of the exported Rnote file.
+#: crates/app-gtk/src/notebook.rs
+msgid "Exported “{name}” without the PDF pages underneath"
+msgstr ""
+
+#. Translators: {name} is the name of the exported file.
 #: crates/app-gtk/src/notebook.rs
 msgid "Exported “{name}”"
 msgstr ""
 
-#. Translators: {name} is the name of the PDF file to export to.
+#. Translators: {name} is the name of the file to export to.
 #: crates/app-gtk/src/notebook.rs
 msgid "Could not export “{name}”"
 msgstr ""

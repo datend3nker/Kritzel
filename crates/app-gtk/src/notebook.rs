@@ -365,6 +365,10 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
         Some(&gettext("Export as PDF…")),
         Some("notebook.export-pdf"),
     );
+    main_menu.append(
+        Some(&gettext("Export as Rnote File…")),
+        Some("notebook.export-rnote"),
+    );
     main_menu.append(Some(&gettext("Delete Page")), Some("notebook.delete-page"));
     main_menu.append_section(None, &crate::app_menu_section());
     header_bar.pack_end(
@@ -535,12 +539,17 @@ fn add_actions(
     actions.add_action(&notebook.redo_action);
     actions.add_action(&notebook.delete_action);
     actions.add_action(&notebook.delete_page_action);
-    let export = gio::SimpleAction::new("export-pdf", None);
-    export.connect_activate({
-        let notebook = notebook.clone();
-        move |_, _| ask_where_to_export(&notebook)
-    });
-    actions.add_action(&export);
+    for (name, format) in [
+        ("export-pdf", ExportFormat::Pdf),
+        ("export-rnote", ExportFormat::Rnote),
+    ] {
+        let export = gio::SimpleAction::new(name, None);
+        export.connect_activate({
+            let notebook = notebook.clone();
+            move |_, _| ask_where_to_export(&notebook, format)
+        });
+        actions.add_action(&export);
+    }
     view.insert_action_group("notebook", Some(&actions));
 
     // Global scope: the shortcuts work wherever the focus is in the window,
@@ -562,38 +571,83 @@ fn add_actions(
     view.add_controller(shortcuts);
 }
 
-/// Asks where to save the notebook as PDF, then exports it there.
-fn ask_where_to_export(notebook: &Rc<Notebook>) {
+/// A file format a notebook can be exported to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExportFormat {
+    Pdf,
+    Rnote,
+}
+
+impl ExportFormat {
+    fn dialog_title(self) -> String {
+        match self {
+            ExportFormat::Pdf => gettext("Export as PDF"),
+            ExportFormat::Rnote => gettext("Export as Rnote File"),
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            ExportFormat::Pdf => "pdf",
+            ExportFormat::Rnote => "rnote",
+        }
+    }
+
+    /// The file's content. Errors are details for the log.
+    fn export(self, document: &Document) -> Result<Vec<u8>, String> {
+        match self {
+            ExportFormat::Pdf => kritzel_pdf::export(document).map_err(|error| error.0),
+            ExportFormat::Rnote => Ok(kritzel_io::rnote::export(document)),
+        }
+    }
+}
+
+/// Asks where to save the notebook, then exports it there.
+fn ask_where_to_export(notebook: &Rc<Notebook>, format: ExportFormat) {
     let Some(toasts) = notebook.toasts.upgrade() else {
         return;
     };
     let window = toasts.root().and_downcast::<gtk::Window>();
     let dialog = gtk::FileDialog::builder()
-        .title(gettext("Export as PDF"))
-        .initial_name(format!("{}.pdf", file_title(&notebook.path)))
+        .title(format.dialog_title())
+        .initial_name(format!(
+            "{}.{}",
+            file_title(&notebook.path),
+            format.extension()
+        ))
         .modal(true)
         .build();
     let notebook = notebook.clone();
     dialog.save(window.as_ref(), None::<&gio::Cancellable>, move |result| {
         // Cancelling the dialog is an error too; there is nothing to do.
         if let Some(target) = result.ok().and_then(|file| file.path()) {
-            export_to(&notebook, &target);
+            export_to(&notebook, format, &target);
         }
     });
 }
 
-/// Exports the notebook as PDF to `target` and tells the user how it went.
-fn export_to(notebook: &Notebook, target: &std::path::Path) {
+/// Exports the notebook to `target` and tells the user how it went.
+fn export_to(notebook: &Notebook, format: ExportFormat, target: &std::path::Path) {
     let name = file_title(target);
-    let result = kritzel_pdf::export(&notebook.document.borrow())
-        .map_err(|error| error.0)
+    let document = notebook.document.borrow();
+    let result = format
+        .export(&document)
         .and_then(|bytes| std::fs::write(target, bytes).map_err(|error| error.to_string()));
+    // Rnote files cannot hold PDF pages, see ADR 0011.
+    let has_pdf_pages = document
+        .pages()
+        .iter()
+        .any(|page| page.background.is_some());
     let message = match result {
-        // Translators: {name} is the name of the exported PDF file.
+        Ok(()) if format == ExportFormat::Rnote && has_pdf_pages => {
+            // Translators: {name} is the name of the exported Rnote file.
+            gettext("Exported “{name}” without the PDF pages underneath")
+        }
+        // Translators: {name} is the name of the exported file.
         Ok(()) => gettext("Exported “{name}”"),
         Err(error) => {
             glib::g_warning!("kritzel", "Could not export {}: {error}", target.display());
-            // Translators: {name} is the name of the PDF file to export to.
+            // Translators: {name} is the name of the file to export to.
             gettext("Could not export “{name}”")
         }
     };

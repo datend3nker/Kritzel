@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 14:32+0200\n"
+"POT-Creation-Date: 2026-10-14 14:38+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -125,7 +125,8 @@ msgstr "Rnote-Datei importieren"
 #. Translators: {name} is the name of an Rnote file.
 #: crates/app-gtk/src/library.rs
 msgid "Images in “{name}” were left out; Kritzel cannot show them yet"
-msgstr "Bilder in „{name}“ wurden weggelassen; Kritzel kann sie noch nicht anzeigen"
+msgstr ""
+"Bilder in „{name}“ wurden weggelassen; Kritzel kann sie noch nicht anzeigen"
 
 #. Translators: {name} is the name of an Rnote file.
 #: crates/app-gtk/src/library.rs
@@ -285,6 +286,10 @@ msgid "Export as PDF…"
 msgstr "Als PDF exportieren …"
 
 #: crates/app-gtk/src/notebook.rs
+msgid "Export as Rnote File…"
+msgstr "Als Rnote-Datei exportieren …"
+
+#: crates/app-gtk/src/notebook.rs
 msgid "Delete Page"
 msgstr "Seite löschen"
 
@@ -304,12 +309,21 @@ msgstr "Seite gelöscht"
 msgid "Export as PDF"
 msgstr "Als PDF exportieren"
 
-#. Translators: {name} is the name of the exported PDF file.
+#: crates/app-gtk/src/notebook.rs
+msgid "Export as Rnote File"
+msgstr "Als Rnote-Datei exportieren"
+
+#. Translators: {name} is the name of the exported Rnote file.
+#: crates/app-gtk/src/notebook.rs
+msgid "Exported “{name}” without the PDF pages underneath"
+msgstr "„{name}“ wurde ohne die darunterliegenden PDF-Seiten exportiert"
+
+#. Translators: {name} is the name of the exported file.
 #: crates/app-gtk/src/notebook.rs
 msgid "Exported “{name}”"
 msgstr "„{name}“ wurde exportiert"
 
-#. Translators: {name} is the name of the PDF file to export to.
+#. Translators: {name} is the name of the file to export to.
 #: crates/app-gtk/src/notebook.rs
 msgid "Could not export “{name}”"
 msgstr "„{name}“ konnte nicht exportiert werden"
