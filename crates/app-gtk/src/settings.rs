@@ -68,6 +68,9 @@ pub struct Settings {
     pub favorites: Vec<PathBuf>,
     /// Tags of folders and notebooks, for finding them across folders.
     pub tags: std::collections::BTreeMap<PathBuf, Vec<String>>,
+    /// Whether text boxes are edited as plain Markdown instead of with a
+    /// live preview.
+    pub markdown_source_mode: bool,
 }
 
 /// The papers a new notebook can have.
@@ -126,6 +129,7 @@ impl Default for Settings {
             side_button_erases: false,
             favorites: Vec::new(),
             tags: Default::default(),
+            markdown_source_mode: false,
         }
     }
 }

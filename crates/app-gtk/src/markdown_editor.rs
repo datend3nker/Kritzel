@@ -4,20 +4,32 @@
 //! the line with the cursor, where they can be edited.
 //!
 //! The text stays the Markdown source; only how the field shows it
-//! changes. The page under the field shows the full result, with tables
+//! changes. A switch above the field turns to source mode, plain Markdown
+//! in a monospace font, as in Obsidian; the choice is kept. The page under the field shows the full result, with tables
 //! and typeset formulas (see `canvas`).
 
+use std::cell::Cell;
 use std::ops::Range;
+use std::rc::Rc;
 
 use adw::gtk::{self, pango};
 use adw::prelude::*;
+use gettextrs::gettext;
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
 
 /// Names of the tags the preview uses.
 const HIDDEN: &str = "hidden";
 
-/// Builds the text field with `markdown` in it.
-pub fn new(markdown: &str) -> gtk::TextView {
+/// The text field and the mode switch above it.
+pub struct MarkdownEditor {
+    /// Holds the switch and the field; put this on screen.
+    pub widget: gtk::Box,
+    pub view: gtk::TextView,
+}
+
+/// Builds the text field with `markdown` in it, `width` logical pixels
+/// wide at least.
+pub fn new(markdown: &str, width: i32) -> MarkdownEditor {
     let buffer = gtk::TextBuffer::new(None);
     create_tags(&buffer);
     buffer.set_text(markdown);
@@ -29,15 +41,66 @@ pub fn new(markdown: &str) -> gtk::TextView {
         .left_margin(6)
         .right_margin(6)
         .build();
-    style(&buffer);
-    buffer.connect_changed(style);
+    let source_mode = Rc::new(Cell::new(crate::settings::get().markdown_source_mode));
+    let restyle = {
+        let source_mode = source_mode.clone();
+        let view = view.downgrade();
+        move || {
+            if let Some(view) = view.upgrade() {
+                style(&view, source_mode.get());
+            }
+        }
+    };
+    restyle();
+    buffer.connect_changed({
+        let restyle = restyle.clone();
+        move |_| restyle()
+    });
     // Moving the cursor to another line shows that line's signs.
-    buffer.connect_mark_set(|buffer, _, mark| {
-        if mark.name().as_deref() == Some("insert") {
-            style(buffer);
+    buffer.connect_mark_set({
+        let restyle = restyle.clone();
+        move |_, _, mark| {
+            if mark.name().as_deref() == Some("insert") {
+                restyle();
+            }
         }
     });
-    view
+
+    // Translators: a mode of the text field that shows Markdown formatted,
+    // with its signs only where the cursor is, as in Obsidian.
+    let live = gtk::ToggleButton::with_label(&gettext("Live Preview"));
+    // Translators: a mode of the text field that shows plain Markdown.
+    let source = gtk::ToggleButton::with_label(&gettext("Source"));
+    source.set_group(Some(&live));
+    if source_mode.get() {
+        source.set_active(true);
+    } else {
+        live.set_active(true);
+    }
+    source.connect_toggled(move |button| {
+        let on = button.is_active();
+        source_mode.set(on);
+        crate::settings::update(|settings| settings.markdown_source_mode = on);
+        restyle();
+    });
+    let switch = gtk::Box::builder()
+        .css_classes(["linked"])
+        .halign(gtk::Align::Center)
+        .build();
+    switch.append(&live);
+    switch.append(&source);
+
+    let widget = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    widget.append(&switch);
+    widget.append(
+        &gtk::ScrolledWindow::builder()
+            .child(&view)
+            .min_content_width(width.max(320))
+            .min_content_height(160)
+            .vexpand(true)
+            .build(),
+    );
+    MarkdownEditor { widget, view }
 }
 
 fn create_tags(buffer: &gtk::TextBuffer) {
@@ -94,9 +157,15 @@ struct Styled {
     range: Range<usize>,
 }
 
-/// Formats the buffer's text again and hides the signs outside the
-/// cursor's line.
-fn style(buffer: &gtk::TextBuffer) {
+/// Formats the field's text again and hides the signs outside the cursor's
+/// line, or in source mode shows plain monospace text.
+fn style(view: &gtk::TextView, source_mode: bool) {
+    let buffer = view.buffer();
+    view.set_monospace(source_mode);
+    if source_mode {
+        buffer.remove_all_tags(&buffer.start_iter(), &buffer.end_iter());
+        return;
+    }
     let text = buffer
         .text(&buffer.start_iter(), &buffer.end_iter(), false)
         .to_string();

@@ -911,27 +911,23 @@ mod imp {
         }
 
         fn open_editor(&self, index: Option<usize>, text: TextBox) {
-            let view = crate::markdown_editor::new(&text.markdown);
+            let zoom = self.notebook().zoom.get();
+            let editor =
+                crate::markdown_editor::new(&text.markdown, (f64::from(text.width) * zoom) as i32);
+            let view = editor.view.clone();
             // The page shows the result while typing.
             view.buffer().connect_changed(glib::clone!(
                 #[weak(rename_to = canvas)]
                 self.obj(),
                 move |_| canvas.imp().redraw()
             ));
-            let scrolled = gtk::ScrolledWindow::builder()
-                .child(&view)
-                .min_content_width(320)
-                .min_content_height(160)
-                .build();
-
             let canvas = self.obj();
-            let zoom = self.notebook().zoom.get();
             // Below the text box, so the box stays in view while typing.
             let height = kritzel_text::layout(&text.markdown, text.width)
                 .height
                 .max(kritzel_text::BODY_SIZE * 1.3);
             let popover = gtk::Popover::builder()
-                .child(&scrolled)
+                .child(&editor.widget)
                 .position(gtk::PositionType::Bottom)
                 .pointing_to(&gdk::Rectangle::new(
                     (f64::from(text.x) * zoom) as i32,

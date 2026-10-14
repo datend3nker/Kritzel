@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-15 00:42+0200\n"
+"POT-Creation-Date: 2026-10-15 00:43+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -375,6 +375,17 @@ msgstr "Über Kritzel"
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
 msgid "Kritzel"
 msgstr "Kritzel"
+
+#. Translators: a mode of the text field that shows Markdown formatted,
+#. with its signs only where the cursor is, as in Obsidian.
+#: crates/app-gtk/src/markdown_editor.rs
+msgid "Live Preview"
+msgstr "Live-Vorschau"
+
+#. Translators: a mode of the text field that shows plain Markdown.
+#: crates/app-gtk/src/markdown_editor.rs
+msgid "Source"
+msgstr "Quelltext"
 
 #: crates/app-gtk/src/notebook.rs
 msgid "Could not save “{name}”"

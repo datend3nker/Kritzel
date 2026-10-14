@@ -83,7 +83,9 @@ The page takes up as much space as possible. Around it:
   for Markdown below it; tapping a text box edits it. The field previews
   like Obsidian: headings, emphasis, code, links and highlights look
   formatted, and their Markdown signs show only in the line with the
-  cursor. The page above shows the full result while typing. Dragging a text box
+  cursor. A switch above the field changes to source mode, plain Markdown
+  in a monospace font; Kritzel keeps the choice. The page above shows the
+  full result while typing. Dragging a text box
   moves it, dragging its right edge changes its width. The page shows the
   formatted text: besides headings, emphasis, lists and code also tables,
   task lists, ~~strikethrough~~, ==highlight==, links, `[[wiki links]]`,
