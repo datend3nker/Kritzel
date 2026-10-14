@@ -137,6 +137,7 @@ pub fn page(
         path: path.clone(),
         monitor: RefCell::default(),
         refresh_timer: RefCell::default(),
+        tag_filter: RefCell::default(),
     });
     place.watch();
 
@@ -217,6 +218,9 @@ struct Place {
     monitor: RefCell<Option<gio::FileMonitor>>,
     /// A pending refresh after changes on disk, see `watch`.
     refresh_timer: RefCell<Option<glib::SourceId>>,
+    /// The tag whose folders and notebooks the top folder shows instead of
+    /// its content, if one is chosen.
+    tag_filter: RefCell<Option<String>>,
 }
 
 /// Tag of the page of the library's top folder, to go back to it.
@@ -304,6 +308,7 @@ impl Place {
         add("trash", true, |place, path| place.trash(path));
         add("duplicate", true, |place, path| place.duplicate(path));
         add("favorite", true, |place, path| place.toggle_favorite(path));
+        add("tags", true, |place, path| place.ask_tags(path));
         add("export-pdf", true, |place, path| {
             place.export(path, notebook::ExportFormat::Pdf)
         });
@@ -391,8 +396,30 @@ impl Place {
             .margin_end(24)
             .spacing(6)
             .build();
-        // The top folder shows the favorites first, from anywhere in the
-        // library.
+        // The top folder offers the tags as filters, then the favorites,
+        // both from anywhere in the library.
+        let settings = crate::settings::get();
+        let all_tags = settings.all_tags();
+        if self.path.len() == 1 && !all_tags.is_empty() {
+            column.append(&self.tag_buttons(&all_tags));
+            let filter = self.tag_filter.borrow().clone();
+            if let Some(tag) = filter.filter(|tag| all_tags.contains(tag)) {
+                let tagged = settings
+                    .tags
+                    .iter()
+                    .filter(|(path, tags)| tags.contains(&tag) && path.exists())
+                    .map(|(path, _)| kritzel_io::Entry {
+                        name: notebook::file_title(path),
+                        path: path.clone(),
+                    })
+                    .collect();
+                column.append(&self.grid(tagged));
+                return gtk::ScrolledWindow::builder()
+                    .child(&column)
+                    .build()
+                    .upcast();
+            }
+        }
         let favorites = self.favorites();
         if self.path.len() == 1 && !favorites.is_empty() {
             column.append(&section_title(&gettext("Favorites")));
@@ -411,6 +438,89 @@ impl Place {
             .child(&column)
             .build()
             .upcast()
+    }
+
+    /// A button per tag; choosing one shows only what has the tag,
+    /// choosing it again shows everything.
+    fn tag_buttons(self: &Rc<Self>, tags: &[String]) -> gtk::FlowBox {
+        let buttons = gtk::FlowBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .margin_top(12)
+            .column_spacing(6)
+            .row_spacing(6)
+            .build();
+        let current = self.tag_filter.borrow().clone();
+        for tag in tags {
+            let button = gtk::ToggleButton::builder()
+                .label(format!("#{tag}"))
+                .active(current.as_ref() == Some(tag))
+                .css_classes(["pill", "small"])
+                .build();
+            let place = Rc::downgrade(self);
+            let tag = tag.clone();
+            button.connect_clicked(move |button| {
+                let Some(place) = place.upgrade() else {
+                    return;
+                };
+                *place.tag_filter.borrow_mut() = button.is_active().then(|| tag.clone());
+                place.refresh();
+            });
+            buttons.append(&button);
+        }
+        buttons
+    }
+
+    /// Asks for the tags of the folder or notebook at `path`, separated by
+    /// commas.
+    fn ask_tags(self: &Rc<Self>, path: &Path) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let current = crate::settings::get()
+            .tags
+            .get(path)
+            .map(|tags| tags.join(", "))
+            .unwrap_or_default();
+        let entry = gtk::Entry::builder()
+            .text(&current)
+            // Translators: example tags, separated by commas.
+            .placeholder_text(gettext("exam, semester 3"))
+            .activates_default(true)
+            .build();
+        let dialog = adw::MessageDialog::builder()
+            .transient_for(&window)
+            .modal(true)
+            .heading(gettext("Tags"))
+            .body(gettext("Separate tags with commas."))
+            .extra_child(&entry)
+            .default_response("save")
+            .close_response("cancel")
+            .build();
+        dialog.add_responses(&[("cancel", &gettext("Cancel")), ("save", &gettext("Save"))]);
+        dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+        let place = self.clone();
+        let path = path.to_path_buf();
+        dialog.connect_response(None, move |_, response| {
+            if response != "save" {
+                return;
+            }
+            let text = entry.text();
+            let mut tags: Vec<String> = text
+                .split(',')
+                .map(|tag| tag.trim().trim_start_matches('#').to_owned())
+                .filter(|tag| !tag.is_empty())
+                .collect();
+            tags.dedup();
+            crate::settings::update(|settings| {
+                if tags.is_empty() {
+                    settings.tags.remove(&path);
+                } else {
+                    settings.tags.insert(path.clone(), tags);
+                }
+            });
+            place.refresh();
+        });
+        dialog.present();
     }
 
     /// The favorites that still exist, as entries.
@@ -870,11 +980,7 @@ impl Place {
             Ok(()) => {
                 // A journal belongs to its notebook; alone it is useless.
                 kritzel_io::journal::remove_journals_before(path, u64::MAX);
-                crate::settings::update(|settings| {
-                    settings
-                        .favorites
-                        .retain(|favorite| !favorite.starts_with(path));
-                });
+                crate::settings::update(|settings| settings.forget(path));
                 self.refresh();
                 // Translators: {name} is the name of a folder or notebook.
                 self.toast(&gettext("“{name}” moved to the trash").replace("{name}", &name));
@@ -1139,7 +1245,12 @@ fn tile(
     favorite: bool,
     open: impl Fn(&kritzel_io::Entry) + 'static,
 ) -> gtk::Overlay {
-    let card = card(image, &entry.name);
+    let tags = crate::settings::get()
+        .tags
+        .get(&entry.path)
+        .cloned()
+        .unwrap_or_default();
+    let card = card(image, &entry.name, &tags);
     let opened = entry.clone();
     card.connect_clicked(move |_| open(&opened));
 
@@ -1159,6 +1270,7 @@ fn tile(
         },
         "library.favorite",
     ));
+    edit.append_item(&item(gettext("Tags…"), "library.tags"));
     edit.append_item(&item(gettext("Rename…"), "library.rename"));
     edit.append_item(&item(gettext("Move To…"), "library.move"));
     let more = gio::Menu::new();
@@ -1246,7 +1358,7 @@ fn tile(
 }
 
 /// The card of a tile: `image` with the name below.
-fn card(image: &impl IsA<gtk::Widget>, name: &str) -> gtk::Button {
+fn card(image: &impl IsA<gtk::Widget>, name: &str, tags: &[String]) -> gtk::Button {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(6)
@@ -1263,6 +1375,17 @@ fn card(image: &impl IsA<gtk::Widget>, name: &str) -> gtk::Button {
             .max_width_chars(16)
             .build(),
     );
+    if !tags.is_empty() {
+        let tags: Vec<String> = tags.iter().map(|tag| format!("#{tag}")).collect();
+        content.append(
+            &gtk::Label::builder()
+                .label(tags.join(" "))
+                .ellipsize(gtk::pango::EllipsizeMode::End)
+                .max_width_chars(16)
+                .css_classes(["caption", "dim-label"])
+                .build(),
+        );
+    }
     gtk::Button::builder()
         .child(&content)
         .css_classes(["card"])

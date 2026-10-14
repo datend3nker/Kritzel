@@ -66,6 +66,8 @@ pub struct Settings {
     pub side_button_erases: bool,
     /// Folders and notebooks shown first in the library.
     pub favorites: Vec<PathBuf>,
+    /// Tags of folders and notebooks, for finding them across folders.
+    pub tags: std::collections::BTreeMap<PathBuf, Vec<String>>,
 }
 
 /// The papers a new notebook can have.
@@ -123,6 +125,7 @@ impl Default for Settings {
             fingers_write: false,
             side_button_erases: false,
             favorites: Vec::new(),
+            tags: Default::default(),
         }
     }
 }
@@ -147,6 +150,29 @@ impl Settings {
                 *favorite = to.join(below);
             }
         }
+        self.tags = std::mem::take(&mut self.tags)
+            .into_iter()
+            .map(|(path, tags)| match path.strip_prefix(from) {
+                Ok(below) => (to.join(below), tags),
+                Err(_) => (path, tags),
+            })
+            .collect();
+    }
+
+    /// Forgets favorites and tags of what was at `path` or inside it, for
+    /// example after it went to the trash.
+    pub fn forget(&mut self, path: &std::path::Path) {
+        self.favorites
+            .retain(|favorite| !favorite.starts_with(path));
+        self.tags.retain(|tagged, _| !tagged.starts_with(path));
+    }
+
+    /// Every tag in use, sorted.
+    pub fn all_tags(&self) -> Vec<String> {
+        let mut tags: Vec<String> = self.tags.values().flatten().cloned().collect();
+        tags.sort_by_key(|tag| tag.to_lowercase());
+        tags.dedup();
+        tags
     }
 }
 
@@ -260,6 +286,27 @@ mod tests {
                 PathBuf::from("/lib/Other")
             ]
         );
+    }
+
+    #[test]
+    fn tags_follow_moves_and_are_forgotten() {
+        let mut settings = Settings::default();
+        settings.tags.insert(
+            PathBuf::from("/lib/Uni/Math.kritzel"),
+            vec!["exam".to_owned()],
+        );
+        settings.favorite_moved(
+            std::path::Path::new("/lib/Uni"),
+            std::path::Path::new("/lib/Study"),
+        );
+        assert!(
+            settings
+                .tags
+                .contains_key(&PathBuf::from("/lib/Study/Math.kritzel"))
+        );
+        assert_eq!(settings.all_tags(), ["exam"]);
+        settings.forget(std::path::Path::new("/lib/Study"));
+        assert!(settings.tags.is_empty());
     }
 
     #[test]
