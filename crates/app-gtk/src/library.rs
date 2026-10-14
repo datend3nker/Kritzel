@@ -278,8 +278,29 @@ impl Place {
     }
 
     fn open_notebook(&self, path: &Path) {
-        match kritzel_io::native::load(path) {
-            Ok(document) => self.show_notebook(document, path.to_path_buf()),
+        match kritzel_io::journal::open(path) {
+            Ok(opened) => {
+                if opened.replayed > 0 {
+                    glib::g_info!(
+                        "kritzel",
+                        "Recovered {} unsaved steps of {}",
+                        opened.replayed,
+                        path.display()
+                    );
+                }
+                if let Some(problem) = &opened.problem {
+                    glib::g_warning!("kritzel", "Could not recover everything: {problem}");
+                    // Translators: {name} is the name of a notebook.
+                    let message = gettext("Some recent changes to “{name}” could not be recovered");
+                    self.toast(&message.replace("{name}", &notebook::file_title(path)));
+                }
+                self.show_notebook(
+                    opened.document,
+                    path.to_path_buf(),
+                    opened.generation,
+                    opened.replayed > 0,
+                );
+            }
             Err(error) => {
                 glib::g_warning!("kritzel", "Could not open {}: {error}", path.display());
                 self.toast(&load_error_message(&error, &notebook::file_title(path)));
@@ -510,7 +531,8 @@ impl Place {
         let created = std::fs::create_dir_all(&self.dir)
             .and_then(|()| notebook::save_with_preview(&document, &pdfs, &path));
         match created {
-            Ok(()) => self.show_notebook(document, path),
+            // `save_with_preview` writes generation 1.
+            Ok(()) => self.show_notebook(document, path, 1, false),
             Err(error) => {
                 glib::g_warning!("kritzel", "Could not create {}: {error}", path.display());
                 self.toast(&gettext("Could not create a notebook"));
@@ -615,6 +637,8 @@ impl Place {
         let name = notebook::file_title(path);
         match gio::File::for_path(path).trash(None::<&gio::Cancellable>) {
             Ok(()) => {
+                // A journal belongs to its notebook; alone it is useless.
+                kritzel_io::journal::remove_journals_before(path, u64::MAX);
                 self.refresh();
                 // Translators: {name} is the name of a folder or notebook.
                 self.toast(&gettext("“{name}” moved to the trash").replace("{name}", &name));
@@ -633,13 +657,14 @@ impl Place {
         self.toasts.upgrade()?.root()?.downcast().ok()
     }
 
-    fn show_notebook(&self, document: Document, path: PathBuf) {
+    /// Opens the notebook view. See `notebook::new` for the arguments.
+    fn show_notebook(&self, document: Document, path: PathBuf, generation: u64, recovered: bool) {
         let (Some(navigation), Some(toasts)) = (self.navigation.upgrade(), self.toasts.upgrade())
         else {
             return;
         };
         let title = notebook::file_title(&path);
-        let view = notebook::new(document, path, &toasts);
+        let view = notebook::new(document, path, generation, recovered, &toasts);
         let page = adw::NavigationPage::new(&view, &title);
         // Leaving the notebook saves it right away, so the library and
         // other apps see the latest state.

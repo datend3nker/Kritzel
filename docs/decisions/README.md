@@ -22,3 +22,4 @@ behind it is forgotten.
 | [0009](0009-pdf-with-hayro-and-krilla.md) | PDF with hayro and krilla | proposed |
 | [0010](0010-text-with-cosmic-text.md) | Text boxes with cosmic-text and pulldown-cmark | proposed |
 | [0011](0011-rnote-import.md) | Import and export Rnote files | proposed |
+| [0012](0012-journal-between-saves.md) | Journal between saves | proposed |

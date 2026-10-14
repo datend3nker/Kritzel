@@ -1,9 +1,10 @@
 //! The notebook view: the pages of one document, one below the other, with
 //! a header bar above them that holds the pen tools.
 //!
-//! A notebook is a file in the library and is saved automatically: shortly
-//! after a change, in the background (see `saving`), and when the user
-//! leaves it or the window closes. There is no save button.
+//! A notebook is a file in the library and is saved automatically. Every
+//! change goes to the notebook's journal at once (ADR 0012). The whole file
+//! is written in the background now and then (see `saving`), and when the
+//! user leaves the notebook or the window closes. There is no save button.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -29,9 +30,13 @@ const PAGE_GAP: i32 = 24;
 /// size shown in the library, so it stays sharp on HiDPI screens.
 pub const FILE_PREVIEW_WIDTH: u32 = 2 * crate::library::PREVIEW_WIDTH as u32;
 
-/// How long after a change the notebook is saved. Changes in between are
-/// saved together, so writing does not save after every stroke.
-const SAVE_DELAY: Duration = Duration::from_secs(1);
+/// How long after a change the whole notebook is saved. The journal holds
+/// the changes until then; changes in between are saved together.
+const SAVE_DELAY: Duration = Duration::from_secs(30);
+
+/// How long after a change the notebook is saved when the journal cannot
+/// be written, so changes are on disk soon anyway.
+const SAVE_DELAY_WITHOUT_JOURNAL: Duration = Duration::from_secs(1);
 
 thread_local! {
     /// Every open notebook, to save them all when the window closes.
@@ -93,8 +98,15 @@ pub struct Notebook {
     unsaved: Cell<bool>,
     /// The pending delayed save, if one is scheduled.
     save_timer: RefCell<Option<glib::SourceId>>,
-    /// Version of the latest snapshot taken for saving, see `saving`.
+    /// Generation of the latest snapshot taken for saving, see `saving`.
+    /// The journal continues it.
     save_version: Cell<u64>,
+    /// The journal of steps since the latest snapshot. Started at the
+    /// first change after it.
+    journal: RefCell<Option<kritzel_io::journal::Journal>>,
+    /// Whether writing the journal failed; then the notebook is saved
+    /// sooner instead.
+    journal_failed: Cell<bool>,
     /// The version last written to the file, shared with save threads.
     written: Written,
     /// Whether a save is running in the background.
@@ -139,7 +151,31 @@ impl Notebook {
             listener(changed);
         }
         self.unsaved.set(true);
+        self.write_journal();
         self.schedule_save();
+    }
+
+    /// Appends the steps since the last call to the journal.
+    fn write_journal(&self) {
+        let steps = self.document.borrow_mut().take_steps();
+        if steps.is_empty() || self.journal_failed.get() {
+            return;
+        }
+        let mut journal = self.journal.borrow_mut();
+        let result = match &mut *journal {
+            Some(journal) => journal.append(&steps),
+            None => kritzel_io::journal::Journal::create(&self.path, self.save_version.get())
+                .and_then(|created| journal.insert(created).append(&steps)),
+        };
+        if let Err(error) = result {
+            glib::g_warning!(
+                "kritzel",
+                "Could not write the journal of {}, saving more often instead: {error}",
+                self.path.display()
+            );
+            self.journal_failed.set(true);
+            *journal = None;
+        }
     }
 
     /// The attached PDF at `index`, if it could be read.
@@ -158,8 +194,13 @@ impl Notebook {
         if self.save_timer.borrow().is_some() {
             return;
         }
+        let delay = if self.journal_failed.get() {
+            SAVE_DELAY_WITHOUT_JOURNAL
+        } else {
+            SAVE_DELAY
+        };
         let weak = self.weak_self.clone();
-        let timer = glib::timeout_add_local_once(SAVE_DELAY, move || {
+        let timer = glib::timeout_add_local_once(delay, move || {
             if let Some(notebook) = weak.upgrade() {
                 // The timer has fired and is gone; forget its ID before
                 // saving, so saving does not try to cancel it.
@@ -170,8 +211,11 @@ impl Notebook {
         self.save_timer.replace(Some(timer));
     }
 
-    /// The current state for saving, with a new version.
+    /// The current state for saving, as the next generation. The journal
+    /// so far ends here; the next change starts one for the new generation.
     fn snapshot(&self) -> Snapshot {
+        self.write_journal();
+        self.journal.replace(None);
         let version = self.save_version.get() + 1;
         self.save_version.set(version);
         Snapshot::new(
@@ -290,6 +334,7 @@ pub fn save_with_preview(
     pdfs: &[Option<kritzel_pdf::PdfFile>],
     path: &std::path::Path,
 ) -> std::io::Result<()> {
+    // A new file: its first generation.
     Snapshot::new(document, pdfs, path.to_path_buf(), 1, Written::default()).write()
 }
 
@@ -328,9 +373,18 @@ pub fn file_title(path: &std::path::Path) -> String {
         .into_owned()
 }
 
-/// Builds the view for `document`, which is saved to `path`. Problems with
+/// Builds the view for `document`, which is saved to `path` and is at
+/// `generation` (see `kritzel_io::journal`). `recovered` says the document
+/// holds changes from a journal that are not in the file yet. Problems with
 /// saving are shown in `toasts`.
-pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw::ToolbarView {
+pub fn new(
+    mut document: Document,
+    path: PathBuf,
+    generation: u64,
+    recovered: bool,
+    toasts: &adw::ToastOverlay,
+) -> adw::ToolbarView {
+    document.record_steps();
     let pdfs = document
         .pdfs()
         .iter()
@@ -361,9 +415,11 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
         listeners: RefCell::default(),
         pdfs,
         path,
-        unsaved: Cell::new(false),
+        unsaved: Cell::new(recovered),
         save_timer: RefCell::default(),
-        save_version: Cell::new(0),
+        save_version: Cell::new(generation),
+        journal: RefCell::default(),
+        journal_failed: Cell::new(false),
         written: Written::default(),
         saving_in_background: Cell::new(false),
         toasts: toasts.downgrade(),

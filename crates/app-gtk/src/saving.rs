@@ -83,6 +83,8 @@ impl Snapshot {
             &self.path,
         )?;
         *written = self.version;
+        // The file holds every step of the older journals now.
+        kritzel_io::journal::remove_journals_before(&self.path, self.version);
         glib::g_info!(
             "kritzel",
             "Saved {} in {} ms",

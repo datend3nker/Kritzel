@@ -162,8 +162,8 @@ view described in [ui.md](ui.md#notebook).
 - [x] **E4.4** Fuzz test the native format reader · `test` `io`
   - A test changes saved files at random; no coverage-guided fuzzing yet.
 - [x] **E4.5** Recover unsaved work after a crash · `feature` `app-gtk`
-  - Notebooks are saved one second after each change, replacing the file
-    in one step, so a crash loses at most that second.
+  - Every change goes to a journal at once; opening after a crash replays
+    it, with the undo history ([ADR 0012](decisions/0012-journal-between-saves.md)).
 
 ### E5: Library with folders and notebooks
 
