@@ -177,7 +177,9 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
     tools.append(&tool_button(
         notebook,
         Tool::Text,
-        &gtk::Image::from_icon_name("format-text-rich-symbolic"),
+        // Present in Adwaita and in Breeze; "format-text-rich" is missing
+        // from Breeze, which left the button empty there.
+        &gtk::Image::from_icon_name("insert-text-symbolic"),
         &gettext("Text"),
         Some(&pen_tool),
     ));
