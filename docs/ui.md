@@ -34,7 +34,9 @@ The library shows the content of one folder as a grid:
 - **Sorting** by name or by last change.
 
 Creating a notebook asks for a title, the paper (blank, lined, squared,
-dotted) and the page size (A4, Letter).
+dotted) and the page size (A4, Letter or endless). An endless page, like in
+OneNote, has the width of the regional paper size and grows downwards while
+writing, always keeping about half a page free below the lowest ink.
 
 Each folder in the library is a real folder on disk and each notebook one
 file, see [ADR 0007](decisions/0007-library-as-folders-and-files.md). The

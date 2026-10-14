@@ -310,14 +310,24 @@ impl Place {
             &gettext("Paper"),
             papers.iter().map(|(label, _)| label.as_str()),
         );
+        // The size, and whether the page grows while writing. An endless
+        // page is as wide as the paper the user's region uses.
+        let regional = if prefers_letter() {
+            PageSize::LETTER
+        } else {
+            PageSize::A4
+        };
         let sizes = [
-            ("A4".to_owned(), PageSize::A4),
+            ("A4".to_owned(), PageSize::A4, false),
             // Translators: the US paper size.
-            (gettext("Letter"), PageSize::LETTER),
+            (gettext("Letter"), PageSize::LETTER, false),
+            // Translators: a page size: one page that grows downwards while
+            // writing, like a roll of paper.
+            (gettext("Endless"), regional, true),
         ];
         let size = combo_row(
             &gettext("Page Size"),
-            sizes.iter().map(|(label, _)| label.as_str()),
+            sizes.iter().map(|(label, _, _)| label.as_str()),
         );
         size.set_selected(if prefers_letter() { 1 } else { 0 });
 
@@ -352,10 +362,10 @@ impl Place {
                 return;
             }
             let paper = papers[paper.selected() as usize].1;
-            let size = sizes[size.selected() as usize].1;
+            let (_, size, endless) = sizes[size.selected() as usize];
             place.create_notebook_file(
                 name.text().trim(),
-                Document::with_paper(size, paper),
+                Document::with_page(size, paper, endless),
                 Vec::new(),
             );
         });

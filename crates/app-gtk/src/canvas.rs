@@ -150,6 +150,9 @@ mod imp {
         /// Pixels of the page with everything drawn on it. `None` until the
         /// widget has a size.
         raster: Option<Raster>,
+        /// The page size the widget last got its size for. An endless page
+        /// grows; then the widget needs a new size.
+        allocated_for: Option<PageSize>,
         /// The raster as a texture GTK can show. Reset whenever the raster
         /// changes and rebuilt on the next frame.
         texture: Option<gdk::Texture>,
@@ -281,7 +284,10 @@ mod imp {
                 (height * scale) as u32,
                 (f64::from(scale) * zoom) as f32,
             );
-            self.state.borrow_mut().raster = raster;
+            let mut state = self.state.borrow_mut();
+            state.raster = raster;
+            state.allocated_for = Some(self.page_size());
+            drop(state);
             self.redraw();
             self.schedule_background();
             // Popovers are placed by their parent.
@@ -351,6 +357,13 @@ mod imp {
                 raster.clear();
                 let document = self.document().borrow();
                 let page = &document.pages()[self.page_index.get()];
+                if state.allocated_for.is_some_and(|size| size != page.size) {
+                    // The page grew. Drawing waits for the new size, which
+                    // brings a new raster and draws again.
+                    state.allocated_for = None;
+                    self.obj().queue_resize();
+                    return;
+                }
                 if let Some(image) = &state.background {
                     raster.draw_background(&image.pixels, image.width, image.height);
                 }

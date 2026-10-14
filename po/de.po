@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 14:38+0200\n"
+"POT-Creation-Date: 2026-10-14 15:12+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -87,6 +87,12 @@ msgstr "Papier"
 #: crates/app-gtk/src/library.rs
 msgid "Letter"
 msgstr "US-Letter"
+
+#. Translators: a page size: one page that grows downwards while
+#. writing, like a roll of paper.
+#: crates/app-gtk/src/library.rs
+msgid "Endless"
+msgstr "Endlos"
 
 #: crates/app-gtk/src/library.rs
 msgid "Page Size"
