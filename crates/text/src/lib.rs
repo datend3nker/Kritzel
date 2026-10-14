@@ -5,10 +5,12 @@
 //! Supported Markdown: headings, *emphasis*, **strong**, lists, `code` and
 //! code blocks, and from GitHub and Obsidian: tables, task lists,
 //! ~~strikethrough~~, ==highlight==, links and `[[wiki links]]`
-//! (underlined), footnotes, quotes and callouts (`> [!note]`). Formulas
-//! (`$…$`) show their source in code style until they can be typeset
-//! (roadmap E14.6). Everything else shows as plain text. A single line
+//! (underlined), footnotes, quotes and callouts (`> [!note]`), and
+//! formulas `$…$` and `$$…$$` (see `formula`). Everything else shows as
+//! plain text. A single line
 //! break breaks the line, as people expect in notes.
+
+mod formula;
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -104,6 +106,13 @@ const STRIKE: usize = 1;
 const UNDERLINE: usize = 1 << 1;
 const HIGHLIGHT: usize = 1 << 2;
 const ACTION_SHIFT: usize = 8;
+/// Actions get 12 bits, formulas the bits above.
+const ACTION_MASK: usize = 0xfff;
+const FORMULA_SHIFT: usize = 20;
+
+/// Width of a no-break space as a share of the font size, for making room
+/// for a formula; measured once.
+static SPACE_WIDTH: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
 
 /// The fonts of the system and a cache of glyph outlines. Loading the fonts
 /// takes a moment, so it happens once, on first use.
@@ -135,11 +144,35 @@ pub fn layout(markdown: &str, width: f32) -> Layout {
 }
 
 fn layout_uncached(markdown: &str, width: f32) -> Layout {
-    let Parsed { spans, actions } = parse(markdown);
+    let Parsed {
+        spans,
+        actions,
+        formulas,
+    } = parse(markdown);
     let mut guard = FONTS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (fonts, cache) = &mut *guard;
+    let space = *SPACE_WIDTH.get_or_init(|| measure_space(fonts));
+    // Each formula's text becomes no-break spaces that take its room: as
+    // wide as the formula, and large enough for the line to fit its
+    // height. The formula is drawn there, see `decorate`.
+    let spans: Vec<(String, TextStyle)> = spans
+        .into_iter()
+        .map(
+            |(text, style)| match style.formula.checked_sub(1).map(|index| &formulas[index]) {
+                Some(formula) => {
+                    let size = style
+                        .size
+                        .max((formula.ascent + formula.descent) / LINE_HEIGHT * 1.1);
+                    let count = (formula.width / (space * size)).ceil().max(1.0) as usize;
+                    ("\u{a0}".repeat(count), TextStyle { size, ..style })
+                }
+                None => (text, style),
+            },
+        )
+        .collect();
+    let mut placed = vec![false; formulas.len()];
 
     let body = Metrics::new(BODY_SIZE, BODY_SIZE * LINE_HEIGHT);
     let mut buffer = Buffer::new(fonts, body);
@@ -159,6 +192,12 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
         layout.height = layout.height.max(run.line_top + run.line_height);
         for glyph in run.glyphs {
             decorate(&mut layout, glyph, &run, &actions);
+            let formula = glyph.metadata >> FORMULA_SHIFT;
+            if let Some(index) = formula.checked_sub(1)
+                && !std::mem::replace(&mut placed[index], true)
+            {
+                place_formula(&mut layout, &formulas[index], glyph.x, run.line_y);
+            }
             // Positions as exact numbers; cosmic-text's `physical` rounds
             // them to pixels, which only fits drawing pixels directly.
             let x = glyph.x + glyph.font_size * glyph.x_offset;
@@ -203,6 +242,49 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
     layout
 }
 
+/// Width of a no-break space as a share of the font size.
+fn measure_space(fonts: &mut FontSystem) -> f32 {
+    // The body style carries its own size, which the buffer's metrics do
+    // not change.
+    let size = TextStyle::BODY.size;
+    let mut buffer = Buffer::new(fonts, Metrics::new(size, size));
+    buffer.set_text("\u{a0}", &TextStyle::BODY.attrs(), Shaping::Advanced, None);
+    buffer.shape_until_scroll(fonts, false);
+    buffer
+        .layout_runs()
+        .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.w))
+        .next()
+        .filter(|width| *width > 0.0)
+        .map_or(0.25, |width| width / size)
+}
+
+/// Adds the outline of `formula` with its left end at `x` and its baseline
+/// at `baseline`.
+fn place_formula(layout: &mut Layout, formula: &formula::Formula, x: f32, baseline: f32) {
+    let at = |px: f32, py: f32| (x + px, baseline + py);
+    layout
+        .outline
+        .extend(formula.outline.iter().map(|command| match *command {
+            PathCommand::MoveTo(px, py) => {
+                let (px, py) = at(px, py);
+                PathCommand::MoveTo(px, py)
+            }
+            PathCommand::LineTo(px, py) => {
+                let (px, py) = at(px, py);
+                PathCommand::LineTo(px, py)
+            }
+            PathCommand::QuadTo(cx, cy, px, py) => {
+                let ((cx, cy), (px, py)) = (at(cx, cy), at(px, py));
+                PathCommand::QuadTo(cx, cy, px, py)
+            }
+            PathCommand::CurveTo(ax, ay, bx, by, px, py) => {
+                let ((ax, ay), (bx, by), (px, py)) = (at(ax, ay), at(bx, by), at(px, py));
+                PathCommand::CurveTo(ax, ay, bx, by, px, py)
+            }
+            PathCommand::Close => PathCommand::Close,
+        }));
+}
+
 /// Adds the strikethrough, underline and highlight of `glyph`, if it has
 /// any. Each glyph gets its own piece; neighbors touch, so the lines look
 /// whole.
@@ -212,7 +294,7 @@ fn decorate(
     run: &cosmic_text::LayoutRun,
     actions: &[Action],
 ) {
-    let action = glyph.metadata >> ACTION_SHIFT;
+    let action = (glyph.metadata >> ACTION_SHIFT) & ACTION_MASK;
     if let Some(action) = action.checked_sub(1).and_then(|index| actions.get(index)) {
         let rect = Rect {
             x: glyph.x,
@@ -269,6 +351,9 @@ struct TextStyle {
     highlight: bool,
     /// Number of the action of this text, counted from 1; 0 for none.
     action: usize,
+    /// Number of the formula this text stands for, counted from 1; 0 for
+    /// none. Its text is the formula's source.
+    formula: usize,
 }
 
 impl TextStyle {
@@ -281,6 +366,7 @@ impl TextStyle {
         underline: false,
         highlight: false,
         action: 0,
+        formula: 0,
     };
 
     /// The lines and marks that go with this style, as glyph metadata
@@ -296,7 +382,7 @@ impl TextStyle {
                 bits |= bit;
             }
         }
-        bits | self.action << ACTION_SHIFT
+        bits | (self.action.min(ACTION_MASK) << ACTION_SHIFT) | (self.formula << FORMULA_SHIFT)
     }
 
     fn attrs(&self) -> Attrs<'static> {
@@ -427,11 +513,13 @@ fn spans(markdown: &str) -> Vec<(String, TextStyle)> {
 struct Parsed {
     spans: Vec<(String, TextStyle)>,
     actions: Vec<Action>,
+    formulas: Vec<formula::Formula>,
 }
 
 /// See `spans`; also collects the actions of task boxes and links.
 fn parse(markdown: &str) -> Parsed {
     let mut actions: Vec<Action> = Vec::new();
+    let mut formulas: Vec<formula::Formula> = Vec::new();
     let mut spans = Spans::default();
     let mut style = TextStyle::BODY;
     // For each open list: the number of the next item, or `None` for
@@ -568,22 +656,14 @@ fn parse(markdown: &str) -> Parsed {
                     ..style
                 },
             ),
-            Event::InlineMath(formula) => spans.push(
-                &formula,
-                TextStyle {
-                    code: true,
-                    italic: true,
-                    ..style
-                },
-            ),
-            Event::DisplayMath(formula) => {
-                let math = TextStyle {
-                    code: true,
-                    italic: true,
-                    ..TextStyle::BODY
-                };
+            Event::InlineMath(source) => {
+                let math = math_style(&mut formulas, &source, style, false);
+                spans.push(&source, math);
+            }
+            Event::DisplayMath(source) => {
+                let math = math_style(&mut formulas, source.trim(), TextStyle::BODY, true);
                 spans.push("\n", style);
-                spans.push(formula.trim(), math);
+                spans.push(source.trim(), math);
                 spans.push("\n", style);
             }
             Event::FootnoteReference(label) => spans.push(
@@ -608,7 +688,35 @@ fn parse(markdown: &str) -> Parsed {
             break;
         }
     }
-    Parsed { spans, actions }
+    Parsed {
+        spans,
+        actions,
+        formulas,
+    }
+}
+
+/// The style for the formula `source`: typeset and added to `formulas` if
+/// it is valid LaTeX math, else shown as source in code style.
+fn math_style(
+    formulas: &mut Vec<formula::Formula>,
+    source: &str,
+    style: TextStyle,
+    display: bool,
+) -> TextStyle {
+    match formula::typeset(source, style.size, display) {
+        Some(formula) => {
+            formulas.push(formula);
+            TextStyle {
+                formula: formulas.len(),
+                ..style
+            }
+        }
+        None => TextStyle {
+            code: true,
+            italic: true,
+            ..style
+        },
+    }
 }
 
 /// Adds `text`, where each `==` switches highlighting on or off. Markdown

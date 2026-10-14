@@ -9,6 +9,9 @@ publish.workspace = true
 [dependencies]
 # Lays out text with the system fonts and gives glyph outlines (ADR 0010).
 cosmic-text = "0.19.0"
+# Typesets formulas as SVG, read back by usvg into outlines (ADR 0013).
+latex-rust = "2.1.1"
+usvg = { version = "0.48.1", default-features = false }
 # Reads Markdown. The default features only add a command-line tool.
 pulldown-cmark = { version = "0.13.4", default-features = false }
 # The path type of the glyph outlines, from cosmic-text's glyph scaler.

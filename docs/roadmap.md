@@ -327,12 +327,13 @@ use pleasant and come before recognition, which needs larger decisions.
   - Wiki links open another notebook or page.
   - Highlight and callouts are drawn, wiki links are underlined; opening
     them is still open.
-- [ ] **E14.5** Choose a way to typeset formulas without a browser · `research` `math`
+- [x] **E14.5** Choose a way to typeset formulas without a browser · `research` `math`
   - ADR compares portable Rust options with GPL-compatible licenses; also
     used for recognized formulas (E11.4).
-- [ ] **E14.6** Render `$…$` and `$$…$$` formulas · `feature` `text` `math`
+- [x] **E14.6** Render `$…$` and `$$…$$` formulas · `feature` `text` `math`
 - [ ] **E14.7** Check whether Mermaid diagrams can be drawn without a browser · `research` `text`
   - Mermaid itself is JavaScript; dropping it is a valid result.
+  - Candidates in ADR 0013: merman, mermaid-rs-renderer, ariel-rs.
 
 ### E15: Pen and tool settings
 
