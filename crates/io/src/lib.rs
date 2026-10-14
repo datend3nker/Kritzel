@@ -5,6 +5,7 @@
 //! `docs/decisions/0007-library-as-folders-and-files.md`).
 
 pub mod native;
+pub mod rnote;
 #[cfg(test)]
 mod test_dir;
 
