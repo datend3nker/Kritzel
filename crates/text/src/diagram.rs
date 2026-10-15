@@ -30,6 +30,12 @@ const PLAIN_LABELS: &str =
 static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
     let mut fonts = usvg::fontdb::Database::new();
     fonts.load_system_fonts();
+    // Mermaid asks for Arial, then `sans-serif`, which fontdb also takes as
+    // Arial. Where Arial is missing, the labels would vanish, so
+    // `sans-serif` is the font of the text around the diagram instead.
+    if let Some(family) = crate::body_font_family() {
+        fonts.set_sans_serif_family(family);
+    }
     Arc::new(fonts)
 });
 

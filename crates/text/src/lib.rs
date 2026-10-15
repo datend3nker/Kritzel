@@ -361,6 +361,27 @@ fn measure_space(fonts: &mut FontSystem) -> f32 {
         .map_or(0.25, |width| width / size)
 }
 
+/// Name of the font family body text is set in. cosmic-text picks an
+/// installed font for `sans-serif`; the diagrams use the same one, see
+/// `diagram::FONTS`. Locks `FONTS`, so it must not be called while they
+/// are locked.
+pub(crate) fn body_font_family() -> Option<String> {
+    let mut guard = FONTS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (fonts, _) = &mut *guard;
+    let size = TextStyle::BODY.size;
+    let mut buffer = Buffer::new(fonts, Metrics::new(size, size));
+    buffer.set_text("A", &TextStyle::BODY.attrs(), Shaping::Advanced, None);
+    buffer.shape_until_scroll(fonts, false);
+    let font = buffer
+        .layout_runs()
+        .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.font_id))
+        .next()?;
+    let face = fonts.db().face(font)?;
+    face.families.first().map(|(name, _)| name.clone())
+}
+
 /// `command` moved right by `dx` and down by `dy`.
 fn moved_by(command: PathCommand, dx: f32, dy: f32) -> PathCommand {
     match command {
