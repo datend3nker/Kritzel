@@ -356,7 +356,7 @@ use pleasant and come before recognition, which needs larger decisions.
   - Nothing or erase; a menu could follow.
 - [ ] **E15.5** Store pen tilt per point and shape strokes with it · `feature` `core` `ink`
   - Only after testing that tilt arrives from the tablet (E2.1).
-- [ ] **E15.6** Ship own icons for pen, highlighter, eraser, lasso and text · `task` `app-gtk`
+- [x] **E15.6** Ship own icons for pen, highlighter, eraser, lasso and text · `task` `app-gtk`
   - Icon themes such as Breeze lack some of the icons used now.
 
 ### E16: A tidy library

@@ -248,7 +248,7 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
     let pen_tool = tool_button(
         notebook,
         Tool::Pen,
-        &gtk::Image::from_icon_name("document-edit-symbolic"),
+        &drawn_icon(draw_pen_icon),
         &gettext("Pen"),
         None,
     );
@@ -275,28 +275,24 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         &gettext("Highlighter"),
         Some(&pen_tool),
     );
-    // Adwaita has no eraser icon; "clear" is the closest until Kritzel
-    // ships its own icons.
     let eraser_tool = tool_button(
         notebook,
         Tool::Eraser,
-        &gtk::Image::from_icon_name("edit-clear-symbolic"),
+        &drawn_icon(draw_eraser_icon),
         &gettext("Eraser"),
         Some(&pen_tool),
     );
     let lasso_tool = tool_button(
         notebook,
         Tool::Lasso,
-        &gtk::Image::from_icon_name("edit-select-symbolic"),
+        &drawn_icon(draw_lasso_icon),
         &gettext("Lasso"),
         Some(&pen_tool),
     );
     let text_tool = tool_button(
         notebook,
         Tool::Text,
-        // Present in Adwaita and in Breeze; "format-text-rich" is missing
-        // from Breeze, which left the button empty there.
-        &gtk::Image::from_icon_name("insert-text-symbolic"),
+        &drawn_icon(draw_text_icon),
         &gettext("Text"),
         Some(&pen_tool),
     );
@@ -409,6 +405,89 @@ fn shape_controls(
         .css_classes(["flat"])
         .build();
     (tool, menu)
+}
+
+/// An 18 pixel icon drawn by `draw` in the text color, like a symbolic
+/// icon. Kritzel draws its tool icons itself, since icon themes such as
+/// Adwaita and Breeze lack some of them.
+fn drawn_icon(draw: fn(&gtk::cairo::Context)) -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::builder()
+        .content_width(18)
+        .content_height(18)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .build();
+    area.set_draw_func(move |area, cr, _, _| {
+        let color = area.color();
+        cr.set_source_rgba(
+            f64::from(color.red()),
+            f64::from(color.green()),
+            f64::from(color.blue()),
+            f64::from(color.alpha()),
+        );
+        cr.set_line_width(1.5);
+        cr.set_line_join(gtk::cairo::LineJoin::Round);
+        cr.set_line_cap(gtk::cairo::LineCap::Round);
+        draw(cr);
+    });
+    area
+}
+
+/// A pen, tip at the bottom left.
+fn draw_pen_icon(cr: &gtk::cairo::Context) {
+    cr.move_to(3.0, 15.0);
+    cr.line_to(4.0, 11.0);
+    cr.line_to(12.5, 2.5);
+    cr.line_to(15.5, 5.5);
+    cr.line_to(7.0, 14.0);
+    cr.close_path();
+    cr.move_to(4.0, 11.0);
+    cr.line_to(7.0, 14.0);
+    let _ = cr.stroke();
+}
+
+/// An eraser block, tilted, with its rubber end filled.
+fn draw_eraser_icon(cr: &gtk::cairo::Context) {
+    cr.move_to(2.5, 11.0);
+    cr.line_to(9.5, 4.0);
+    cr.line_to(15.5, 10.0);
+    cr.line_to(10.0, 15.5);
+    cr.line_to(7.0, 15.5);
+    cr.close_path();
+    let _ = cr.stroke();
+    cr.move_to(2.5, 11.0);
+    cr.line_to(5.5, 8.0);
+    cr.line_to(11.5, 14.0);
+    cr.line_to(10.0, 15.5);
+    cr.line_to(7.0, 15.5);
+    cr.close_path();
+    let _ = cr.fill();
+}
+
+/// A dashed loop with a tail, like the lasso on the page.
+fn draw_lasso_icon(cr: &gtk::cairo::Context) {
+    cr.set_dash(&[2.5, 2.0], 0.0);
+    cr.save().ok();
+    cr.translate(9.0, 7.5);
+    cr.scale(7.0, 5.0);
+    cr.arc(0.0, 0.0, 1.0, 0.0, std::f64::consts::TAU);
+    cr.restore().ok();
+    let _ = cr.stroke();
+    cr.set_dash(&[], 0.0);
+    cr.move_to(5.0, 11.5);
+    cr.curve_to(4.0, 14.0, 6.0, 16.0, 4.0, 16.5);
+    let _ = cr.stroke();
+}
+
+/// A capital T with a text cursor beside it.
+fn draw_text_icon(cr: &gtk::cairo::Context) {
+    cr.move_to(3.0, 4.0);
+    cr.line_to(12.0, 4.0);
+    cr.move_to(7.5, 4.0);
+    cr.line_to(7.5, 15.0);
+    cr.move_to(14.5, 9.0);
+    cr.line_to(14.5, 15.0);
+    let _ = cr.stroke();
 }
 
 /// A small drawing of the shape `shape()` returns, in the text color.
