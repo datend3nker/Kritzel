@@ -517,7 +517,7 @@ tablets may follow; the iPad is out of scope while Kritzel is GPL-licensed.
   frontend and no fork. Platform differences stay in a few small, commented
   places in `app-gtk`, such as the location of translations.
 - **CI first (E13.3).** A Windows job builds and runs the tests with GTK
-  from MSYS2 (MINGW64) and the GNU Rust toolchain. Every pull request then
+  from MSYS2 (UCRT64) and the GNU Rust toolchain. Every pull request then
   shows when code stops working on Windows.
 - **Packaging (E13.1).** Bundle the executable with the GTK libraries from
   MSYS2 in the usual `bin/`, `lib/`, `share/` layout and wrap it in a free
