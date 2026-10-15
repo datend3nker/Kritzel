@@ -459,7 +459,11 @@ mod imp {
                     .strokes
                     .iter()
                     .enumerate()
-                    .filter(|(index, _)| !erased.contains(index) && !dragged(index))
+                    .filter(|(index, stroke)| {
+                        document.layer_shown(stroke.layer)
+                            && !erased.contains(index)
+                            && !dragged(index)
+                    })
                     .map(|(_, stroke)| stroke);
                 let moved: Vec<Stroke> = match state.drag {
                     Some(Drag {
@@ -472,12 +476,9 @@ mod imp {
                     None => Vec::new(),
                 };
                 raster.draw_strokes(kept.chain(&moved).chain(&state.current));
+                let mut texts = page.texts.clone();
                 match (&state.text_drag, &state.editor) {
-                    (Some(drag), _) if drag.moved() => {
-                        let mut texts = page.texts.clone();
-                        texts[drag.index] = drag.result();
-                        raster.draw_texts(&texts);
-                    }
+                    (Some(drag), _) if drag.moved() => texts[drag.index] = drag.result(),
                     // While a box is edited, it shows what is typed.
                     (_, Some(editor)) => {
                         let buffer = editor.view.buffer();
@@ -487,15 +488,15 @@ mod imp {
                                 .to_string(),
                             ..editor.text.clone()
                         };
-                        let mut texts = page.texts.clone();
                         match editor.index {
                             Some(index) => texts[index] = typed,
                             None => texts.push(typed),
                         }
-                        raster.draw_texts(&texts);
                     }
-                    _ => raster.draw_texts(&page.texts),
+                    _ => {}
                 }
+                texts.retain(|text| document.layer_shown(text.layer));
+                raster.draw_texts(&texts);
             }
             state.texture = None;
             self.obj().queue_draw();
@@ -957,6 +958,9 @@ mod imp {
                 let document = self.document().borrow();
                 let page = &document.pages()[self.page_index.get()];
                 let hit = page.texts.iter().enumerate().rev().find(|(_, text)| {
+                    if !document.layer_shown(text.layer) {
+                        return false;
+                    }
                     // An empty box still has the height of one line.
                     let height = kritzel_text::layout(&text.markdown, text.width)
                         .height
@@ -1134,7 +1138,10 @@ mod imp {
                     .strokes
                     .iter()
                     .enumerate()
-                    .filter(|(_, stroke)| kritzel_ink::lasso_captures(stroke, &lasso))
+                    .filter(|(_, stroke)| {
+                        document.layer_shown(stroke.layer)
+                            && kritzel_ink::lasso_captures(stroke, &lasso)
+                    })
                     .map(|(index, _)| index)
                     .collect()
             };
@@ -1160,7 +1167,10 @@ mod imp {
                 let page = &document.pages()[self.page_index.get()];
                 let before = erased.len();
                 for (index, stroke) in page.strokes.iter().enumerate() {
-                    if !erased.contains(&index) && kritzel_ink::hits(stroke, x, y, radius) {
+                    if document.layer_shown(stroke.layer)
+                        && !erased.contains(&index)
+                        && kritzel_ink::hits(stroke, x, y, radius)
+                    {
                         erased.push(index);
                     }
                 }

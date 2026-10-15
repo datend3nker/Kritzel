@@ -16,7 +16,7 @@ use krilla::paint::{Fill, LineCap, LineJoin};
 use krilla::pdf::PdfDocument;
 use krilla::surface::Surface;
 use kritzel_core::{
-    Brush, Color, Document, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Page,
+    Brush, Color, Document, Layer, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Page,
     PageSize, Paper, Stroke, StrokePoint, TextBox,
 };
 
@@ -48,7 +48,7 @@ pub fn export(document: &Document) -> Result<Vec<u8>, ExportError> {
             .ok_or_else(|| ExportError(format!("invalid page size {:?}", page.size)))?;
         let mut pdf_page = output.start_page_with(settings);
         let mut surface = pdf_page.surface();
-        draw_page(&mut surface, page, &pdfs);
+        draw_page(&mut surface, page, document.layers(), &pdfs);
         surface.finish();
         pdf_page.finish();
     }
@@ -65,7 +65,8 @@ struct Embedded {
     page_count: usize,
 }
 
-fn draw_page(surface: &mut Surface, page: &Page, pdfs: &[Option<Embedded>]) {
+/// Draws `page` with what lies on its shown `layers`, as on screen.
+fn draw_page(surface: &mut Surface, page: &Page, layers: &[Layer], pdfs: &[Option<Embedded>]) {
     if let Some(background) = page.background
         && let Some(Some(pdf)) = pdfs.get(background.pdf)
         && background.page < pdf.page_count
@@ -75,22 +76,31 @@ fn draw_page(surface: &mut Surface, page: &Page, pdfs: &[Option<Embedded>]) {
     }
     draw_paper(surface, page.size, page.paper);
 
-    // Highlighters first, so they lie behind the ink, as in `render`.
-    let (highlighters, pens): (Vec<&Stroke>, Vec<&Stroke>) = page
-        .strokes
-        .iter()
-        .partition(|stroke| stroke.brush == Brush::Highlighter);
-    if !highlighters.is_empty() {
-        surface.push_blend_mode(BlendMode::Multiply);
-        for stroke in highlighters {
-            draw_highlighter(surface, stroke);
+    let shown = |layer: usize| kritzel_core::shown(layers, layer);
+    let strokes = page.strokes.iter().filter(|stroke| shown(stroke.layer));
+    // In the same order as `render`. Each run of highlighters is multiplied
+    // with what lies below it, so it marks the ink without covering it.
+    let mut highlighting = false;
+    for stroke in kritzel_ink::drawing_order(strokes) {
+        let highlighter = stroke.brush == Brush::Highlighter;
+        if highlighter != highlighting {
+            if highlighter {
+                surface.push_blend_mode(BlendMode::Multiply);
+            } else {
+                surface.pop();
+            }
+            highlighting = highlighter;
         }
+        if highlighter {
+            draw_highlighter(surface, stroke);
+        } else {
+            draw_pen_stroke(surface, stroke);
+        }
+    }
+    if highlighting {
         surface.pop();
     }
-    for stroke in pens {
-        draw_pen_stroke(surface, stroke);
-    }
-    for text in &page.texts {
+    for text in page.texts.iter().filter(|text| shown(text.layer)) {
         draw_text(surface, text);
     }
 }

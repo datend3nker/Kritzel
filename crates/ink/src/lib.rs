@@ -26,6 +26,16 @@ pub fn width_at(stroke: &Stroke, pressure: f32) -> f32 {
     stroke.width * width_factor(pressure)
 }
 
+/// `strokes` in the order they are drawn: layer by layer from the bottom,
+/// and in each layer highlighters first, so they lie behind its ink;
+/// otherwise in the order they were made.
+pub fn drawing_order<'a>(strokes: impl IntoIterator<Item = &'a Stroke>) -> Vec<&'a Stroke> {
+    let mut strokes: Vec<&Stroke> = strokes.into_iter().collect();
+    // A stable sort keeps the order strokes were made in.
+    strokes.sort_by_key(|stroke| (stroke.layer, stroke.brush != Brush::Highlighter));
+    strokes
+}
+
 /// Share of its full width a pen stroke has at the given pressure, see
 /// `width_at`.
 pub fn width_factor(pressure: f32) -> f32 {
@@ -286,6 +296,34 @@ pub fn bounds<'a>(strokes: impl IntoIterator<Item = &'a Stroke>) -> Option<Bound
 mod tests {
     use super::*;
     use kritzel_core::Color;
+
+    #[test]
+    fn upper_layers_come_last_and_highlighters_first_in_each_layer() {
+        let stroke = |layer, brush| {
+            let mut stroke = Stroke::new(4.0, Color::BLACK);
+            stroke.layer = layer;
+            stroke.brush = brush;
+            stroke
+        };
+        let upper_pen = stroke(1, Brush::Pen);
+        let lower_pen = stroke(0, Brush::Pen);
+        let upper_highlighter = stroke(1, Brush::Highlighter);
+        let lower_highlighter = stroke(0, Brush::Highlighter);
+
+        let order = drawing_order([
+            &upper_pen,
+            &lower_pen,
+            &upper_highlighter,
+            &lower_highlighter,
+        ]);
+        let expected = [
+            &lower_highlighter,
+            &lower_pen,
+            &upper_highlighter,
+            &upper_pen,
+        ];
+        assert!(order.iter().zip(expected).all(|(a, b)| std::ptr::eq(*a, b)));
+    }
 
     #[test]
     fn full_pressure_gives_full_width() {

@@ -130,7 +130,8 @@ view described in [ui.md](ui.md#notebook).
 **Tickets:**
 
 - [ ] **E3.1** Add document model with pages, layers and stroke objects · `feature` `core`
-  - Pages and strokes exist; layers do not yet.
+  - Layers exist in the model and the file, and hidden layers are not drawn,
+    erased or selected; the app cannot add, show or hide layers yet.
 - [x] **E3.2** Smooth strokes and map pressure to width · `feature` `ink`
 - [x] **E3.3** Erase whole strokes · `feature` `ink`
 - [x] **E3.4** Add undo and redo · `feature` `core`

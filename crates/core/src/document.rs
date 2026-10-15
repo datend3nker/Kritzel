@@ -336,6 +336,11 @@ impl Document {
         &self.layers
     }
 
+    /// Whether what lies on the layer at `index` is drawn.
+    pub fn layer_shown(&self, index: usize) -> bool {
+        shown(&self.layers, index)
+    }
+
     /// Adds an empty, visible layer on top and returns its index.
     pub fn add_layer(&mut self) -> usize {
         self.record(Change::AddLayer {
@@ -851,6 +856,12 @@ impl Document {
     }
 }
 
+/// Whether what lies on the layer at `index` of `layers` is drawn. Unknown
+/// layers count as shown, so nothing vanishes by accident.
+pub fn shown(layers: &[Layer], index: usize) -> bool {
+    layers.get(index).is_none_or(|layer| layer.visible)
+}
+
 /// Whether `indices` go strictly up and all stay below `limit`.
 fn ascending_below(indices: impl IntoIterator<Item = usize>, limit: usize) -> bool {
     let mut previous = None;
@@ -955,8 +966,11 @@ mod tests {
             },
         );
         assert!(!document.layers()[1].visible);
+        assert!(!document.layer_shown(1));
         document.undo();
         assert!(document.layers()[1].visible);
+        // A layer that does not exist hides nothing.
+        assert!(document.layer_shown(7));
 
         // Removing an empty layer below moves the ink down with its layer.
         let mut document = Document::new(PageSize::A4);

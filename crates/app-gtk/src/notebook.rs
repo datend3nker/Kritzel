@@ -371,6 +371,7 @@ pub fn draw_page(
     });
     kritzel_render::Raster::for_page(
         page,
+        document.layers(),
         width,
         background
             .as_ref()
