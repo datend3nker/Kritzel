@@ -273,6 +273,18 @@ enum FileStep {
         page: u32,
         bookmarked: bool,
     },
+    AddLayer {
+        layer: native::FileLayer,
+    },
+    RemoveLayer {
+        index: u32,
+        layer: native::FileLayer,
+    },
+    SetLayer {
+        index: u32,
+        before: native::FileLayer,
+        after: native::FileLayer,
+    },
     Undo,
     Redo,
 }
@@ -348,6 +360,22 @@ fn step_to_file(step: &Step) -> FileStep {
         Change::SetBookmark { page, bookmarked } => FileStep::SetBookmark {
             page: index(page),
             bookmarked: *bookmarked,
+        },
+        Change::AddLayer { layer } => FileStep::AddLayer {
+            layer: native::layer_to_file(layer),
+        },
+        Change::RemoveLayer { index: at, layer } => FileStep::RemoveLayer {
+            index: index(at),
+            layer: native::layer_to_file(layer),
+        },
+        Change::SetLayer {
+            index: at,
+            before,
+            after,
+        } => FileStep::SetLayer {
+            index: index(at),
+            before: native::layer_to_file(before),
+            after: native::layer_to_file(after),
         },
     }
 }
@@ -429,6 +457,22 @@ fn step_from_file(file: FileStep) -> Option<Step> {
             page: index(page),
             bookmarked,
         },
+        FileStep::AddLayer { layer } => Change::AddLayer {
+            layer: native::layer_from_file(layer)?,
+        },
+        FileStep::RemoveLayer { index: at, layer } => Change::RemoveLayer {
+            index: index(at),
+            layer: native::layer_from_file(layer)?,
+        },
+        FileStep::SetLayer {
+            index: at,
+            before,
+            after,
+        } => Change::SetLayer {
+            index: index(at),
+            before: native::layer_from_file(before)?,
+            after: native::layer_from_file(after)?,
+        },
     };
     Some(Step::Change(change))
 }
@@ -471,6 +515,7 @@ mod tests {
             y: 2.0,
             width: 100.0,
             markdown: "# Hi".to_owned(),
+            layer: 0,
         };
         let index = document.add_text(0, text.clone());
         document.set_text(
@@ -486,6 +531,14 @@ mod tests {
         document.remove_page(1);
         document.remove_text(0, 0);
         document.set_bookmark(0, true);
+        let layer = document.add_layer();
+        document.set_layer(
+            layer,
+            kritzel_core::Layer {
+                name: Some("Top".to_owned()),
+                visible: false,
+            },
+        );
         let steps = document.take_steps();
         (path, document, steps)
     }

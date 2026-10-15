@@ -71,6 +71,14 @@ pub fn new(notebook: &Rc<Notebook>, on_activate: impl Fn(usize) + 'static) -> gt
                     list.append(&row_content(&notebook, index, scale_factor));
                 }
             }
+            // Every preview may look different.
+            Changed::Layers => {
+                for index in 0..notebook.document.borrow().pages().len() {
+                    if let Some(row) = list.row_at_index(index as i32) {
+                        row.set_child(Some(&row_content(&notebook, index, scale_factor)));
+                    }
+                }
+            }
         }
     });
 

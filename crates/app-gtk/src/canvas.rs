@@ -985,6 +985,7 @@ mod imp {
                             y,
                             width: room.clamp(MIN_TEXT_BOX_WIDTH, TEXT_BOX_WIDTH),
                             markdown: String::new(),
+                            layer: 0,
                         };
                         (None, new)
                     }

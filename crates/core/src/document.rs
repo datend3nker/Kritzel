@@ -61,6 +61,27 @@ pub struct TextBox {
     /// text.
     pub width: f32,
     pub markdown: String,
+    /// Index of the layer the text box is on, see `Document::layers`.
+    pub layer: usize,
+}
+
+/// A layer of a document: a sheet across all pages that strokes and text
+/// boxes lie on. Later layers lie on top; hidden ones are not drawn and
+/// cannot be erased or selected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layer {
+    /// The name the user gave it; without one, the app numbers layers.
+    pub name: Option<String>,
+    pub visible: bool,
+}
+
+impl Default for Layer {
+    fn default() -> Self {
+        Self {
+            name: None,
+            visible: true,
+        }
+    }
 }
 
 /// One page of a document with everything written on it.
@@ -130,6 +151,8 @@ pub struct Document {
     /// pages. Kept inside the notebook so it stays complete when the
     /// original file is gone.
     pdfs: Vec<Arc<[u8]>>,
+    /// The layers, from bottom to top; always at least one.
+    layers: Vec<Layer>,
     /// Changes that can be undone, the most recent last.
     undo: Vec<Change>,
     /// Undone changes that can be redone, the most recently undone last.
@@ -201,6 +224,17 @@ pub enum Change {
     },
     /// The page at `page` was bookmarked, or its bookmark removed.
     SetBookmark { page: usize, bookmarked: bool },
+    /// A layer was added on top.
+    AddLayer { layer: Layer },
+    /// The empty layer at `index` was removed; layers above moved down.
+    RemoveLayer { index: usize, layer: Layer },
+    /// The layer at `index` changed from `before` to `after`: its name or
+    /// whether it is shown.
+    SetLayer {
+        index: usize,
+        before: Layer,
+        after: Layer,
+    },
 }
 
 /// What undo or redo changed, so a view knows what to update.
@@ -213,6 +247,9 @@ pub enum Changed {
     /// Strokes or text on the page at this index changed. An endless page
     /// may have grown.
     Page(usize),
+    /// The layers changed: added, removed, renamed or shown or hidden.
+    /// Every page may look different.
+    Layers,
 }
 
 impl Document {
@@ -239,6 +276,7 @@ impl Document {
         Self {
             pages: vec![page],
             pdfs: Vec::new(),
+            layers: vec![Layer::default()],
             undo: Vec::new(),
             redo: Vec::new(),
             steps: None,
@@ -263,13 +301,96 @@ impl Document {
         if pages.is_empty() || !backgrounds_exist {
             return None;
         }
+        // Enough layers for what lies on the pages.
+        let layer_count = pages
+            .iter()
+            .flat_map(|page| {
+                let strokes = page.strokes.iter().map(|stroke| stroke.layer);
+                strokes.chain(page.texts.iter().map(|text| text.layer))
+            })
+            .max()
+            .map_or(1, |highest| highest + 1);
         Some(Self {
             pages,
             pdfs,
+            layers: vec![Layer::default(); layer_count],
             undo: Vec::new(),
             redo: Vec::new(),
             steps: None,
         })
+    }
+
+    /// The document with `layers`, for example loaded from a file. `None`
+    /// if they are fewer than the layers its strokes and text boxes are
+    /// on, or none at all.
+    pub fn with_layers(mut self, layers: Vec<Layer>) -> Option<Self> {
+        if layers.len() < self.layers.len() {
+            return None;
+        }
+        self.layers = layers;
+        Some(self)
+    }
+
+    /// The layers, from bottom to top.
+    pub fn layers(&self) -> &[Layer] {
+        &self.layers
+    }
+
+    /// Adds an empty, visible layer on top and returns its index.
+    pub fn add_layer(&mut self) -> usize {
+        self.record(Change::AddLayer {
+            layer: Layer::default(),
+        });
+        self.layers.len() - 1
+    }
+
+    /// Whether nothing lies on the layer at `index`, on any page.
+    pub fn layer_is_empty(&self, index: usize) -> bool {
+        self.pages.iter().all(|page| {
+            page.strokes.iter().all(|stroke| stroke.layer != index)
+                && page.texts.iter().all(|text| text.layer != index)
+        })
+    }
+
+    /// Removes the layer at `index`. Returns `false`, and changes nothing,
+    /// if something lies on it or it is the only one.
+    ///
+    /// Panics if there is no such layer.
+    pub fn remove_layer(&mut self, index: usize) -> bool {
+        let layer = self.layers[index].clone();
+        if self.layers.len() == 1 || !self.layer_is_empty(index) {
+            return false;
+        }
+        self.record(Change::RemoveLayer { index, layer });
+        true
+    }
+
+    /// Replaces the layer at `index` with `layer`: renames it, or shows or
+    /// hides it. Does nothing if they are the same.
+    ///
+    /// Panics if there is no such layer.
+    pub fn set_layer(&mut self, index: usize, layer: Layer) {
+        let before = self.layers[index].clone();
+        if before != layer {
+            self.record(Change::SetLayer {
+                index,
+                before,
+                after: layer,
+            });
+        }
+    }
+
+    /// Moves every layer number from `from` on by `by`, after a layer was
+    /// added or removed below them.
+    fn renumber_layers(&mut self, from: usize, by: isize) {
+        for page in &mut self.pages {
+            let strokes = page.strokes.iter_mut().map(|stroke| &mut stroke.layer);
+            for layer in strokes.chain(page.texts.iter_mut().map(|text| &mut text.layer)) {
+                if *layer >= from {
+                    *layer = layer.saturating_add_signed(by);
+                }
+            }
+        }
     }
 
     /// The attached PDF files, see `Background`.
@@ -507,10 +628,25 @@ impl Document {
                     && page
                         .background
                         .is_none_or(|background| background.pdf < self.pdfs.len())
+                    && page
+                        .strokes
+                        .iter()
+                        .all(|stroke| stroke.layer < self.layers.len())
+                    && page.texts.iter().all(|text| text.layer < self.layers.len())
             }
-            Change::AddStroke { page: index, .. }
-            | Change::AddText { page: index, .. }
-            | Change::SetBookmark { page: index, .. } => *index < page_count,
+            Change::AddStroke {
+                page: index,
+                stroke,
+            } => *index < page_count && stroke.layer < self.layers.len(),
+            Change::AddText { page: index, text } => {
+                *index < page_count && text.layer < self.layers.len()
+            }
+            Change::SetBookmark { page: index, .. } => *index < page_count,
+            Change::AddLayer { .. } => true,
+            Change::RemoveLayer { index, .. } => {
+                self.layers.len() > 1 && *index < self.layers.len() && self.layer_is_empty(*index)
+            }
+            Change::SetLayer { index, .. } => *index < self.layers.len(),
             Change::RemoveStrokes { page, removed } => {
                 // Removed back to front, each index in the document before.
                 *page < page_count
@@ -618,6 +754,19 @@ impl Document {
                 self.pages[*page].bookmarked = *bookmarked;
                 Changed::Page(*page)
             }
+            Change::AddLayer { layer } => {
+                self.layers.push(layer.clone());
+                Changed::Layers
+            }
+            Change::RemoveLayer { index, .. } => {
+                self.layers.remove(*index);
+                self.renumber_layers(*index + 1, -1);
+                Changed::Layers
+            }
+            Change::SetLayer { index, after, .. } => {
+                self.layers[*index] = after.clone();
+                Changed::Layers
+            }
         }
     }
 
@@ -673,6 +822,19 @@ impl Document {
             Change::SetBookmark { page, bookmarked } => {
                 self.pages[*page].bookmarked = !bookmarked;
                 Changed::Page(*page)
+            }
+            Change::AddLayer { .. } => {
+                self.layers.pop();
+                Changed::Layers
+            }
+            Change::RemoveLayer { index, layer } => {
+                self.renumber_layers(*index, 1);
+                self.layers.insert(*index, layer.clone());
+                Changed::Layers
+            }
+            Change::SetLayer { index, before, .. } => {
+                self.layers[*index] = before.clone();
+                Changed::Layers
             }
         }
     }
@@ -773,6 +935,57 @@ mod tests {
         document.undo();
         assert!(!document.pages()[0].bookmarked);
         assert!(!document.can_undo());
+    }
+
+    #[test]
+    fn layers_can_be_added_changed_and_removed() {
+        let mut document = Document::new(PageSize::A4);
+        let top = document.add_layer();
+        assert_eq!(top, 1);
+        let mut stroke = stroke_down_to(100.0);
+        stroke.layer = 1;
+        document.add_stroke(0, stroke);
+        // Not empty, so it stays.
+        assert!(!document.remove_layer(1));
+        document.set_layer(
+            1,
+            Layer {
+                name: Some("Ink".to_owned()),
+                visible: false,
+            },
+        );
+        assert!(!document.layers()[1].visible);
+        document.undo();
+        assert!(document.layers()[1].visible);
+
+        // Removing an empty layer below moves the ink down with its layer.
+        let mut document = Document::new(PageSize::A4);
+        document.add_layer();
+        let mut stroke = stroke_down_to(100.0);
+        stroke.layer = 1;
+        document.add_stroke(0, stroke);
+        assert!(document.remove_layer(0));
+        assert_eq!(document.pages()[0].strokes[0].layer, 0);
+        document.undo();
+        assert_eq!(document.pages()[0].strokes[0].layer, 1);
+        assert_eq!(document.layers().len(), 2);
+    }
+
+    #[test]
+    fn loaded_documents_get_enough_layers() {
+        let mut page = Page::new(PageSize::A4);
+        let mut stroke = stroke_down_to(10.0);
+        stroke.layer = 2;
+        page.strokes.push(stroke);
+        let document = Document::from_pages(vec![page]).unwrap();
+        assert_eq!(document.layers().len(), 3);
+        assert!(
+            document
+                .clone()
+                .with_layers(vec![Layer::default()])
+                .is_none()
+        );
+        assert!(document.with_layers(vec![Layer::default(); 4]).is_some());
     }
 
     #[test]
@@ -1045,6 +1258,7 @@ mod tests {
             y: 20.0,
             width: 200.0,
             markdown: markdown.to_owned(),
+            layer: 0,
         }
     }
 

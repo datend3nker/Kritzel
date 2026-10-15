@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kritzel_core::{
-    Background, Brush, Color, Document, Page, PageSize, Paper, Stroke, StrokePoint, TextBox,
+    Background, Brush, Color, Document, Layer, Page, PageSize, Paper, Stroke, StrokePoint, TextBox,
 };
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
@@ -98,6 +98,38 @@ struct FileDocument {
     /// and so on. Missing in files from before PDF import.
     #[serde(default)]
     pdfs: u32,
+    /// The layers, bottom first. Missing in files from before layers; then
+    /// there are as many as strokes and text boxes use.
+    #[serde(default)]
+    layers: Vec<FileLayer>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub(crate) struct FileLayer {
+    #[serde(default)]
+    name: Option<String>,
+    visible: bool,
+}
+
+/// Most layers a notebook may have; more mean a broken file.
+const MAX_LAYERS: usize = 1024;
+
+pub(crate) fn layer_to_file(layer: &Layer) -> FileLayer {
+    FileLayer {
+        name: layer.name.clone(),
+        visible: layer.visible,
+    }
+}
+
+/// The layer, or `None` if its name is too long.
+pub(crate) fn layer_from_file(file: FileLayer) -> Option<Layer> {
+    if file.name.as_ref().is_some_and(|name| name.len() > 1024) {
+        return None;
+    }
+    Some(Layer {
+        name: file.name,
+        visible: file.visible,
+    })
 }
 
 #[derive(Serialize, Deserialize)]
@@ -130,6 +162,9 @@ pub(crate) struct FileText {
     y: f32,
     width: f32,
     markdown: String,
+    /// Missing in files from before layers.
+    #[serde(default)]
+    layer: u32,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -156,6 +191,9 @@ pub(crate) struct FileStroke {
     /// x, y, pressure and milliseconds since the stroke started. A tuple
     /// instead of a map keeps files small: strokes have many points.
     points: Vec<(f32, f32, f32, u32)>,
+    /// Missing in files from before layers.
+    #[serde(default)]
+    layer: u32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -358,6 +396,7 @@ fn to_file(document: &Document, generation: u64) -> FileDocument {
         generation,
         pages: document.pages().iter().map(page_to_file).collect(),
         pdfs: document.pdfs().len() as u32,
+        layers: document.layers().iter().map(layer_to_file).collect(),
     }
 }
 
@@ -393,6 +432,7 @@ pub(crate) fn text_to_file(text: &TextBox) -> FileText {
         y: text.y,
         width: text.width,
         markdown: text.markdown.clone(),
+        layer: text.layer as u32,
     }
 }
 
@@ -405,6 +445,7 @@ pub(crate) fn stroke_to_file(stroke: &Stroke) -> FileStroke {
         color: [stroke.color.red, stroke.color.green, stroke.color.blue],
         width: stroke.width,
         started_at_ms: stroke.started_at_ms,
+        layer: stroke.layer as u32,
         points: stroke
             .points
             .iter()
@@ -424,8 +465,23 @@ fn from_file(file: FileDocument, pdfs: Vec<Arc<[u8]>>) -> Result<Document, LoadE
             page_from_file(page).ok_or_else(|| damaged(format!("page {number} is invalid")))
         })
         .collect::<Result<_, _>>()?;
-    Document::from_parts(pages, pdfs)
-        .ok_or_else(|| damaged("no pages, or a page shows a PDF that is missing"))
+    let document = Document::from_parts(pages, pdfs)
+        .ok_or_else(|| damaged("no pages, or a page shows a PDF that is missing"))?;
+    if file.layers.is_empty() {
+        return Ok(document);
+    }
+    if file.layers.len() > MAX_LAYERS {
+        return Err(damaged("too many layers"));
+    }
+    let layers = file
+        .layers
+        .into_iter()
+        .map(layer_from_file)
+        .collect::<Option<_>>()
+        .ok_or_else(|| damaged("a layer is invalid"))?;
+    document
+        .with_layers(layers)
+        .ok_or_else(|| damaged("strokes on layers that are missing"))
 }
 
 /// The page, or `None` if its size, a text box or a stroke is invalid.
@@ -483,18 +539,20 @@ pub(crate) fn text_from_file(file: FileText) -> Option<TextBox> {
         && file.y.is_finite()
         && file.width.is_finite()
         && file.width > 0.0
-        && file.markdown.len() <= MAX_TEXT_LENGTH;
+        && file.markdown.len() <= MAX_TEXT_LENGTH
+        && (file.layer as usize) < MAX_LAYERS;
     valid.then_some(TextBox {
         x: file.x,
         y: file.y,
         width: file.width,
         markdown: file.markdown,
+        layer: file.layer as usize,
     })
 }
 
 /// The stroke, or `None` if a number is not finite or out of range.
 pub(crate) fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
-    if !file.width.is_finite() || file.width < 0.0 {
+    if !file.width.is_finite() || file.width < 0.0 || file.layer as usize >= MAX_LAYERS {
         return None;
     }
     let [red, green, blue] = file.color;
@@ -504,6 +562,7 @@ pub(crate) fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
         FileBrush::Highlighter => Brush::Highlighter,
     };
     stroke.started_at_ms = file.started_at_ms;
+    stroke.layer = file.layer as usize;
     for (x, y, pressure, time_ms) in file.points {
         if !(x.is_finite() && y.is_finite() && pressure.is_finite()) {
             return None;
@@ -552,6 +611,7 @@ mod tests {
                 y: 30.0,
                 width: 200.0,
                 markdown: "# Notes\n- one".to_owned(),
+                layer: 0,
             },
         );
         document
@@ -613,6 +673,7 @@ mod tests {
             generation: 0,
             pages: Vec::new(),
             pdfs: 0,
+            layers: Vec::new(),
         });
         assert!(matches!(parse_document(&bytes), Err(LoadError::Damaged(_))));
     }
@@ -760,6 +821,44 @@ mod tests {
         let loaded = load(&path).unwrap();
         assert_eq!(loaded.pages(), document.pages());
         assert_eq!(loaded.pdfs(), document.pdfs());
+    }
+
+    #[test]
+    fn layers_are_saved_and_opened() {
+        let dir = TestDir::new("layers");
+        let path = dir.0.join("layers.kritzel");
+        let mut document = sample_document();
+        let top = document.add_layer();
+        document.set_layer(
+            top,
+            Layer {
+                name: Some("Answers".to_owned()),
+                visible: false,
+            },
+        );
+        let mut stroke = Stroke::new(1.0, Color::BLACK);
+        stroke.layer = top;
+        stroke.push(StrokePoint {
+            x: 1.0,
+            y: 1.0,
+            pressure: 1.0,
+            time_ms: 0,
+        });
+        document.add_stroke(0, stroke);
+        save(&document, 0, None, &path).unwrap();
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded.layers(), document.layers());
+        assert_eq!(loaded.pages(), document.pages());
+    }
+
+    #[test]
+    fn huge_layer_numbers_are_damaged() {
+        let mut file = to_file(&sample_document(), 0);
+        file.pages[0].strokes[0].layer = u32::MAX;
+        assert!(matches!(
+            parse_document(&cbor(&file)),
+            Err(LoadError::Damaged(_))
+        ));
     }
 
     #[test]

@@ -856,6 +856,16 @@ fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Change
         Changed::PageAdded(index) | Changed::PageRemoved(index) => {
             rebuild_pages_from(notebook, pages, index);
         }
+        // Showing or hiding a layer changes every page.
+        Changed::Layers => {
+            let mut child = pages.first_child();
+            while let Some(widget) = child {
+                if let Some(canvas) = widget.downcast_ref::<Canvas>() {
+                    canvas.redraw();
+                }
+                child = widget.next_sibling();
+            }
+        }
     }
     notebook.changed(changed);
 }

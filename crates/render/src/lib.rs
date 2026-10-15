@@ -589,6 +589,7 @@ mod tests {
             y: 10.0,
             width: 180.0,
             markdown: "# MMMM".to_owned(),
+            layer: 0,
         }]);
         let inked = (0..200)
             .flat_map(|x| (0..60).map(move |y| (x, y)))

@@ -357,6 +357,7 @@ mod tests {
                 y: 10.0,
                 width: 180.0,
                 markdown: "# MMMMMMMM".to_owned(),
+                layer: 0,
             },
         );
         let exported = PdfFile::open(&export(&document).unwrap()).unwrap();
