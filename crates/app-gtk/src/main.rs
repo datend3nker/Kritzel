@@ -33,7 +33,8 @@ const GETTEXT_DOMAIN: &str = "kritzel";
 
 /// Where the compiled translations are. Set by `build.rs`: during
 /// development it points to the translations compiled by the build, packages
-/// set it to their install directory.
+/// set it to their install directory. A relative path is resolved against
+/// the directory of the executable, see `locale_dir`.
 const LOCALE_DIR: &str = env!("KRITZEL_LOCALEDIR");
 
 /// Version shown in the About dialog and the debug report: the package
@@ -73,7 +74,7 @@ fn init_translations() {
         gettextrs::setlocale(gettextrs::LocaleCategory::LcAll, "");
     }
 
-    if let Err(error) = gettextrs::bindtextdomain(GETTEXT_DOMAIN, LOCALE_DIR) {
+    if let Err(error) = gettextrs::bindtextdomain(GETTEXT_DOMAIN, locale_dir()) {
         glib::g_warning!("kritzel", "Could not bind translations: {error}");
     }
     if let Err(error) = gettextrs::bind_textdomain_codeset(GETTEXT_DOMAIN, "UTF-8") {
@@ -81,6 +82,25 @@ fn init_translations() {
     }
     if let Err(error) = gettextrs::textdomain(GETTEXT_DOMAIN) {
         glib::g_warning!("kritzel", "Could not select translations: {error}");
+    }
+}
+
+/// `LOCALE_DIR` as an absolute path.
+///
+/// On Linux, packages install to a fixed prefix and set an absolute path.
+/// On Windows, users choose where Kritzel is installed, so the package sets
+/// a path relative to the executable, such as `../share/locale`.
+fn locale_dir() -> std::path::PathBuf {
+    let dir = std::path::Path::new(LOCALE_DIR);
+    if dir.is_absolute() {
+        return dir.to_path_buf();
+    }
+    match std::env::current_exe() {
+        Ok(exe) => exe.parent().unwrap_or(&exe).join(dir),
+        Err(error) => {
+            glib::g_warning!("kritzel", "Could not find the executable: {error}");
+            dir.to_path_buf()
+        }
     }
 }
 
