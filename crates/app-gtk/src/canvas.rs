@@ -602,11 +602,17 @@ mod imp {
                 )
             });
             let mut state = self.state.borrow_mut();
+            // Without a raster before and after there is nothing to draw
+            // again. Drawing would only ask for another raster, see
+            // `snapshot`, and fail the same way, over and over.
+            let changed = state.raster.is_some() || raster.is_some();
             state.area = raster.as_ref().and(area);
             state.raster = raster;
             state.texture = None;
             drop(state);
-            self.redraw();
+            if changed {
+                self.redraw();
+            }
         }
 
         /// Whether the raster holds everything of the page in view.
