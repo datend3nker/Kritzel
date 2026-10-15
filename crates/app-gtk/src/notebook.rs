@@ -62,9 +62,10 @@ pub fn save_all() {
     }
 }
 
-/// Smallest and largest zoom. The upper limit keeps memory in check: every
-/// page holds a pixel buffer of its full size on screen (about 32 MB for A4
-/// at zoom 2 on a HiDPI screen) until `render` gets a tile cache.
+/// Smallest and largest zoom. Ink is drawn only for the part of a page in
+/// view, but a PDF background is still rendered for the whole page (about
+/// 32 MB for A4 at zoom 2 on a HiDPI screen); the upper limit keeps that in
+/// check.
 const MIN_ZOOM: f64 = 0.5;
 const MAX_ZOOM: f64 = 2.0;
 
@@ -532,14 +533,13 @@ pub fn new(
         let scrolled = scrolled.clone();
         move |_| {
             make_room_at_end(&notebook, &pages, &scrolled);
-            let mut child = pages.first_child();
-            while let Some(widget) = child {
-                if let Some(canvas) = widget.downcast_ref::<Canvas>() {
-                    canvas.refresh_background();
-                }
-                child = widget.next_sibling();
-            }
+            update_pages_in_view(&pages);
         }
+    });
+    // Zoomed in, pages also scroll sideways.
+    scrolled.hadjustment().connect_value_changed({
+        let pages = pages.clone();
+        move |_| update_pages_in_view(&pages)
     });
     let content = gtk::Overlay::builder().child(&scrolled).build();
     content.add_overlay(&selection_bar(&notebook));
@@ -888,6 +888,19 @@ fn current_page(pages: &gtk::Box, scrolled: &gtk::ScrolledWindow) -> usize {
         child = widget.next_sibling();
     }
     closest.0
+}
+
+/// Lets every page draw what came into view after scrolling: its part of
+/// the page, and its PDF background.
+fn update_pages_in_view(pages: &gtk::Box) {
+    let mut child = pages.first_child();
+    while let Some(widget) = child {
+        if let Some(canvas) = widget.downcast_ref::<Canvas>() {
+            canvas.update_area();
+            canvas.refresh_background();
+        }
+        child = widget.next_sibling();
+    }
 }
 
 /// Grows an endless last page when the bottom of the view comes within half

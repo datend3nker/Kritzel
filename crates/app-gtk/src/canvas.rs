@@ -81,6 +81,12 @@ impl Canvas {
         self.imp().refresh_background();
     }
 
+    /// Draws the page again for the part that came into view, if the
+    /// raster does not hold it yet. Call after scrolling.
+    pub fn update_area(&self) {
+        self.imp().update_area();
+    }
+
     /// Forgets the lasso selection on this page.
     pub fn clear_selection(&self) {
         self.imp().clear_selection();
@@ -177,6 +183,10 @@ mod imp {
         /// The page size the widget last got its size for. An endless page
         /// grows; then the widget needs a new size.
         allocated_for: Option<PageSize>,
+        /// The part of the widget the raster holds, in logical pixels.
+        /// Only what is in view and a screen around it is drawn, so long
+        /// pages and high zoom need little memory (roadmap E19.1).
+        area: Option<graphene::Rect>,
         /// The raster as a texture GTK can show. Reset whenever the raster
         /// changes and rebuilt on the next frame.
         texture: Option<gdk::Texture>,
@@ -341,20 +351,8 @@ mod imp {
         fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
             self.parent_size_allocate(width, height, baseline);
 
-            let scale = self.obj().scale_factor();
-            let zoom = self.notebook().zoom.get();
-            // Points on the page to device pixels: zoom to logical pixels,
-            // then the screen's scale factor to device pixels.
-            let raster = Raster::new(
-                (width * scale) as u32,
-                (height * scale) as u32,
-                (f64::from(scale) * zoom) as f32,
-            );
-            let mut state = self.state.borrow_mut();
-            state.raster = raster;
-            state.allocated_for = Some(self.page_size());
-            drop(state);
-            self.redraw();
+            self.state.borrow_mut().allocated_for = Some(self.page_size());
+            self.rebuild_raster();
             self.schedule_background();
             // Popovers are placed by their parent.
             if let Some(editor) = &self.state.borrow().editor {
@@ -363,16 +361,26 @@ mod imp {
         }
 
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            // While being laid out the first time, the page may not know
+            // yet where it is in view; drawing knows, and asks for the
+            // right raster once it is done.
+            if !self.raster_covers_view() {
+                glib::idle_add_local_once(glib::clone!(
+                    #[weak(rename_to = canvas)]
+                    self.obj(),
+                    move || canvas.imp().update_area()
+                ));
+            }
             let mut state = self.state.borrow_mut();
             let state = &mut *state;
-            let Some(raster) = &state.raster else {
+            let (Some(raster), Some(area)) = (&state.raster, state.area) else {
                 return;
             };
             let texture = state.texture.get_or_insert_with(|| texture_from(raster));
+            snapshot.append_texture(texture, &area);
 
             let obj = self.obj();
             let bounds = graphene::Rect::new(0.0, 0.0, obj.width() as f32, obj.height() as f32);
-            snapshot.append_texture(texture, &bounds);
 
             // The lasso and the selection frame are part of the interface,
             // not of the page, so they are drawn by GTK on top.
@@ -439,7 +447,7 @@ mod imp {
                     return;
                 }
                 if let Some(image) = &state.background {
-                    raster.draw_background(&image.pixels, image.width, image.height);
+                    raster.draw_background(&image.pixels, image.width, image.height, page.size);
                 }
                 raster.draw_paper(page.size, page.paper);
                 let erased = state.erased.as_deref().unwrap_or_default();
@@ -515,15 +523,14 @@ mod imp {
             else {
                 return;
             };
-            let Some(size) = self
-                .state
-                .borrow()
-                .raster
-                .as_ref()
-                .map(|raster| (raster.width(), raster.height()))
-            else {
+            // The whole page at the screen's resolution; the raster may hold
+            // only part of it.
+            let obj = self.obj();
+            let scale = obj.scale_factor();
+            let size = ((obj.width() * scale) as u32, (obj.height() * scale) as u32);
+            if size.0 == 0 || size.1 == 0 {
                 return;
-            };
+            }
             let current = self
                 .state
                 .borrow()
@@ -541,6 +548,82 @@ mod imp {
             let image = pdf.render_page(background.page, size.0, size.1);
             self.state.borrow_mut().background = image;
             self.redraw();
+        }
+
+        /// The part of the widget to draw: what is in view, with `margin`
+        /// logical pixels around it, within the widget. `None` if nothing of
+        /// it is near the view.
+        fn visible_area(&self, margin: f32) -> Option<graphene::Rect> {
+            let canvas = self.obj();
+            let scrolled = canvas
+                .ancestor(gtk::ScrolledWindow::static_type())
+                .and_downcast::<gtk::ScrolledWindow>()?;
+            let origin = scrolled.compute_point(&*canvas, &graphene::Point::new(0.0, 0.0))?;
+            let view = graphene::Rect::new(
+                origin.x() - margin,
+                origin.y() - margin,
+                scrolled.width() as f32 + 2.0 * margin,
+                scrolled.height() as f32 + 2.0 * margin,
+            );
+            let widget =
+                graphene::Rect::new(0.0, 0.0, canvas.width() as f32, canvas.height() as f32);
+            let area = view.intersection(&widget)?;
+            // Whole pixels, so the raster lines up with the screen.
+            let left = area.x().floor();
+            let top = area.y().floor();
+            let width = (area.x() + area.width()).ceil() - left;
+            let height = (area.y() + area.height()).ceil() - top;
+            // Less than a pixel cannot get a raster; it counts as out of view.
+            (width >= 1.0 && height >= 1.0).then(|| graphene::Rect::new(left, top, width, height))
+        }
+
+        /// Makes a raster for the part of the page in view and a screen
+        /// around it, and draws the page into it; pages far from the view
+        /// get none.
+        fn rebuild_raster(&self) {
+            let margin = self
+                .obj()
+                .ancestor(gtk::ScrolledWindow::static_type())
+                .map_or(0.0, |scrolled| scrolled.height() as f32);
+            let area = self.visible_area(margin);
+            let scale = self.obj().scale_factor();
+            let zoom = self.notebook().zoom.get();
+            // Points on the page to device pixels: zoom to logical pixels,
+            // then the screen's scale factor to device pixels.
+            let raster = area.and_then(|area| {
+                Raster::for_area(
+                    (area.width() as i32 * scale) as u32,
+                    (area.height() as i32 * scale) as u32,
+                    (f64::from(scale) * zoom) as f32,
+                    (
+                        (f64::from(area.x()) / zoom) as f32,
+                        (f64::from(area.y()) / zoom) as f32,
+                    ),
+                )
+            });
+            let mut state = self.state.borrow_mut();
+            state.area = raster.as_ref().and(area);
+            state.raster = raster;
+            state.texture = None;
+            drop(state);
+            self.redraw();
+        }
+
+        /// Whether the raster holds everything of the page in view.
+        fn raster_covers_view(&self) -> bool {
+            let held = self.state.borrow().area;
+            match (self.visible_area(0.0), held) {
+                (None, _) => true,
+                (Some(needed), Some(held)) => held.contains_rect(&needed),
+                (Some(_), None) => false,
+            }
+        }
+
+        /// See `Canvas::update_area`.
+        pub(super) fn update_area(&self) {
+            if !self.raster_covers_view() {
+                self.rebuild_raster();
+            }
         }
 
         /// Whether any part of the page is inside the visible part of the

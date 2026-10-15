@@ -414,8 +414,10 @@ use pleasant and come before recognition, which needs larger decisions.
 
 **Tickets:**
 
-- [ ] **E19.1** Draw pages in tiles and only the visible ones · `feature` `render` `app-gtk`
-  - Today each page is one picture of its full size.
+- [x] **E19.1** Draw pages in tiles and only the visible ones · `feature` `render` `app-gtk`
+  - Each page draws only the part in view and a screen around it, again
+    after scrolling; pages far away hold no pixels. PDF backgrounds are
+    still rendered for the whole page.
 - [x] **E19.2** Grow an endless page while scrolling down · `feature` `app-gtk`
 
 ---
