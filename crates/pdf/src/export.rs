@@ -5,6 +5,7 @@
 //! vectors, in the same order and with the same shapes as on screen. Text
 //! boxes are glyph outlines, so their text cannot be selected (ADR 0010).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use hayro::hayro_syntax::Pdf;
@@ -76,10 +77,32 @@ fn draw_page(surface: &mut Surface, page: &Page, layers: &[Layer], pdfs: &[Optio
     }
     draw_paper(surface, page.size, page.paper);
 
-    let shown = |layer: usize| kritzel_core::shown(layers, layer);
-    let strokes = page.strokes.iter().filter(|stroke| shown(stroke.layer));
-    // In the same order as `render`. Each run of highlighters is multiplied
-    // with what lies below it, so it marks the ink without covering it.
+    // Layer by layer from the bottom, in the same order as `render`: in each
+    // layer its strokes, then its text boxes.
+    let in_use: BTreeSet<usize> = page
+        .strokes
+        .iter()
+        .map(|stroke| stroke.layer)
+        .chain(page.texts.iter().map(|text| text.layer))
+        .collect();
+    for layer in in_use {
+        if !kritzel_core::shown(layers, layer) {
+            continue;
+        }
+        draw_strokes(
+            surface,
+            page.strokes.iter().filter(|stroke| stroke.layer == layer),
+        );
+        for text in page.texts.iter().filter(|text| text.layer == layer) {
+            draw_text(surface, text);
+        }
+    }
+}
+
+/// Draws `strokes` of one layer, highlighters first. Each run of
+/// highlighters is multiplied with what lies below it, so it marks the ink
+/// without covering it.
+fn draw_strokes<'a>(surface: &mut Surface, strokes: impl IntoIterator<Item = &'a Stroke>) {
     let mut highlighting = false;
     for stroke in kritzel_ink::drawing_order(strokes) {
         let highlighter = stroke.brush == Brush::Highlighter;
@@ -99,9 +122,6 @@ fn draw_page(surface: &mut Surface, page: &Page, layers: &[Layer], pdfs: &[Optio
     }
     if highlighting {
         surface.pop();
-    }
-    for text in page.texts.iter().filter(|text| shown(text.layer)) {
-        draw_text(surface, text);
     }
 }
 

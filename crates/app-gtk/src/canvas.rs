@@ -459,11 +459,7 @@ mod imp {
                     .strokes
                     .iter()
                     .enumerate()
-                    .filter(|(index, stroke)| {
-                        document.layer_shown(stroke.layer)
-                            && !erased.contains(index)
-                            && !dragged(index)
-                    })
+                    .filter(|(index, _)| !erased.contains(index) && !dragged(index))
                     .map(|(_, stroke)| stroke);
                 let moved: Vec<Stroke> = match state.drag {
                     Some(Drag {
@@ -475,7 +471,6 @@ mod imp {
                         .collect(),
                     None => Vec::new(),
                 };
-                raster.draw_strokes(kept.chain(&moved).chain(&state.current));
                 let mut texts = page.texts.clone();
                 match (&state.text_drag, &state.editor) {
                     (Some(drag), _) if drag.moved() => texts[drag.index] = drag.result(),
@@ -495,8 +490,11 @@ mod imp {
                     }
                     _ => {}
                 }
-                texts.retain(|text| document.layer_shown(text.layer));
-                raster.draw_texts(&texts);
+                raster.draw_layers(
+                    document.layers(),
+                    kept.chain(&moved).chain(&state.current),
+                    &texts,
+                );
             }
             state.texture = None;
             self.obj().queue_draw();
@@ -957,7 +955,9 @@ mod imp {
             let (index, text) = {
                 let document = self.document().borrow();
                 let page = &document.pages()[self.page_index.get()];
-                let hit = page.texts.iter().enumerate().rev().find(|(_, text)| {
+                // The box on top: on the highest layer, and of those the
+                // last one, as they are drawn.
+                let hit = page.texts.iter().enumerate().filter(|(_, text)| {
                     if !document.layer_shown(text.layer) {
                         return false;
                     }
@@ -968,6 +968,7 @@ mod imp {
                     (text.x..=text.x + text.width).contains(&x)
                         && (text.y..=text.y + height).contains(&y)
                 });
+                let hit = hit.max_by_key(|(index, text)| (text.layer, *index));
                 if let Some((index, text)) = hit {
                     // Moving the pen moves the box, or changes its width at
                     // the right edge; lifting it at once opens the editor.
