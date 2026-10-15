@@ -458,6 +458,38 @@ use pleasant and come before recognition, which needs larger decisions.
 - [ ] **E12.2** Recognize handwritten text as a suggestion layer · `feature` `recognition`
 - [ ] **E12.3** Search in handwritten notes · `feature` `app-gtk`
 
+**Plan (draft, not yet an ADR):**
+
+- **Fully free and local.** Inference code, model weights and training data
+  must all be under free licenses compatible with GPL-3.0. Recognition runs
+  on the device, never in a cloud service. A model is out if any of the
+  three is unclear.
+- **Offline recognition first.** "Offline" means recognizing a rendered
+  image of the ink; "online" means recognizing the stroke sequence with
+  timestamps. Online would use the timestamps Kritzel already stores, but
+  the common training data (IAM-OnDB) is licensed for non-commercial use
+  only, so free online models are doubtful (not verified). Strokes stay
+  stored, so an online model can be added later.
+- **Pipeline:**
+  1. `ink` groups strokes into words and lines by distance and writing time.
+  2. `render` rasterizes a line as a grayscale image at the model's height.
+  3. `recognition` runs the model through ONNX on a background thread,
+     after a pause in writing, and caches results by a hash of the stroke
+     group. It shares the ONNX setup with E11.2. Runtime candidates:
+     `tract` (pure Rust, unsure it supports every operator) and `ort`
+     (onnxruntime, native library).
+  4. Results are a suggestion layer: text and confidence per stroke group,
+     stored in the notebook as derived data together with the model version,
+     so they can be dropped and recomputed.
+- **Search (E12.3)** reads this index. **Converting (E12.2)** turns strokes
+  into a text box only when the user accepts, as one undoable change.
+- **Models are not in the repository.** They are downloaded on request or
+  shipped as a Flatpak extension.
+- **E12.1 starts with a spike:** export line images from real German notes
+  and compare 2–3 candidates by character error rate. Candidates to check
+  (licenses of weights and data not verified): TrOCR (MIT code), Kraken
+  (Apache-2.0), PyLaia (MIT).
+
 ---
 
 ## Later
