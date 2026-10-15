@@ -4,13 +4,14 @@ How to get a machine ready to build Kritzel. Tested on **Ubuntu 26.04 LTS**.
 
 ## Ubuntu
 
-Install the build tools, the GTK4 and libadwaita development files, gettext
-for translations, and `rustup` to manage the Rust toolchain:
+Install the build tools, the GTK4 and libadwaita development files,
+GtkSourceView and libspelling for spell checking in text boxes, gettext for
+translations, and `rustup` to manage the Rust toolchain:
 
 ```sh
 sudo apt update
 sudo apt install build-essential pkg-config git gettext \
-    libgtk-4-dev libadwaita-1-dev rustup
+    libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev libspelling-1-dev rustup
 ```
 
 The Rust version is pinned in `rust-toolchain.toml`. The first `cargo`

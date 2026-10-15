@@ -25,8 +25,12 @@ which are hard to get right in a custom widget.
   them on screen, the PDF export fills them in the PDF. Both draw the same
   shapes, sharp at every zoom.
 - While a text box is edited, the app shows a native GTK text field with
-  the Markdown source, so input methods, spell checking and accessibility
-  work as everywhere else. The page shows the formatted result.
+  the Markdown source, so input methods and accessibility work as
+  everywhere else. The page shows the formatted result.
+- GTK's plain text field has no spell checking, as testing showed. The
+  field is a GtkSourceView with libspelling (LGPL-2.1-or-later), which
+  underlines misspelled words and offers corrections. The live preview of
+  the field (`markdown_editor.rs`) uses its own tags beside libspelling's.
 
 ## Alternatives
 

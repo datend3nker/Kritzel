@@ -316,7 +316,7 @@ use pleasant and come before recognition, which needs larger decisions.
 
 **Tickets:**
 
-- [ ] **E14.1** Check spelling while typing in a text box · `feature` `app-gtk`
+- [x] **E14.1** Check spelling while typing in a text box · `feature` `app-gtk`
   - Needs `libspelling` and GtkSourceView 5 as new system libraries, also in
     development.md and the Flatpak manifest; decide first.
 - [x] **E14.2** Render tables, task lists, strikethrough, footnotes and links · `feature` `text`

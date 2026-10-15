@@ -19,10 +19,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Install GTK, libadwaita, gettext and the desktop file tools
+      - name: Install GTK, libadwaita, spell checking, gettext and the desktop file tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev gettext \
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev \
+            libgtksourceview-5-dev libspelling-1-dev gettext \
             appstream desktop-file-utils
 
       # Installs the version pinned in rust-toolchain.toml, with rustfmt and

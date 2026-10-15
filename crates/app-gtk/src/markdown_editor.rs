@@ -30,10 +30,11 @@ pub struct MarkdownEditor {
 /// Builds the text field with `markdown` in it, `width` logical pixels
 /// wide at least.
 pub fn new(markdown: &str, width: i32) -> MarkdownEditor {
-    let buffer = gtk::TextBuffer::new(None);
+    // A GtkSourceView buffer, since libspelling checks those.
+    let buffer = sourceview5::Buffer::new(None);
     create_tags(&buffer);
     buffer.set_text(markdown);
-    let view = gtk::TextView::builder()
+    let source_view = sourceview5::View::builder()
         .buffer(&buffer)
         .wrap_mode(gtk::WrapMode::WordChar)
         .top_margin(6)
@@ -41,6 +42,14 @@ pub fn new(markdown: &str, width: i32) -> MarkdownEditor {
         .left_margin(6)
         .right_margin(6)
         .build();
+    // Misspelled words are underlined; their context menu offers
+    // corrections and the language, which follows the user's locale.
+    let checker = libspelling::Checker::default();
+    let adapter = libspelling::TextBufferAdapter::new(&buffer, &checker);
+    source_view.set_extra_menu(Some(&adapter.menu_model()));
+    source_view.insert_action_group("spelling", Some(&adapter));
+    adapter.set_enabled(true);
+    let view = source_view.upcast::<gtk::TextView>();
     let source_mode = Rc::new(Cell::new(crate::settings::get().markdown_source_mode));
     let restyle = {
         let source_mode = source_mode.clone();
@@ -103,7 +112,13 @@ pub fn new(markdown: &str, width: i32) -> MarkdownEditor {
     MarkdownEditor { widget, view }
 }
 
-fn create_tags(buffer: &gtk::TextBuffer) {
+/// The tags of the preview, which `style` sets anew. Other tags, such as
+/// libspelling's for misspelled words, stay.
+const TAGS: [&str; 11] = [
+    "h1", "h2", "h3", "strong", "emphasis", "strike", "code", "math", "link", "mark", HIDDEN,
+];
+
+fn create_tags(buffer: &impl IsA<gtk::TextBuffer>) {
     let table = buffer.tag_table();
     let add = |tag: gtk::TextTag| {
         table.add(&tag);
@@ -151,6 +166,13 @@ fn create_tags(buffer: &gtk::TextBuffer) {
 /// byte ranges of the text.
 type Sign = (Range<usize>, Range<usize>);
 
+fn remove_tags(buffer: &gtk::TextBuffer) {
+    let (start, end) = (buffer.start_iter(), buffer.end_iter());
+    for tag in TAGS {
+        buffer.remove_tag_by_name(tag, &start, &end);
+    }
+}
+
 /// One piece of styling: a tag over a range of the text, in bytes.
 struct Styled {
     tag: &'static str,
@@ -163,7 +185,7 @@ fn style(view: &gtk::TextView, source_mode: bool) {
     let buffer = view.buffer();
     view.set_monospace(source_mode);
     if source_mode {
-        buffer.remove_all_tags(&buffer.start_iter(), &buffer.end_iter());
+        remove_tags(&buffer);
         return;
     }
     let text = buffer
@@ -174,7 +196,7 @@ fn style(view: &gtk::TextView, source_mode: bool) {
     let char_at = |byte: usize| text[..byte.min(text.len())].chars().count() as i32;
     let iter_at = |byte: usize| buffer.iter_at_offset(char_at(byte));
 
-    buffer.remove_all_tags(&buffer.start_iter(), &buffer.end_iter());
+    remove_tags(&buffer);
     for styled in &styles {
         buffer.apply_tag_by_name(
             styled.tag,

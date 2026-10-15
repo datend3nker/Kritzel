@@ -48,6 +48,9 @@ fn main() -> glib::ExitCode {
 
     let app = adw::Application::builder().application_id(APP_ID).build();
     app.connect_startup(|app| {
+        // Spell checking in text boxes needs this once GTK is set up,
+        // before any checker exists.
+        libspelling::init();
         install_css();
         add_app_actions(app);
         // Installed by packages, see `data/`; without it GTK falls back to

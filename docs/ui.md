@@ -84,7 +84,8 @@ The page takes up as much space as possible. Around it:
   like Obsidian: headings, emphasis, code, links and highlights look
   formatted, and their Markdown signs show only in the line with the
   cursor. A switch above the field changes to source mode, plain Markdown
-  in a monospace font; Kritzel keeps the choice. The page above shows the
+  in a monospace font; Kritzel keeps the choice. Misspelled words are
+  underlined in both; their context menu offers corrections. The page above shows the
   full result while typing. Dragging a text box
   moves it, dragging its right edge changes its width. The page shows the
   formatted text: besides headings, emphasis, lists and code also tables,
