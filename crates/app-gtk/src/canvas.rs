@@ -154,6 +154,9 @@ mod imp {
         /// GTK's event time of the first sample of `current`, to give every
         /// point its time since the stroke started.
         current_started_ms: u32,
+        /// Whether something shown lies above the layer of `current`, so
+        /// its newest piece cannot simply be drawn on top.
+        current_covered: bool,
         /// While the eraser is down: indices of the strokes it touched. They
         /// are hidden at once and removed from the document when the eraser
         /// lifts, so one eraser stroke is one undo step.
@@ -719,9 +722,14 @@ mod imp {
             };
             stroke.layer = self.notebook().layer.get();
             stroke.started_at_ms = now_ms();
+            let covered = {
+                let document = self.document().borrow();
+                covers(&document, self.page_index.get(), stroke.layer)
+            };
             let mut state = self.state.borrow_mut();
             state.current = Some(stroke);
             state.current_started_ms = sample.time_ms;
+            state.current_covered = covered;
             drop(state);
             self.add_point(sample);
         }
@@ -1210,7 +1218,7 @@ mod imp {
                 };
                 stroke.push(point);
                 match (&mut state.raster, stroke.brush) {
-                    (Some(raster), Brush::Pen) => {
+                    (Some(raster), Brush::Pen) if !state.current_covered => {
                         raster.draw_stroke_end(stroke);
                         state.texture = None;
                         true
@@ -1224,13 +1232,24 @@ mod imp {
             if drawn_piece {
                 self.obj().queue_draw();
             } else {
-                // A highlighter lies behind the ink, so the whole page is
-                // drawn again. Costlier than drawing the newest piece;
-                // whether it is fast enough is part of E2.4.
+                // A highlighter lies behind the ink, and ink below an upper
+                // layer lies behind that layer, so the whole page is drawn
+                // again. Costlier than drawing the newest piece; whether it
+                // is fast enough is part of E2.4.
                 self.redraw();
             }
         }
     }
+}
+
+/// Whether a stroke or text box on a shown layer above `layer` lies on the
+/// page at `page`, so ink on `layer` goes below it.
+fn covers(document: &kritzel_core::Document, page: usize, layer: usize) -> bool {
+    let page = &document.pages()[page];
+    let strokes = page.strokes.iter().map(|stroke| stroke.layer);
+    strokes
+        .chain(page.texts.iter().map(|text| text.layer))
+        .any(|other| other > layer && document.layer_shown(other))
 }
 
 /// Where the handle of a selection with `bounds` (in points) sits, in
@@ -1279,4 +1298,30 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kritzel_core::{Color, Document, Layer, PageSize, Stroke};
+
+    #[test]
+    fn only_shown_content_above_covers_new_ink() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_layer();
+        document.add_layer();
+        let mut stroke = Stroke::new(2.0, Color::BLACK);
+        stroke.layer = 1;
+        document.add_stroke(0, stroke);
+
+        assert!(covers(&document, 0, 0));
+        assert!(!covers(&document, 0, 1));
+        assert!(!covers(&document, 0, 2));
+        let hidden = Layer {
+            visible: false,
+            ..Layer::default()
+        };
+        document.set_layer(1, hidden);
+        assert!(!covers(&document, 0, 0));
+    }
 }
