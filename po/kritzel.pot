@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-15 09:55+0200\n"
+"POT-Creation-Date: 2026-10-15 17:29+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -108,6 +108,22 @@ msgstr ""
 msgid "All"
 msgstr ""
 
+#: crates/app-gtk/src/library.rs
+msgid "No Color"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Color"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Cancel"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Save"
+msgstr ""
+
 #. Translators: example tags, separated by commas.
 #: crates/app-gtk/src/library.rs
 msgid "exam, semester 3"
@@ -119,14 +135,6 @@ msgstr ""
 
 #: crates/app-gtk/src/library.rs
 msgid "Separate tags with commas."
-msgstr ""
-
-#: crates/app-gtk/src/library.rs
-msgid "Cancel"
-msgstr ""
-
-#: crates/app-gtk/src/library.rs
-msgid "Save"
 msgstr ""
 
 #. Translators: the name of a new notebook, also its file name.
@@ -320,6 +328,10 @@ msgid "Tags…"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs
+msgid "Color…"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
 msgid "Rename…"
 msgstr ""
 
@@ -353,6 +365,34 @@ msgstr ""
 
 #: crates/app-gtk/src/library.rs
 msgid "Favorite"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Blue"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Green"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Yellow"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Orange"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Red"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Purple"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Brown"
 msgstr ""
 
 #: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs

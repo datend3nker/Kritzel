@@ -16,6 +16,8 @@ use adw::gtk::{gdk, gio, glib};
 use adw::prelude::*;
 use gettextrs::gettext;
 use kritzel_core::{Background, Document, Page, PageSize, Paper};
+
+use crate::settings::LabelColor;
 use kritzel_io::native::LoadError;
 
 use crate::notebook;
@@ -137,7 +139,7 @@ pub fn page(
         path: path.clone(),
         monitor: RefCell::default(),
         refresh_timer: RefCell::default(),
-        tag_filter: RefCell::default(),
+        filter: RefCell::default(),
     });
     place.watch();
 
@@ -218,9 +220,16 @@ struct Place {
     monitor: RefCell<Option<gio::FileMonitor>>,
     /// A pending refresh after changes on disk, see `watch`.
     refresh_timer: RefCell<Option<glib::SourceId>>,
-    /// The tag whose folders and notebooks the top folder shows instead of
-    /// its content, if one is chosen.
-    tag_filter: RefCell<Option<String>>,
+    /// The tag or color whose folders and notebooks the top folder shows
+    /// instead of its content, if one is chosen.
+    filter: RefCell<Option<Filter>>,
+}
+
+/// What the library's top folder can be narrowed to.
+#[derive(Clone, PartialEq)]
+enum Filter {
+    Tag(String),
+    Color(LabelColor),
 }
 
 /// Tag of the page of the library's top folder, to go back to it.
@@ -309,6 +318,7 @@ impl Place {
         add("duplicate", true, |place, path| place.duplicate(path));
         add("favorite", true, |place, path| place.toggle_favorite(path));
         add("tags", true, |place, path| place.ask_tags(path));
+        add("color", true, |place, path| place.ask_color(path));
         add("export-pdf", true, |place, path| {
             place.export(path, notebook::ExportFormat::Pdf)
         });
@@ -396,24 +406,43 @@ impl Place {
             .margin_end(24)
             .spacing(6)
             .build();
-        // The top folder offers the tags as filters, then the favorites,
-        // both from anywhere in the library.
+        // The top folder offers the tags and colors as filters, then the
+        // favorites, all from anywhere in the library.
         let settings = crate::settings::get();
         let all_tags = settings.all_tags();
-        if self.path.len() == 1 && !all_tags.is_empty() {
-            column.append(&self.tag_buttons(&all_tags));
-            let filter = self.tag_filter.borrow().clone();
-            if let Some(tag) = filter.filter(|tag| all_tags.contains(tag)) {
-                let tagged = settings
-                    .tags
-                    .iter()
-                    .filter(|(path, tags)| tags.contains(&tag) && path.exists())
-                    .map(|(path, _)| kritzel_io::Entry {
+        let all_colors = settings.all_colors();
+        if self.path.len() == 1 && !(all_tags.is_empty() && all_colors.is_empty()) {
+            column.append(&self.filter_buttons(&all_tags, &all_colors));
+            let filter = self.filter.borrow().clone();
+            let chosen: Option<Vec<&PathBuf>> = match filter {
+                Some(Filter::Tag(tag)) if all_tags.contains(&tag) => Some(
+                    settings
+                        .tags
+                        .iter()
+                        .filter(|(_, tags)| tags.contains(&tag))
+                        .map(|(path, _)| path)
+                        .collect(),
+                ),
+                Some(Filter::Color(color)) if all_colors.contains(&color) => Some(
+                    settings
+                        .colors
+                        .iter()
+                        .filter(|(_, used)| **used == color)
+                        .map(|(path, _)| path)
+                        .collect(),
+                ),
+                _ => None,
+            };
+            if let Some(paths) = chosen {
+                let entries = paths
+                    .into_iter()
+                    .filter(|path| path.exists())
+                    .map(|path| kritzel_io::Entry {
                         name: notebook::file_title(path),
                         path: path.clone(),
                     })
                     .collect();
-                column.append(&self.grid(tagged));
+                column.append(&self.grid(entries));
                 return gtk::ScrolledWindow::builder()
                     .child(&column)
                     .build()
@@ -440,34 +469,102 @@ impl Place {
             .upcast()
     }
 
-    /// A button per tag; choosing one shows only what has the tag,
-    /// choosing it again shows everything.
-    fn tag_buttons(self: &Rc<Self>, tags: &[String]) -> gtk::FlowBox {
+    /// A button per tag and per color; choosing one shows only what has
+    /// it, choosing it again shows everything.
+    fn filter_buttons(self: &Rc<Self>, tags: &[String], colors: &[LabelColor]) -> gtk::FlowBox {
         let buttons = gtk::FlowBox::builder()
             .selection_mode(gtk::SelectionMode::None)
             .margin_top(12)
             .column_spacing(6)
             .row_spacing(6)
             .build();
-        let current = self.tag_filter.borrow().clone();
-        for tag in tags {
-            let button = gtk::ToggleButton::builder()
-                .label(format!("#{tag}"))
-                .active(current.as_ref() == Some(tag))
-                .css_classes(["pill", "small"])
-                .build();
+        let current = self.filter.borrow().clone();
+        let filters = colors
+            .iter()
+            .map(|&color| {
+                let button = color_swatch(color);
+                (button, Filter::Color(color))
+            })
+            .chain(tags.iter().map(|tag| {
+                let button = gtk::ToggleButton::builder()
+                    .label(format!("#{tag}"))
+                    .css_classes(["pill", "small"])
+                    .build();
+                (button, Filter::Tag(tag.clone()))
+            }));
+        for (button, filter) in filters {
+            button.set_active(current.as_ref() == Some(&filter));
             let place = Rc::downgrade(self);
-            let tag = tag.clone();
             button.connect_clicked(move |button| {
                 let Some(place) = place.upgrade() else {
                     return;
                 };
-                *place.tag_filter.borrow_mut() = button.is_active().then(|| tag.clone());
+                *place.filter.borrow_mut() = button.is_active().then(|| filter.clone());
                 place.refresh();
             });
             buttons.append(&button);
         }
         buttons
+    }
+
+    /// Asks for the color label of the folder or notebook at `path`.
+    fn ask_color(self: &Rc<Self>, path: &Path) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let current = crate::settings::get().colors.get(path).copied();
+        let choices = gtk::Box::builder()
+            .spacing(6)
+            .halign(gtk::Align::Center)
+            .build();
+        let none = gtk::ToggleButton::builder()
+            .icon_name("action-unavailable-symbolic")
+            .tooltip_text(gettext("No Color"))
+            .active(current.is_none())
+            .css_classes(["circular"])
+            .build();
+        choices.append(&none);
+        let swatches: Vec<(LabelColor, gtk::ToggleButton)> = LabelColor::ALL
+            .into_iter()
+            .map(|color| {
+                let swatch = color_swatch(color);
+                swatch.set_group(Some(&none));
+                swatch.set_active(current == Some(color));
+                choices.append(&swatch);
+                (color, swatch)
+            })
+            .collect();
+        let dialog = adw::MessageDialog::builder()
+            .transient_for(&window)
+            .modal(true)
+            .heading(gettext("Color"))
+            .extra_child(&choices)
+            .default_response("save")
+            .close_response("cancel")
+            .build();
+        dialog.add_responses(&[("cancel", &gettext("Cancel")), ("save", &gettext("Save"))]);
+        dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+        let place = self.clone();
+        let path = path.to_path_buf();
+        dialog.connect_response(None, move |_, response| {
+            if response != "save" {
+                return;
+            }
+            let chosen = swatches
+                .iter()
+                .find(|(_, swatch)| swatch.is_active())
+                .map(|(color, _)| *color);
+            crate::settings::update(|settings| match chosen {
+                Some(color) => {
+                    settings.colors.insert(path.clone(), color);
+                }
+                None => {
+                    settings.colors.remove(&path);
+                }
+            });
+            place.refresh();
+        });
+        dialog.present();
     }
 
     /// Asks for the tags of the folder or notebook at `path`, separated by
@@ -1250,7 +1347,8 @@ fn tile(
         .get(&entry.path)
         .cloned()
         .unwrap_or_default();
-    let card = card(image, &entry.name, &tags);
+    let color = crate::settings::get().colors.get(&entry.path).copied();
+    let card = card(image, &entry.name, &tags, color);
     let opened = entry.clone();
     card.connect_clicked(move |_| open(&opened));
 
@@ -1271,6 +1369,7 @@ fn tile(
         "library.favorite",
     ));
     edit.append_item(&item(gettext("Tags…"), "library.tags"));
+    edit.append_item(&item(gettext("Color…"), "library.color"));
     edit.append_item(&item(gettext("Rename…"), "library.rename"));
     edit.append_item(&item(gettext("Move To…"), "library.move"));
     let more = gio::Menu::new();
@@ -1357,8 +1456,14 @@ fn tile(
     tile
 }
 
-/// The card of a tile: `image` with the name below.
-fn card(image: &impl IsA<gtk::Widget>, name: &str, tags: &[String]) -> gtk::Button {
+/// The card of a tile: `image` with the name and tags below, and a stripe
+/// of its color label on top.
+fn card(
+    image: &impl IsA<gtk::Widget>,
+    name: &str,
+    tags: &[String],
+    color: Option<LabelColor>,
+) -> gtk::Button {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(6)
@@ -1367,6 +1472,13 @@ fn card(image: &impl IsA<gtk::Widget>, name: &str, tags: &[String]) -> gtk::Butt
         .margin_start(12)
         .margin_end(12)
         .build();
+    if let Some(color) = color {
+        content.append(
+            &gtk::Box::builder()
+                .css_classes(["label-stripe", color.css_class()])
+                .build(),
+        );
+    }
     content.append(image);
     content.append(
         &gtk::Label::builder()
@@ -1391,4 +1503,28 @@ fn card(image: &impl IsA<gtk::Widget>, name: &str, tags: &[String]) -> gtk::Butt
         .css_classes(["card"])
         .width_request(TILE_WIDTH)
         .build()
+}
+
+/// A round button in the color of `color`, named for screen readers.
+fn color_swatch(color: LabelColor) -> gtk::ToggleButton {
+    let name = color_name(color);
+    let swatch = gtk::ToggleButton::builder()
+        .tooltip_text(&name)
+        .css_classes(["circular", "label-swatch", color.css_class()])
+        .build();
+    swatch.update_property(&[gtk::accessible::Property::Label(&name)]);
+    swatch
+}
+
+/// The name of `color`, as shown to the user.
+fn color_name(color: LabelColor) -> String {
+    match color {
+        LabelColor::Blue => gettext("Blue"),
+        LabelColor::Green => gettext("Green"),
+        LabelColor::Yellow => gettext("Yellow"),
+        LabelColor::Orange => gettext("Orange"),
+        LabelColor::Red => gettext("Red"),
+        LabelColor::Purple => gettext("Purple"),
+        LabelColor::Brown => gettext("Brown"),
+    }
 }
