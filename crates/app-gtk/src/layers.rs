@@ -9,14 +9,14 @@ use std::rc::Rc;
 use adw::gtk;
 use adw::prelude::*;
 use gettextrs::gettext;
-use kritzel_core::Layer;
+use kritzel_core::{Changed, Layer};
 
 use crate::notebook::Notebook;
 use crate::toolbar;
 
 /// The header bar button that opens the layer list. `on_change` is called
 /// after the user changed the layers of the document, to show the change.
-pub fn button(notebook: &Rc<Notebook>, on_change: impl Fn() + 'static) -> gtk::MenuButton {
+pub fn button(notebook: &Rc<Notebook>, on_change: impl Fn(Changed) + 'static) -> gtk::MenuButton {
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
@@ -52,8 +52,10 @@ pub fn button(notebook: &Rc<Notebook>, on_change: impl Fn() + 'static) -> gtk::M
     });
     add.connect_clicked(move |_| {
         let index = layer_list.notebook.document.borrow_mut().add_layer();
+        (layer_list.on_change)(Changed::LayerAdded(index));
+        // New ink goes on the new layer.
         layer_list.notebook.layer.set(index);
-        layer_list.changed();
+        layer_list.fill();
     });
 
     let label = gettext("Layers");
@@ -70,13 +72,13 @@ pub fn button(notebook: &Rc<Notebook>, on_change: impl Fn() + 'static) -> gtk::M
 struct LayerList {
     notebook: Rc<Notebook>,
     list: gtk::ListBox,
-    on_change: Box<dyn Fn()>,
+    on_change: Box<dyn Fn(Changed)>,
 }
 
 impl LayerList {
     /// Shows a change the list made to the document, and the list anew.
-    fn changed(self: &Rc<Self>) {
-        (self.on_change)();
+    fn changed(self: &Rc<Self>, changed: Changed) {
+        (self.on_change)(changed);
         self.fill();
     }
 
@@ -166,7 +168,7 @@ impl LayerList {
                         ..layer.clone()
                     };
                     list.notebook.document.borrow_mut().set_layer(index, shown);
-                    list.changed();
+                    list.changed(Changed::Layers);
                 }
             }
         });
@@ -180,12 +182,7 @@ impl LayerList {
             if let Some(list) = weak.upgrade() {
                 let removed = list.notebook.document.borrow_mut().remove_layer(index);
                 if removed {
-                    // The layers above moved down by one.
-                    let current = list.notebook.layer.get();
-                    if current > index {
-                        list.notebook.layer.set(current - 1);
-                    }
-                    list.changed();
+                    list.changed(Changed::LayerRemoved(index));
                 }
             }
         });
@@ -225,7 +222,7 @@ impl LayerList {
             }
         };
         if renamed {
-            (self.on_change)();
+            (self.on_change)(Changed::Layers);
         }
     }
 }

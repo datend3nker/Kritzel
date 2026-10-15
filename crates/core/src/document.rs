@@ -247,8 +247,13 @@ pub enum Changed {
     /// Strokes or text on the page at this index changed. An endless page
     /// may have grown.
     Page(usize),
-    /// The layers changed: added, removed, renamed or shown or hidden.
+    /// A layer was inserted at this index; layers above moved one up.
     /// Every page may look different.
+    LayerAdded(usize),
+    /// The layer at this index was removed; layers above moved one down.
+    /// Every page may look different.
+    LayerRemoved(usize),
+    /// A layer was renamed, shown or hidden. Every page may look different.
     Layers,
 }
 
@@ -761,12 +766,12 @@ impl Document {
             }
             Change::AddLayer { layer } => {
                 self.layers.push(layer.clone());
-                Changed::Layers
+                Changed::LayerAdded(self.layers.len() - 1)
             }
             Change::RemoveLayer { index, .. } => {
                 self.layers.remove(*index);
                 self.renumber_layers(*index + 1, -1);
-                Changed::Layers
+                Changed::LayerRemoved(*index)
             }
             Change::SetLayer { index, after, .. } => {
                 self.layers[*index] = after.clone();
@@ -830,12 +835,12 @@ impl Document {
             }
             Change::AddLayer { .. } => {
                 self.layers.pop();
-                Changed::Layers
+                Changed::LayerRemoved(self.layers.len())
             }
             Change::RemoveLayer { index, layer } => {
                 self.renumber_layers(*index, 1);
                 self.layers.insert(*index, layer.clone());
-                Changed::Layers
+                Changed::LayerAdded(*index)
             }
             Change::SetLayer { index, before, .. } => {
                 self.layers[*index] = before.clone();
@@ -980,9 +985,18 @@ mod tests {
         document.add_stroke(0, stroke);
         assert!(document.remove_layer(0));
         assert_eq!(document.pages()[0].strokes[0].layer, 0);
-        document.undo();
+        assert_eq!(document.undo(), Some(Changed::LayerAdded(0)));
         assert_eq!(document.pages()[0].strokes[0].layer, 1);
         assert_eq!(document.layers().len(), 2);
+        assert_eq!(document.redo(), Some(Changed::LayerRemoved(0)));
+    }
+
+    #[test]
+    fn undo_and_redo_a_layer() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_layer();
+        assert_eq!(document.undo(), Some(Changed::LayerRemoved(1)));
+        assert_eq!(document.redo(), Some(Changed::LayerAdded(1)));
     }
 
     #[test]

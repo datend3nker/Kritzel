@@ -160,9 +160,8 @@ impl Notebook {
     pub fn changed(&self, changed: Changed) {
         {
             let document = self.document.borrow();
-            if changed == Changed::Layers {
-                // Undo may have removed or hidden the layer.
-                self.layer.set(fitting_layer(&document, self.layer.get()));
+            if let Some(layer) = layer_after(&document, self.layer.get(), changed) {
+                self.layer.set(layer);
             }
             self.undo_action.set_enabled(document.can_undo());
             self.redo_action.set_enabled(document.can_redo());
@@ -387,6 +386,19 @@ pub fn draw_page(
     )
 }
 
+/// The layer new ink goes on after `changed`, if the layers changed: the
+/// same one as `layer` before, which may have moved, or another one if it
+/// was removed or hidden.
+fn layer_after(document: &Document, layer: usize, changed: Changed) -> Option<usize> {
+    let moved = match changed {
+        Changed::LayerAdded(index) if index <= layer => layer + 1,
+        Changed::LayerRemoved(index) if index < layer => layer - 1,
+        Changed::Layers | Changed::LayerAdded(_) | Changed::LayerRemoved(_) => layer,
+        Changed::Page(_) | Changed::PageAdded(_) | Changed::PageRemoved(_) => return None,
+    };
+    Some(fitting_layer(document, moved))
+}
+
 /// `layer` if it is a shown layer of `document`; else the topmost shown
 /// layer, or, with every layer hidden, the topmost one.
 pub fn fitting_layer(document: &Document, layer: usize) -> usize {
@@ -544,7 +556,7 @@ pub fn new(
     header_bar.pack_end(&layers::button(&notebook, {
         let notebook = notebook.clone();
         let pages = pages.clone();
-        move || show_change(&notebook, &pages, Some(Changed::Layers))
+        move |changed| show_change(&notebook, &pages, Some(changed))
     }));
 
     let view = adw::ToolbarView::new();
@@ -887,7 +899,7 @@ fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Change
             rebuild_pages_from(notebook, pages, index);
         }
         // Showing or hiding a layer changes every page.
-        Changed::Layers => {
+        Changed::Layers | Changed::LayerAdded(_) | Changed::LayerRemoved(_) => {
             let mut child = pages.first_child();
             while let Some(widget) = child {
                 if let Some(canvas) = widget.downcast_ref::<Canvas>() {
@@ -1140,5 +1152,26 @@ mod tests {
         document.set_layer(0, hidden.clone());
         document.set_layer(1, hidden);
         assert_eq!(fitting_layer(&document, 0), 2);
+    }
+
+    #[test]
+    fn new_ink_stays_on_its_layer_when_layers_below_come_and_go() {
+        let mut document = Document::new(PageSize {
+            width: 100.0,
+            height: 100.0,
+        });
+        document.add_layer();
+        document.add_layer();
+        // Ink goes on layer 2. Removing layer 0 moves it to 1, and undo
+        // moves it back.
+        assert!(document.remove_layer(0));
+        assert_eq!(layer_after(&document, 2, Changed::LayerRemoved(0)), Some(1));
+        assert_eq!(document.undo(), Some(Changed::LayerAdded(0)));
+        assert_eq!(layer_after(&document, 1, Changed::LayerAdded(0)), Some(2));
+        // Undoing the layer the ink goes on picks the topmost one left.
+        document.add_layer();
+        assert_eq!(document.undo(), Some(Changed::LayerRemoved(3)));
+        assert_eq!(layer_after(&document, 3, Changed::LayerRemoved(3)), Some(2));
+        assert_eq!(layer_after(&document, 2, Changed::Page(0)), None);
     }
 }
