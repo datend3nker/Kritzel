@@ -355,7 +355,9 @@ use pleasant and come before recognition, which needs larger decisions.
 - [x] **E15.4** Choose what the pen's side button does · `feature` `app-gtk`
   - Nothing or erase; a menu could follow.
 - [ ] **E15.5** Store pen tilt per point and shape strokes with it · `feature` `core` `ink`
-  - Only after testing that tilt arrives from the tablet (E2.1).
+  - Tilt is stored per point. Shaping depends on the tool: a fineliner
+    ignores tilt, a fountain pen would use it. Comes after testing that tilt
+    arrives from the tablet (E2.1).
 - [x] **E15.6** Ship own icons for pen, highlighter, eraser, lasso and text · `task` `app-gtk`
   - Icon themes such as Breeze lack some of the icons used now.
 

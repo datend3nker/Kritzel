@@ -76,6 +76,7 @@ pub fn curve(
                 pressure: from.pressure + (to.pressure - from.pressure) * t,
                 time_ms: from.time_ms
                     + ((to.time_ms.saturating_sub(from.time_ms)) as f32 * t).round() as u32,
+                tilt: None,
             }
         })
         .collect()
@@ -338,6 +339,7 @@ mod tests {
                 y,
                 pressure: 1.0,
                 time_ms: 0,
+                tilt: None,
             })
             .to_vec();
         let smoothed = smoothed(&points);
@@ -374,6 +376,7 @@ mod tests {
                 y: 0.0,
                 pressure: 1.0,
                 time_ms: 0,
+                tilt: None,
             });
         }
         stroke
@@ -405,6 +408,7 @@ mod tests {
             y: 3.0,
             pressure: 1.0,
             time_ms: 0,
+            tilt: None,
         });
         assert!(hits(&stroke, 3.0, 4.0, 0.5));
         assert!(!hits(&stroke, 3.0, 5.0, 0.5));
@@ -428,6 +432,7 @@ mod tests {
             y,
             pressure: 0.5,
             time_ms: 0,
+            tilt: None,
         }
     }
 
