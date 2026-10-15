@@ -511,6 +511,25 @@ tablets may follow; the iPad is out of scope while Kritzel is GPL-licensed.
 - [ ] **E13.2** Test pen input via Windows Ink · `research` `app-gtk`
 - [ ] **E13.3** Add Windows to CI · `task` `ci`
 
+**Plan (draft):**
+
+- **One codebase.** Windows uses the same GTK frontend as Linux, no second
+  frontend and no fork. Platform differences stay in a few small, commented
+  places in `app-gtk`, such as the location of translations.
+- **CI first (E13.3).** A Windows job builds and runs the tests with GTK
+  from MSYS2 (MINGW64) and the GNU Rust toolchain. Every pull request then
+  shows when code stops working on Windows.
+- **Packaging (E13.1).** Bundle the executable with the GTK libraries from
+  MSYS2 in the usual `bin/`, `lib/`, `share/` layout and wrap it in a free
+  installer, as Rnote does with Inno Setup (not verified). The installer
+  sets `KRITZEL_LOCALEDIR` to `../share/locale`.
+- **Pen input (E13.2).** GTK 4 reads pens through Windows Ink or Wintab
+  (not verified). Test on a real device: pressure, eraser, side buttons,
+  palm rejection, latency with the debug tool.
+- **To check on Windows:** moving to the trash, watching library folders,
+  file names that are invalid on Windows, fonts for text boxes and
+  diagrams, the log folder (`~/.local/state` today).
+
 ---
 
 ## Biggest risks
