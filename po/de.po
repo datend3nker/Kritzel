@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-15 00:43+0200\n"
+"POT-Creation-Date: 2026-10-15 20:02+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -22,6 +22,44 @@ msgstr ""
 #: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs
 msgid "Library"
 msgstr "Bibliothek"
+
+#: crates/app-gtk/src/layers.rs
+msgid "Add Layer"
+msgstr "Ebene hinzufügen"
+
+#: crates/app-gtk/src/layers.rs
+msgid "Layers"
+msgstr "Ebenen"
+
+#: crates/app-gtk/src/layers.rs
+msgid "Write on This Layer"
+msgstr "Auf dieser Ebene schreiben"
+
+#: crates/app-gtk/src/layers.rs
+msgid "Layer Name"
+msgstr "Ebenenname"
+
+#: crates/app-gtk/src/layers.rs
+msgid "Hide Layer"
+msgstr "Ebene ausblenden"
+
+#: crates/app-gtk/src/layers.rs
+msgid "Show Layer"
+msgstr "Ebene einblenden"
+
+#: crates/app-gtk/src/layers.rs
+msgid "Remove Layer"
+msgstr "Ebene entfernen"
+
+#: crates/app-gtk/src/layers.rs
+msgid "Only an empty layer can be removed"
+msgstr "Nur eine leere Ebene kann entfernt werden"
+
+#. Translators: the name of a layer the user has not named; {number}
+#. counts the layers from the bottom.
+#: crates/app-gtk/src/layers.rs
+msgid "Layer {number}"
+msgstr "Ebene {number}"
 
 #: crates/app-gtk/src/library.rs
 msgid "Blank"

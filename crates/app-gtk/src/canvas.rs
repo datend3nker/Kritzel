@@ -717,6 +717,7 @@ mod imp {
                 let pen = self.notebook().pen.get();
                 Stroke::new(pen.width, pen.color)
             };
+            stroke.layer = self.notebook().layer.get();
             stroke.started_at_ms = now_ms();
             let mut state = self.state.borrow_mut();
             state.current = Some(stroke);
@@ -883,6 +884,7 @@ mod imp {
             let notebook = self.notebook();
             let pen = notebook.pen.get();
             let mut stroke = Stroke::new(pen.width, pen.color);
+            stroke.layer = notebook.layer.get();
             stroke.started_at_ms = now_ms();
             for (x, y) in kritzel_ink::shape_points(notebook.shape.get(), start, end) {
                 stroke.push(StrokePoint {
@@ -990,7 +992,7 @@ mod imp {
                             y,
                             width: room.clamp(MIN_TEXT_BOX_WIDTH, TEXT_BOX_WIDTH),
                             markdown: String::new(),
-                            layer: 0,
+                            layer: self.notebook().layer.get(),
                         };
                         (None, new)
                     }

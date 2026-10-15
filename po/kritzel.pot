@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-15 09:55+0200\n"
+"POT-Creation-Date: 2026-10-15 20:02+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -21,6 +21,44 @@ msgstr ""
 #: crates/app-gtk/src/folder_tree.rs crates/app-gtk/src/library.rs
 #: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs
 msgid "Library"
+msgstr ""
+
+#: crates/app-gtk/src/layers.rs
+msgid "Add Layer"
+msgstr ""
+
+#: crates/app-gtk/src/layers.rs
+msgid "Layers"
+msgstr ""
+
+#: crates/app-gtk/src/layers.rs
+msgid "Write on This Layer"
+msgstr ""
+
+#: crates/app-gtk/src/layers.rs
+msgid "Layer Name"
+msgstr ""
+
+#: crates/app-gtk/src/layers.rs
+msgid "Hide Layer"
+msgstr ""
+
+#: crates/app-gtk/src/layers.rs
+msgid "Show Layer"
+msgstr ""
+
+#: crates/app-gtk/src/layers.rs
+msgid "Remove Layer"
+msgstr ""
+
+#: crates/app-gtk/src/layers.rs
+msgid "Only an empty layer can be removed"
+msgstr ""
+
+#. Translators: the name of a layer the user has not named; {number}
+#. counts the layers from the bottom.
+#: crates/app-gtk/src/layers.rs
+msgid "Layer {number}"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs

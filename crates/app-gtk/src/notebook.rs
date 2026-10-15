@@ -19,6 +19,7 @@ use kritzel_core::{Changed, Document};
 
 use crate::canvas::Canvas;
 use crate::debug;
+use crate::layers;
 use crate::saving::{Snapshot, Written};
 use crate::sidebar;
 use crate::toolbar::{self, Pen, Tool};
@@ -82,6 +83,9 @@ pub struct Notebook {
     pub pen: Cell<Pen>,
     /// What the highlighter draws with.
     pub highlighter: Cell<Pen>,
+    /// The layer new strokes and text boxes go on. Kept on a shown layer
+    /// whenever there is one, so new ink does not vanish.
+    pub layer: Cell<usize>,
     /// Logical pixels per point on the page.
     pub zoom: Cell<f64>,
     /// Shows the latest pen sample, if the debug overlay is on.
@@ -156,6 +160,10 @@ impl Notebook {
     pub fn changed(&self, changed: Changed) {
         {
             let document = self.document.borrow();
+            if changed == Changed::Layers {
+                // Undo may have removed or hidden the layer.
+                self.layer.set(fitting_layer(&document, self.layer.get()));
+            }
             self.undo_action.set_enabled(document.can_undo());
             self.redo_action.set_enabled(document.can_redo());
             self.delete_page_action
@@ -379,6 +387,19 @@ pub fn draw_page(
     )
 }
 
+/// `layer` if it is a shown layer of `document`; else the topmost shown
+/// layer, or, with every layer hidden, the topmost one.
+pub fn fitting_layer(document: &Document, layer: usize) -> usize {
+    let layers = document.layers();
+    if layer < layers.len() && layers[layer].visible {
+        return layer;
+    }
+    layers
+        .iter()
+        .rposition(|layer| layer.visible)
+        .unwrap_or(layers.len() - 1)
+}
+
 /// The name of a notebook as shown to the user: its file name without the
 /// extension.
 pub fn file_title(path: &std::path::Path) -> String {
@@ -415,12 +436,15 @@ pub fn new(
                 .ok()
         })
         .collect();
+    // New ink goes on the topmost shown layer.
+    let layer = fitting_layer(&document, usize::MAX);
     let notebook = Rc::new_cyclic(|weak_self| Notebook {
         document: RefCell::new(document),
         tool: Cell::new(Tool::Pen),
         shape: Cell::new(kritzel_ink::Shape::Line),
         pen: Cell::new(Pen::from(crate::settings::get().pen)),
         highlighter: Cell::new(Pen::from(crate::settings::get().highlighter)),
+        layer: Cell::new(layer),
         zoom: Cell::new(1.0),
         debug_overlay: debug::options().overlay.then(debug::new_overlay_label),
         latency: debug::options().latency.then(debug::LatencyMeter::new),
@@ -517,6 +541,11 @@ pub fn new(
             .build(),
     );
     header_bar.pack_end(&add_page);
+    header_bar.pack_end(&layers::button(&notebook, {
+        let notebook = notebook.clone();
+        let pages = pages.clone();
+        move || show_change(&notebook, &pages, Some(Changed::Layers))
+    }));
 
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header_bar);
@@ -1082,4 +1111,34 @@ fn zoom_to(
         hadjustment.set_value(x);
         vadjustment.set_value(y);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kritzel_core::{Layer, PageSize};
+
+    #[test]
+    fn new_ink_goes_on_a_shown_layer() {
+        let mut document = Document::new(PageSize {
+            width: 100.0,
+            height: 100.0,
+        });
+        document.add_layer();
+        document.add_layer();
+        let hidden = Layer {
+            visible: false,
+            ..Layer::default()
+        };
+        document.set_layer(2, hidden.clone());
+
+        assert_eq!(fitting_layer(&document, 1), 1);
+        // Hidden or gone: the topmost shown layer instead.
+        assert_eq!(fitting_layer(&document, 2), 1);
+        assert_eq!(fitting_layer(&document, 7), 1);
+        // With every layer hidden, the topmost.
+        document.set_layer(0, hidden.clone());
+        document.set_layer(1, hidden);
+        assert_eq!(fitting_layer(&document, 0), 2);
+    }
 }
