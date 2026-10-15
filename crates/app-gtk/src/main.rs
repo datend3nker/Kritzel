@@ -3,6 +3,11 @@
 //! This is the only crate that may depend on GTK or other platform libraries,
 //! and the only one that produces user-visible text.
 
+// On Windows, a release build is a window app: started from the Start menu
+// it opens no console window next to its own. Debug builds keep the
+// console for messages; the log file has them either way.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod canvas;
 mod cursor;
 mod debug;
