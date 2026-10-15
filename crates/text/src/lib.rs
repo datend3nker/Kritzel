@@ -6,11 +6,13 @@
 //! code blocks, and from GitHub and Obsidian: tables, task lists,
 //! ~~strikethrough~~, ==highlight==, links and `[[wiki links]]`
 //! (underlined), footnotes, quotes and callouts (`> [!note]`), and
-//! formulas `$…$` and `$$…$$` (see `formula`). Everything else shows as
-//! plain text. A single line
+//! formulas `$…$` and `$$…$$` (see `formula`), colored code (see `code`)
+//! and Mermaid diagrams (see `diagram`). Everything else shows as plain
+//! text. A single line
 //! break breaks the line, as people expect in notes.
 
 mod code;
+mod diagram;
 mod formula;
 
 use std::collections::HashMap;
@@ -106,6 +108,8 @@ pub enum Ink {
     String,
     Comment,
     Number,
+    /// A color of a diagram, as red, green and blue.
+    Color(u8, u8, u8),
 }
 
 impl Ink {
@@ -119,6 +123,7 @@ impl Ink {
             Ink::String => (0x26, 0xa2, 0x69),
             Ink::Comment => (0x77, 0x76, 0x7b),
             Ink::Number => (0xc6, 0x46, 0x00),
+            Ink::Color(red, green, blue) => (red, green, blue),
         }
     }
 }
@@ -145,6 +150,9 @@ const FORMULA_SHIFT: usize = 20;
 const MAX_FORMULAS: usize = 0xff;
 /// The ink of highlighted code, counted from 1, in the bits from here.
 const INK_SHIFT: usize = 28;
+/// Inks of code get 3 bits; diagrams, counted from 1, the bits from here.
+const INK_MASK: usize = 0b111;
+const DIAGRAM_SHIFT: usize = 32;
 
 /// Width of a no-break space as a share of the font size, for making room
 /// for a formula; measured once.
@@ -184,7 +192,13 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
         spans,
         actions,
         formulas,
+        diagrams,
     } = parse(markdown);
+    // Not valid Mermaid shows as source.
+    let diagrams: Vec<Option<diagram::Diagram>> = diagrams
+        .iter()
+        .map(|source| diagram::draw(source, width))
+        .collect();
     let mut guard = FONTS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -204,11 +218,27 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
                     let count = (formula.width / (space * size)).ceil().max(1.0) as usize;
                     ("\u{a0}".repeat(count), TextStyle { size, ..style })
                 }
-                None => (text, style),
+                None => match style
+                    .diagram
+                    .checked_sub(1)
+                    .and_then(|index| diagrams[index].as_ref())
+                {
+                    // A diagram takes the room of one no-break space so
+                    // large that its line is as tall as the diagram.
+                    Some(diagram) => (
+                        "\u{a0}".to_owned(),
+                        TextStyle {
+                            size: diagram.height / LINE_HEIGHT,
+                            ..style
+                        },
+                    ),
+                    None => (text, style),
+                },
             },
         )
         .collect();
     let mut placed = vec![false; formulas.len()];
+    let mut drawn = vec![false; diagrams.len()];
 
     let body = Metrics::new(BODY_SIZE, BODY_SIZE * LINE_HEIGHT);
     let mut buffer = Buffer::new(fonts, body);
@@ -240,6 +270,21 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
                 };
                 place_formula(&mut layout, formula, x, run.line_y);
             }
+            let diagram = glyph.metadata >> DIAGRAM_SHIFT;
+            if let Some(index) = diagram.checked_sub(1)
+                && let Some(diagram) = &diagrams[index]
+                && !std::mem::replace(&mut drawn[index], true)
+            {
+                // Centered, like a display formula.
+                let left = ((width - diagram.width) / 2.0).max(0.0);
+                for ((red, green, blue), outline) in &diagram.parts {
+                    let moved = outline
+                        .iter()
+                        .map(|command| moved_by(*command, left, run.line_top))
+                        .collect();
+                    layout.inked.push((Ink::Color(*red, *green, *blue), moved));
+                }
+            }
             // Positions as exact numbers; cosmic-text's `physical` rounds
             // them to pixels, which only fits drawing pixels directly.
             let x = glyph.x + glyph.font_size * glyph.x_offset;
@@ -257,7 +302,7 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
             };
             // Font outlines have y pointing up.
             let at = |point: zeno::Point| (x + point.x, y - point.y);
-            let ink = (glyph.metadata >> INK_SHIFT)
+            let ink = ((glyph.metadata >> INK_SHIFT) & INK_MASK)
                 .checked_sub(1)
                 .and_then(|index| Ink::ALL.get(index));
             let target = match ink {
@@ -314,6 +359,19 @@ fn measure_space(fonts: &mut FontSystem) -> f32 {
         .next()
         .filter(|width| *width > 0.0)
         .map_or(0.25, |width| width / size)
+}
+
+/// `command` moved right by `dx` and down by `dy`.
+fn moved_by(command: PathCommand, dx: f32, dy: f32) -> PathCommand {
+    match command {
+        PathCommand::MoveTo(x, y) => PathCommand::MoveTo(x + dx, y + dy),
+        PathCommand::LineTo(x, y) => PathCommand::LineTo(x + dx, y + dy),
+        PathCommand::QuadTo(cx, cy, x, y) => PathCommand::QuadTo(cx + dx, cy + dy, x + dx, y + dy),
+        PathCommand::CurveTo(ax, ay, bx, by, x, y) => {
+            PathCommand::CurveTo(ax + dx, ay + dy, bx + dx, by + dy, x + dx, y + dy)
+        }
+        PathCommand::Close => PathCommand::Close,
+    }
 }
 
 /// Adds the outline of `formula` with its left end at `x` and its baseline
@@ -415,6 +473,9 @@ struct TextStyle {
     /// The color of highlighted code, as in `Ink::ALL` counted from 1; 0
     /// for the text color.
     ink: usize,
+    /// Number of the Mermaid diagram this text stands for, counted from 1;
+    /// 0 for none. Its text is the diagram's source.
+    diagram: usize,
 }
 
 impl TextStyle {
@@ -429,6 +490,7 @@ impl TextStyle {
         action: 0,
         formula: 0,
         ink: 0,
+        diagram: 0,
     };
 
     /// The lines and marks that go with this style, as glyph metadata
@@ -446,7 +508,8 @@ impl TextStyle {
         }
         bits | (self.action.min(ACTION_MASK) << ACTION_SHIFT)
             | (self.formula << FORMULA_SHIFT)
-            | (self.ink << INK_SHIFT)
+            | (self.ink.min(INK_MASK) << INK_SHIFT)
+            | (self.diagram << DIAGRAM_SHIFT)
     }
 
     fn attrs(&self) -> Attrs<'static> {
@@ -578,6 +641,8 @@ struct Parsed {
     spans: Vec<(String, TextStyle)>,
     actions: Vec<Action>,
     formulas: Vec<formula::Formula>,
+    /// Sources of the Mermaid diagrams, drawn when laid out.
+    diagrams: Vec<String>,
 }
 
 /// See `spans`; also collects the actions of task boxes and links.
@@ -586,6 +651,9 @@ fn parse(markdown: &str) -> Parsed {
     let mut formulas: Vec<formula::Formula> = Vec::new();
     // The language of the code block being read, for highlighting.
     let mut code_language: Option<String> = None;
+    let mut diagrams: Vec<String> = Vec::new();
+    // While a Mermaid code block is read: its source so far.
+    let mut mermaid: Option<String> = None;
     let mut spans = Spans::default();
     let mut style = TextStyle::BODY;
     // For each open list: the number of the next item, or `None` for
@@ -654,6 +722,10 @@ fn parse(markdown: &str) -> Parsed {
             }
             Event::Start(Tag::CodeBlock(kind)) => {
                 style.code = true;
+                if matches!(&kind, CodeBlockKind::Fenced(language) if language.trim() == "mermaid")
+                {
+                    mermaid = Some(String::new());
+                }
                 code_language = match kind {
                     CodeBlockKind::Fenced(language) if !language.is_empty() => {
                         Some(language.to_lowercase())
@@ -727,6 +799,15 @@ fn parse(markdown: &str) -> Parsed {
                 style.action = 0;
             }
             Event::End(TagEnd::CodeBlock) => {
+                if let Some(source) = mermaid.take() {
+                    diagrams.push(source.clone());
+                    let diagram = TextStyle {
+                        diagram: diagrams.len(),
+                        ..style
+                    };
+                    spans.push(source.trim_end(), diagram);
+                    spans.push("\n", style);
+                }
                 style.code = false;
                 code_language = None;
             }
@@ -738,6 +819,11 @@ fn parse(markdown: &str) -> Parsed {
                 // A highlight ends with its paragraph at the latest.
                 style.highlight = false;
                 spans.push("\n", style);
+            }
+            Event::Text(text) if mermaid.is_some() => {
+                if let Some(source) = &mut mermaid {
+                    source.push_str(&text);
+                }
             }
             Event::Text(text) => match &code_language {
                 Some(language) => {
@@ -793,6 +879,7 @@ fn parse(markdown: &str) -> Parsed {
         spans,
         actions,
         formulas,
+        diagrams,
     }
 }
 

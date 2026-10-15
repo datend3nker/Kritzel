@@ -334,9 +334,9 @@ use pleasant and come before recognition, which needs larger decisions.
 - [x] **E14.8** Preview Markdown while typing, like Obsidian · `feature` `app-gtk`
   - Formatting shows in the text field, signs only in the cursor's line;
     the page updates live.
-- [ ] **E14.7** Check whether Mermaid diagrams can be drawn without a browser · `research` `text`
+- [x] **E14.7** Check whether Mermaid diagrams can be drawn without a browser · `research` `text`
   - Mermaid itself is JavaScript; dropping it is a valid result.
-  - Candidates in ADR 0013: merman, mermaid-rs-renderer, ariel-rs.
+  - Drawn with merman, see ADR 0013.
 
 ### E15: Pen and tool settings
 

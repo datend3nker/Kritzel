@@ -1,4 +1,4 @@
-# 0013: Formulas with latex-rust
+# 0013: Formulas with latex-rust, diagrams with merman
 
 - **Status:** proposed
 - **Date:** 2026-10-15
@@ -22,9 +22,9 @@ Candidates, checked 2026-10-15 on crates.io:
 - **Typst**'s math: very good, but pulls in a whole typesetting system.
 
 For Mermaid (E14.7), pure-Rust renderers exist too, all writing SVG:
-`merman` 0.9.0 (MIT OR Apache-2.0, aims at parity with mermaid 11),
-`mermaid-rs-renderer` 0.3.1 (MIT), `ariel-rs` 0.4.0 (MIT). Their SVG has
-colors and text, so they need more than outlines; not decided here.
+`merman` 0.9.0 (MIT OR Apache-2.0, aims at parity with mermaid 11, used by
+the Zed editor), `mermaid-rs-renderer` 0.3.1 (MIT), `ariel-rs` 0.4.0
+(MIT). Their SVG has colors and text.
 
 ## Decision
 
@@ -39,6 +39,12 @@ colors and text, so they need more than outlines; not decided here.
   come from cosmic-text as for any text.
 - Source that is not valid LaTeX math, or longer than 4 KiB, shows as
   source in code style.
+- Code blocks marked `mermaid` are drawn with **merman**, asked for plain
+  SVG text instead of HTML labels. usvg, with its text feature and the
+  system fonts, turns the text into shapes; every shape becomes an outline
+  in its color. A diagram stands centered in a line as tall as itself and
+  shrinks to the width of the text box. Invalid diagrams and sources over
+  16 KiB show as source.
 
 ## Alternatives
 
@@ -53,5 +59,11 @@ colors and text, so they need more than outlines; not decided here.
 - Formulas look the same on screen and in the PDF, and are sharp at every
   zoom. They are drawn in black like the text.
 - The STIX Two Math font is built into Kritzel (about a megabyte).
+- merman and usvg's text support add many crates, all under licenses
+  compatible with GPL-3.0. usvg loads the system fonts a second time, at
+  the first diagram (about half a second), since cosmic-text uses another
+  version of the font database.
+- Gradients and transparency in diagrams are left out; Mermaid's default
+  themes do not need them.
 - A formula is only as wide as the spaces that make its room; it may end a
   little short of the next word.

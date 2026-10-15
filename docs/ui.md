@@ -90,8 +90,8 @@ The page takes up as much space as possible. Around it:
   formatted text: besides headings, emphasis, lists and code also tables,
   task lists, ~~strikethrough~~, ==highlight==, links, `[[wiki links]]`,
   footnotes, quotes, callouts, LaTeX formulas (`$…$`, `$$…$$`) and
-  code blocks with colors for their language (```` ```rust ````), as in
-  Obsidian. With the text tool, a
+  code blocks with colors for their language (```` ```rust ````) and
+  Mermaid diagrams (```` ```mermaid ````), as in Obsidian. With the text tool, a
   tap on a task box ticks it, a tap on a web link opens it, and a tap on
   a `[[wiki link]]` opens the notebook of that name from anywhere in the
   library; *Back* returns. An emptied text box disappears.
