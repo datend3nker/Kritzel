@@ -26,6 +26,26 @@ pkg-config --modversion gtk4 libadwaita-1
 msgfmt --version | head -1
 ```
 
+## Windows
+
+Kritzel builds on Windows from the same code, with GTK from
+[MSYS2](https://www.msys2.org/). *Only tested in CI so far.*
+
+1. Install MSYS2 and open the **UCRT64** shell.
+2. Install the libraries and tools CI uses, see the `windows` job in
+   `.github/workflows/ci.yml`.
+3. Install Rust with rustup for the GNU host:
+   `rustup set default-host x86_64-pc-windows-gnu`, then `rustup toolchain install`
+   in the repository.
+4. `cargo run` as on Linux.
+
+For an installer, run `build-aux/windows/bundle.sh` in the UCRT64 shell. It
+builds a release and collects it with the GTK files it needs in `dist/`.
+Then build the installer with [Inno Setup](https://jrsoftware.org/isinfo.php):
+`iscc build-aux/windows/kritzel.iss`, which writes `dist-installer/`. CI
+does both and keeps the installer as the artifact `kritzel-windows-setup`
+of every run.
+
 ## Pen input and WSL
 
 Kritzel is built around pen input. Under WSL2 (WSLg) GTK apps run, but tablet

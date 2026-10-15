@@ -91,3 +91,23 @@ jobs:
 
       - name: Test
         run: cargo test
+
+      # A release build in the layout GTK expects, see the script.
+      - name: Bundle
+        run: build-aux/windows/bundle.sh
+
+      # Inno Setup builds the installer; installed with Chocolatey, which
+      # the runner has. Assumption: the default install path below.
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q build-aux/windows/kritzel.iss
+
+      # For trying the build on a Windows machine without building it.
+      - name: Keep the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: kritzel-windows-setup
+          path: dist-installer/*.exe
+          retention-days: 14
