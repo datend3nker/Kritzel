@@ -158,6 +158,9 @@ const DIAGRAM_SHIFT: usize = 32;
 /// for a formula; measured once.
 static SPACE_WIDTH: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
 
+/// Font family of body text, see `body_font_family`; found once.
+static BODY_FAMILY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
 /// The fonts of the system and a cache of glyph outlines. Loading the fonts
 /// takes a moment, so it happens once, on first use.
 static FONTS: LazyLock<Mutex<(FontSystem, SwashCache)>> =
@@ -194,16 +197,17 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
         formulas,
         diagrams,
     } = parse(markdown);
-    // Not valid Mermaid shows as source.
-    let diagrams: Vec<Option<diagram::Diagram>> = diagrams
-        .iter()
-        .map(|source| diagram::draw(source, width))
-        .collect();
     let mut guard = FONTS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (fonts, cache) = &mut *guard;
     let space = *SPACE_WIDTH.get_or_init(|| measure_space(fonts));
+    let body_family = BODY_FAMILY.get_or_init(|| body_font_family(fonts));
+    // Not valid Mermaid shows as source.
+    let diagrams: Vec<Option<diagram::Diagram>> = diagrams
+        .iter()
+        .map(|source| diagram::draw(source, width, body_family.as_deref()))
+        .collect();
     // Each formula's text becomes no-break spaces that take its room: as
     // wide as the formula, and large enough for the line to fit its
     // height. The formula is drawn there, see `decorate`.
@@ -362,14 +366,9 @@ fn measure_space(fonts: &mut FontSystem) -> f32 {
 }
 
 /// Name of the font family body text is set in. cosmic-text picks an
-/// installed font for `sans-serif`; the diagrams use the same one, see
-/// `diagram::FONTS`. Locks `FONTS`, so it must not be called while they
-/// are locked.
-pub(crate) fn body_font_family() -> Option<String> {
-    let mut guard = FONTS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let (fonts, _) = &mut *guard;
+/// installed font for `sans-serif`, possibly a fallback; the diagrams use
+/// the same one, see `diagram::draw`.
+pub(crate) fn body_font_family(fonts: &mut FontSystem) -> Option<String> {
     let size = TextStyle::BODY.size;
     let mut buffer = Buffer::new(fonts, Metrics::new(size, size));
     buffer.set_text("A", &TextStyle::BODY.attrs(), Shaping::Advanced, None);

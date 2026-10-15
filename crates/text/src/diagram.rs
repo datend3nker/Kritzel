@@ -6,7 +6,7 @@
 //! colored outline. So the renderer and the PDF export draw diagrams like
 //! colored text, without knowing about them.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, OnceLock};
 
 use merman::{OperationControl, RenderOutput, RenderRequest, Renderer, SvgRequest};
 
@@ -27,17 +27,20 @@ const PLAIN_LABELS: &str =
 
 /// The system fonts for the diagrams' text, loaded at the first diagram.
 /// cosmic-text has its own copy, of another version of the same library.
-static FONTS: LazyLock<Arc<usvg::fontdb::Database>> = LazyLock::new(|| {
+static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
+
+/// Loads the system fonts. Mermaid asks for Arial, then `sans-serif`, which
+/// fontdb also takes as Arial. Where Arial is missing, the labels would
+/// vanish, so `sans-serif` becomes `body_family`, the font of the text
+/// around the diagram.
+fn load_fonts(body_family: Option<&str>) -> Arc<usvg::fontdb::Database> {
     let mut fonts = usvg::fontdb::Database::new();
     fonts.load_system_fonts();
-    // Mermaid asks for Arial, then `sans-serif`, which fontdb also takes as
-    // Arial. Where Arial is missing, the labels would vanish, so
-    // `sans-serif` is the font of the text around the diagram instead.
-    if let Some(family) = crate::body_font_family() {
+    if let Some(family) = body_family {
         fonts.set_sans_serif_family(family);
     }
     Arc::new(fonts)
-});
+}
 
 /// A drawn diagram, in points, with its top left corner at (0, 0).
 #[derive(Debug, Clone, PartialEq)]
@@ -49,8 +52,11 @@ pub(crate) struct Diagram {
 }
 
 /// Draws the Mermaid diagram in `source`, scaled down to fit `max_width`
-/// points if it is wider. `None` if it is not a diagram merman can draw.
-pub(crate) fn draw(source: &str, max_width: f32) -> Option<Diagram> {
+/// points if it is wider. Labels use `body_family`, see `load_fonts`; the
+/// fonts are loaded once, so only the first call's `body_family` counts and
+/// every caller must pass the same one. `None` if it is not a diagram
+/// merman can draw.
+pub(crate) fn draw(source: &str, max_width: f32, body_family: Option<&str>) -> Option<Diagram> {
     if source.len() > MAX_SOURCE {
         return None;
     }
@@ -66,7 +72,7 @@ pub(crate) fn draw(source: &str, max_width: f32) -> Option<Diagram> {
         return None;
     };
     let options = usvg::Options {
-        fontdb: FONTS.clone(),
+        fontdb: FONTS.get_or_init(|| load_fonts(body_family)).clone(),
         ..usvg::Options::default()
     };
     let tree = usvg::Tree::from_str(svg.svg(), &options).ok()?;
@@ -158,9 +164,20 @@ fn add_path(parts: &mut Parts, color: (u8, u8, u8), path: &usvg::tiny_skia_path:
 mod tests {
     use super::*;
 
+    /// The family `layout` passes in. Tests must pass it too, see `draw`.
+    fn body_family() -> Option<String> {
+        let mut guard = crate::FONTS.lock().unwrap();
+        crate::body_font_family(&mut guard.0)
+    }
+
     #[test]
     fn flowcharts_are_drawn_with_their_labels() {
-        let diagram = draw("flowchart TD\n  A[Start] --> B[Done]", 300.0).unwrap();
+        let diagram = draw(
+            "flowchart TD\n  A[Start] --> B[Done]",
+            300.0,
+            body_family().as_deref(),
+        )
+        .unwrap();
         assert!(diagram.width > 0.0 && diagram.width <= 300.0);
         assert!(diagram.height > 0.0);
         let commands: usize = diagram.parts.iter().map(|(_, outline)| outline.len()).sum();
@@ -170,12 +187,20 @@ mod tests {
 
     #[test]
     fn wide_diagrams_shrink_to_fit() {
-        let diagram = draw("flowchart LR\n  A --> B --> C --> D --> E --> F", 100.0).unwrap();
+        let diagram = draw(
+            "flowchart LR\n  A --> B --> C --> D --> E --> F",
+            100.0,
+            None,
+        )
+        .unwrap();
         assert!(diagram.width <= 100.0 + 1e-3);
     }
 
     #[test]
     fn other_text_is_no_diagram() {
-        assert_eq!(draw("just some words", 300.0), None);
+        assert_eq!(
+            draw("just some words", 300.0, body_family().as_deref()),
+            None
+        );
     }
 }
