@@ -15,3 +15,7 @@ kritzel-text = { path = "../text" }
 # page previews stored in notebook files; it pulls in `png` (MIT or
 # Apache-2.0).
 tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd", "png-format"] }
+
+[dev-dependencies]
+# Only for `examples/export_lines.rs`, which reads notebooks.
+kritzel-io = { path = "../io" }
