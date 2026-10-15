@@ -51,3 +51,40 @@ jobs:
         run: |
           desktop-file-validate data/io.github.datend3nker.Kritzel.desktop
           appstreamcli validate --no-net data/io.github.datend3nker.Kritzel.metainfo.xml
+
+  # One codebase for Linux and Windows: this job builds and tests the same
+  # code with GTK from MSYS2, as the gtk-rs book describes for the GNU
+  # toolchain. Formatting, lints and metadata are checked on Linux only;
+  # they do not depend on the platform.
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v5
+
+      # `inherit` keeps rustup and cargo of the runner on the PATH.
+      - name: Install GTK, libadwaita, spell checking and gettext
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-gtk4
+            mingw-w64-x86_64-libadwaita
+            mingw-w64-x86_64-gtksourceview5
+            mingw-w64-x86_64-libspelling
+            mingw-w64-x86_64-gettext
+
+      # The GNU host links against the MSYS2 libraries; the version comes
+      # from rust-toolchain.toml as on Linux.
+      - name: Install Rust
+        run: |
+          rustup set default-host x86_64-pc-windows-gnu
+          rustup toolchain install
+
+      - name: Test
+        run: cargo test
