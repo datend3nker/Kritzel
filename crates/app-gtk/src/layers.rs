@@ -1,5 +1,5 @@
-//! The layer list: a popover in the header bar to add, rename, show, hide
-//! and remove layers, and to choose the layer new ink goes on.
+//! The layer list: a popover in the header bar to add, rename, reorder,
+//! show, hide and remove layers, and to choose the layer new ink goes on.
 //!
 //! The eraser and the lasso work only on the layer new ink goes on, so the
 //! header bar names that layer once there is more than one.
@@ -36,7 +36,7 @@ pub fn button(notebook: &Rc<Notebook>, on_change: impl Fn(Changed) + 'static) ->
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(6)
-        .width_request(280)
+        .width_request(340)
         .build();
     content.append(&list);
     content.append(&add);
@@ -126,8 +126,13 @@ impl LayerList {
         let document = self.notebook.document.borrow();
         let mut group: Option<gtk::CheckButton> = None;
         for index in (0..document.layers().len()).rev() {
-            let removable = document.layers().len() > 1 && document.layer_is_empty(index);
-            let row = self.row(index, &document.layers()[index], removable, group.as_ref());
+            let count = document.layers().len();
+            let removable = count > 1 && document.layer_is_empty(index);
+            let place = Place {
+                top: index + 1 == count,
+                removable,
+            };
+            let row = self.row(index, &document.layers()[index], place, group.as_ref());
             group.get_or_insert(row.pick);
             self.list.append(&row.content);
         }
@@ -138,7 +143,7 @@ impl LayerList {
         self: &Rc<Self>,
         index: usize,
         layer: &Layer,
-        removable: bool,
+        place: Place,
         group: Option<&gtk::CheckButton>,
     ) -> Row {
         let current = self.notebook.layer.get() == index;
@@ -210,9 +215,30 @@ impl LayerList {
             }
         });
 
+        // Moving a layer up swaps it with the one above; down, with the one
+        // below.
+        let up = icon_button("go-up-symbolic", &gettext("Move Layer Up"));
+        up.set_sensitive(!place.top);
+        let down = icon_button("go-down-symbolic", &gettext("Move Layer Down"));
+        down.set_sensitive(index > 0);
+        for (button, lower) in [(&up, Some(index)), (&down, index.checked_sub(1))] {
+            let Some(lower) = lower else {
+                continue;
+            };
+            button.connect_clicked({
+                let weak = weak.clone();
+                move |_| {
+                    if let Some(list) = weak.upgrade() {
+                        list.notebook.document.borrow_mut().swap_layers(lower);
+                        list.changed(Changed::LayersSwapped(lower));
+                    }
+                }
+            });
+        }
+
         let remove = icon_button("user-trash-symbolic", &gettext("Remove Layer"));
-        remove.set_sensitive(removable);
-        if !removable {
+        remove.set_sensitive(place.removable);
+        if !place.removable {
             remove.set_tooltip_text(Some(&gettext("Only an empty layer can be removed")));
         }
         remove.connect_clicked(move |_| {
@@ -233,6 +259,8 @@ impl LayerList {
             .build();
         content.append(&pick);
         content.append(&name);
+        content.append(&up);
+        content.append(&down);
         content.append(&eye);
         content.append(&remove);
         Row { content, pick }
@@ -262,6 +290,14 @@ impl LayerList {
             (self.on_change)(Changed::Layers);
         }
     }
+}
+
+/// Where a layer stands, for what its row offers.
+struct Place {
+    /// Whether it is the top layer, which cannot move up.
+    top: bool,
+    /// Whether it can be removed: it is empty and not the only layer.
+    removable: bool,
 }
 
 /// A row of the layer list, and its choice button for the next row's group.

@@ -285,6 +285,9 @@ enum FileStep {
         before: native::FileLayer,
         after: native::FileLayer,
     },
+    SwapLayers {
+        lower: u32,
+    },
     Undo,
     Redo,
 }
@@ -376,6 +379,9 @@ fn step_to_file(step: &Step) -> FileStep {
             index: index(at),
             before: native::layer_to_file(before),
             after: native::layer_to_file(after),
+        },
+        Change::SwapLayers { lower } => FileStep::SwapLayers {
+            lower: index(lower),
         },
     }
 }
@@ -472,6 +478,9 @@ fn step_from_file(file: FileStep) -> Option<Step> {
             index: index(at),
             before: native::layer_from_file(before)?,
             after: native::layer_from_file(after)?,
+        },
+        FileStep::SwapLayers { lower } => Change::SwapLayers {
+            lower: index(lower),
         },
     };
     Some(Step::Change(change))

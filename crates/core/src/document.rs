@@ -235,6 +235,9 @@ pub enum Change {
         before: Layer,
         after: Layer,
     },
+    /// The layer at `lower` and the one above it swapped places, with what
+    /// lies on them. Its own undo.
+    SwapLayers { lower: usize },
 }
 
 /// What undo or redo changed, so a view knows what to update.
@@ -253,6 +256,9 @@ pub enum Changed {
     /// The layer at this index was removed; layers above moved one down.
     /// Every page may look different.
     LayerRemoved(usize),
+    /// The layer at this index and the one above it swapped places.
+    /// Every page may look different.
+    LayersSwapped(usize),
     /// A layer was renamed, shown or hidden. Every page may look different.
     Layers,
 }
@@ -388,6 +394,33 @@ impl Document {
                 after: layer,
             });
         }
+    }
+
+    /// Swaps the layer at `lower` with the one above it, with what lies on
+    /// them, so it moves up one place and the other one down.
+    ///
+    /// Panics if there is no layer above `lower`.
+    pub fn swap_layers(&mut self, lower: usize) {
+        assert!(lower + 1 < self.layers.len(), "no layer above {lower}");
+        self.record(Change::SwapLayers { lower });
+    }
+
+    /// Swaps the layer at `lower` and the one above, and moves what lies on
+    /// each to the other's new place.
+    fn swap_layer_contents(&mut self, lower: usize) -> Changed {
+        let upper = lower + 1;
+        self.layers.swap(lower, upper);
+        for page in &mut self.pages {
+            let strokes = page.strokes.iter_mut().map(|stroke| &mut stroke.layer);
+            for layer in strokes.chain(page.texts.iter_mut().map(|text| &mut text.layer)) {
+                if *layer == lower {
+                    *layer = upper;
+                } else if *layer == upper {
+                    *layer = lower;
+                }
+            }
+        }
+        Changed::LayersSwapped(lower)
     }
 
     /// Moves every layer number from `from` on by `by`, after a layer was
@@ -657,6 +690,7 @@ impl Document {
                 self.layers.len() > 1 && *index < self.layers.len() && self.layer_is_empty(*index)
             }
             Change::SetLayer { index, .. } => *index < self.layers.len(),
+            Change::SwapLayers { lower } => lower + 1 < self.layers.len(),
             Change::RemoveStrokes { page, removed } => {
                 // Removed back to front, each index in the document before.
                 *page < page_count
@@ -777,6 +811,7 @@ impl Document {
                 self.layers[*index] = after.clone();
                 Changed::Layers
             }
+            Change::SwapLayers { lower } => self.swap_layer_contents(*lower),
         }
     }
 
@@ -846,6 +881,7 @@ impl Document {
                 self.layers[*index] = before.clone();
                 Changed::Layers
             }
+            Change::SwapLayers { lower } => self.swap_layer_contents(*lower),
         }
     }
 
@@ -989,6 +1025,27 @@ mod tests {
         assert_eq!(document.pages()[0].strokes[0].layer, 1);
         assert_eq!(document.layers().len(), 2);
         assert_eq!(document.redo(), Some(Changed::LayerRemoved(0)));
+    }
+
+    #[test]
+    fn swapping_layers_takes_along_what_lies_on_them() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_layer();
+        document.set_layer(
+            1,
+            Layer {
+                name: Some("Top".to_owned()),
+                visible: true,
+            },
+        );
+        document.add_stroke(0, stroke_down_to(100.0));
+
+        document.swap_layers(0);
+        assert_eq!(document.layers()[0].name.as_deref(), Some("Top"));
+        assert_eq!(document.pages()[0].strokes[0].layer, 1);
+        assert_eq!(document.undo(), Some(Changed::LayersSwapped(0)));
+        assert_eq!(document.layers()[1].name.as_deref(), Some("Top"));
+        assert_eq!(document.pages()[0].strokes[0].layer, 0);
     }
 
     #[test]

@@ -402,7 +402,12 @@ fn layer_after(document: &Document, layer: usize, changed: Changed) -> Option<us
     let moved = match changed {
         Changed::LayerAdded(index) if index <= layer => layer + 1,
         Changed::LayerRemoved(index) if index < layer => layer - 1,
-        Changed::Layers | Changed::LayerAdded(_) | Changed::LayerRemoved(_) => layer,
+        Changed::LayersSwapped(lower) if layer == lower => lower + 1,
+        Changed::LayersSwapped(lower) if layer == lower + 1 => lower,
+        Changed::Layers
+        | Changed::LayerAdded(_)
+        | Changed::LayerRemoved(_)
+        | Changed::LayersSwapped(_) => layer,
         Changed::Page(_) | Changed::PageAdded(_) | Changed::PageRemoved(_) => return None,
     };
     Some(fitting_layer(document, moved))
@@ -908,7 +913,10 @@ fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Change
             rebuild_pages_from(notebook, pages, index);
         }
         // Showing or hiding a layer changes every page.
-        Changed::Layers | Changed::LayerAdded(_) | Changed::LayerRemoved(_) => {
+        Changed::Layers
+        | Changed::LayerAdded(_)
+        | Changed::LayerRemoved(_)
+        | Changed::LayersSwapped(_) => {
             let mut child = pages.first_child();
             while let Some(widget) = child {
                 if let Some(canvas) = widget.downcast_ref::<Canvas>() {
@@ -1181,6 +1189,15 @@ mod tests {
         document.add_layer();
         assert_eq!(document.undo(), Some(Changed::LayerRemoved(3)));
         assert_eq!(layer_after(&document, 3, Changed::LayerRemoved(3)), Some(2));
+        // Swapped, it moves along.
+        assert_eq!(
+            layer_after(&document, 1, Changed::LayersSwapped(1)),
+            Some(2)
+        );
+        assert_eq!(
+            layer_after(&document, 2, Changed::LayersSwapped(1)),
+            Some(1)
+        );
         assert_eq!(layer_after(&document, 2, Changed::Page(0)), None);
     }
 }
