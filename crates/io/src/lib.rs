@@ -196,7 +196,9 @@ fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     if from == to {
         return Ok(());
     }
-    if to.exists() {
+    // On a file system that ignores case, as on Windows, `to` exists when
+    // only the case of the name changes; it is then `from` itself.
+    if to.exists() && !is_same_file(from, to) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
             format!("{} exists", to.display()),
@@ -204,17 +206,6 @@ fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     }
     fs::rename(from, to)
 }
-
-/// Characters Windows does not allow in file names. They are refused on
-/// every system, so a library can move between Linux and Windows.
-const FORBIDDEN_CHARACTERS: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
-
-/// Names Windows reserves for devices, with or without an extension and in
-/// any case: `con.kritzel` is the console, not a notebook.
-const RESERVED_NAMES: &[&str] = &[
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-];
 
 /// Characters Windows does not allow in file names. They are refused on
 /// every system, so a library can move between Linux and Windows.
