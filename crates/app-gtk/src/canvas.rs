@@ -1145,13 +1145,13 @@ mod imp {
             };
             let selection: Vec<usize> = {
                 let document = self.document().borrow();
+                let on_current_layer = self.notebook().on_current_layer(&document);
                 document.pages()[page]
                     .strokes
                     .iter()
                     .enumerate()
                     .filter(|(_, stroke)| {
-                        document.layer_shown(stroke.layer)
-                            && kritzel_ink::lasso_captures(stroke, &lasso)
+                        on_current_layer(stroke) && kritzel_ink::lasso_captures(stroke, &lasso)
                     })
                     .map(|(index, _)| index)
                     .collect()
@@ -1175,10 +1175,11 @@ mod imp {
                     return;
                 };
                 let document = self.document().borrow();
+                let on_current_layer = self.notebook().on_current_layer(&document);
                 let page = &document.pages()[self.page_index.get()];
                 let before = erased.len();
                 for (index, stroke) in page.strokes.iter().enumerate() {
-                    if document.layer_shown(stroke.layer)
+                    if on_current_layer(stroke)
                         && !erased.contains(&index)
                         && kritzel_ink::hits(stroke, x, y, radius)
                     {

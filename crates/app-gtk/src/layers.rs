@@ -1,6 +1,9 @@
 //! The layer list: a popover in the header bar to add, rename, show, hide
 //! and remove layers, and to choose the layer new ink goes on.
 //!
+//! The eraser and the lasso work only on the layer new ink goes on, so the
+//! header bar names that layer once there is more than one.
+//!
 //! The layer new ink goes on is always shown, so what the user writes does
 //! not vanish: its eye button is off, and hidden layers cannot be chosen.
 
@@ -39,10 +42,22 @@ pub fn button(notebook: &Rc<Notebook>, on_change: impl Fn(Changed) + 'static) ->
     content.append(&add);
     let popover = gtk::Popover::builder().child(&content).build();
 
+    let current = gtk::Label::new(None);
     let layer_list = Rc::new(LayerList {
         notebook: notebook.clone(),
         list,
+        current: current.clone(),
         on_change: Box::new(on_change),
+    });
+    layer_list.show_current();
+    // Undo and redo may rename, add or remove layers.
+    notebook.connect_changed({
+        let weak = Rc::downgrade(&layer_list);
+        move |_| {
+            if let Some(layer_list) = weak.upgrade() {
+                layer_list.show_current();
+            }
+        }
     });
     // The list is filled anew each time it opens, so it shows what undo
     // and redo changed meanwhile.
@@ -59,8 +74,11 @@ pub fn button(notebook: &Rc<Notebook>, on_change: impl Fn(Changed) + 'static) ->
     });
 
     let label = gettext("Layers");
+    let face = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    face.append(&toolbar::drawn_icon(draw_layers_icon));
+    face.append(&current);
     let button = gtk::MenuButton::builder()
-        .child(&toolbar::drawn_icon(draw_layers_icon))
+        .child(&face)
         .popover(&popover)
         .tooltip_text(&label)
         .build();
@@ -72,6 +90,8 @@ pub fn button(notebook: &Rc<Notebook>, on_change: impl Fn(Changed) + 'static) ->
 struct LayerList {
     notebook: Rc<Notebook>,
     list: gtk::ListBox,
+    /// The name of the layer new ink goes on, in the header bar.
+    current: gtk::Label,
     on_change: Box<dyn Fn(Changed)>,
 }
 
@@ -82,9 +102,24 @@ impl LayerList {
         self.fill();
     }
 
+    /// Names the layer new ink goes on in the header bar, if there is more
+    /// than one layer.
+    fn show_current(&self) {
+        let document = self.notebook.document.borrow();
+        let index = self.notebook.layer.get();
+        let name = document
+            .layers()
+            .get(index)
+            .and_then(|layer| layer.name.clone());
+        self.current
+            .set_text(&name.unwrap_or_else(|| numbered_name(index)));
+        self.current.set_visible(document.layers().len() > 1);
+    }
+
     /// Fills the list with a row for every layer, the top one first, as
     /// they lie on the page.
     fn fill(self: &Rc<Self>) {
+        self.show_current();
         while let Some(row) = self.list.row_at_index(0) {
             self.list.remove(&row);
         }
@@ -112,7 +147,7 @@ impl LayerList {
         let pick = gtk::CheckButton::builder()
             .active(current)
             .sensitive(layer.visible)
-            .tooltip_text(gettext("Write on This Layer"))
+            .tooltip_text(gettext("Use This Layer"))
             .build();
         pick.set_group(group);
         pick.connect_toggled({
@@ -122,6 +157,8 @@ impl LayerList {
                     && pick.is_active()
                 {
                     list.notebook.layer.set(index);
+                    // The selection lies on the layer before.
+                    list.notebook.clear_selection();
                     // Its eye button turns off, the others on.
                     list.fill();
                 }

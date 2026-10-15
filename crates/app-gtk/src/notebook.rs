@@ -336,6 +336,15 @@ impl Notebook {
         self.delete_action.set_enabled(has_selection);
     }
 
+    /// Whether a stroke lies on the layer new ink goes on, while it is
+    /// shown. Only those strokes can be erased or selected, so the eraser
+    /// and the lasso never touch other layers.
+    pub fn on_current_layer(&self, document: &Document) -> impl Fn(&kritzel_core::Stroke) -> bool {
+        let layer = self.layer.get();
+        let shown = document.layer_shown(layer);
+        move |stroke| shown && stroke.layer == layer
+    }
+
     /// Calls `listener` after every change to the document.
     ///
     /// The notebook keeps the listener as long as it lives, so a listener
