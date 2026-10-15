@@ -52,7 +52,7 @@ screen, hold Ctrl and turn the scroll wheel to zoom.
 ## Logs and debug report
 
 Kritzel writes its log to `~/.local/state/kritzel/kritzel.log` (or
-`$XDG_STATE_HOME/kritzel/`). On start, the previous log is kept as
+`$XDG_STATE_HOME/kritzel/`; on Windows `%LOCALAPPDATA%\kritzel\`). On start, the previous log is kept as
 `kritzel.log.old`, so the log of a session that crashed survives. Rust panics
 are written to the log with a backtrace. GTK's own info and debug messages
 are left out of the file; its warnings and errors stay in.

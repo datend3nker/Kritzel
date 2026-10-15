@@ -1297,6 +1297,7 @@ name = "kritzel-app-gtk"
 version = "0.0.0"
 dependencies = [
  "gettext-rs",
+ "glib",
  "kritzel-core",
  "kritzel-ink",
  "kritzel-io",

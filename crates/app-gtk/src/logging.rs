@@ -3,7 +3,8 @@
 //!
 //! Every message goes to the terminal as usual and, in addition, to
 //! `$XDG_STATE_HOME/kritzel/kritzel.log` (usually
-//! `~/.local/state/kritzel/kritzel.log`). On start, the log of the previous
+//! `~/.local/state/kritzel/kritzel.log`; on Windows
+//! `%LOCALAPPDATA%\kritzel\kritzel.log`). On start, the log of the previous
 //! session is kept as `kritzel.log.old`: after a crash, that is the one that
 //! explains what happened. Both end up in the debug report, see `report.rs`.
 //!
@@ -27,13 +28,9 @@ static DETAILED: AtomicBool = AtomicBool::new(false);
 
 /// Directory holding the current and the previous log file.
 pub fn log_dir() -> PathBuf {
-    // `glib::user_state_dir` would need GLib 2.72 bindings; the rule from
-    // the XDG Base Directory specification is short enough to apply here.
-    let state_dir = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .unwrap_or_else(|| glib::home_dir().join(".local/state"));
-    state_dir.join("kritzel")
+    // `$XDG_STATE_HOME` or `~/.local/state` on Linux, the local
+    // application data folder on Windows.
+    glib::user_state_dir().join("kritzel")
 }
 
 pub fn current_log_path() -> PathBuf {

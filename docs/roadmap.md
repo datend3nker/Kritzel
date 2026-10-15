@@ -527,8 +527,7 @@ tablets may follow; the iPad is out of scope while Kritzel is GPL-licensed.
   (not verified). Test on a real device: pressure, eraser, side buttons,
   palm rejection, latency with the debug tool.
 - **To check on Windows:** moving to the trash, watching library folders,
-  file names that are invalid on Windows, fonts for text boxes and
-  diagrams, the log folder (`~/.local/state` today).
+  fonts for text boxes and diagrams.
 
 ---
 
