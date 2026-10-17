@@ -112,6 +112,14 @@ pub fn new(markdown: &str, width: i32) -> MarkdownEditor {
     MarkdownEditor { widget, view }
 }
 
+/// The Markdown in `buffer`, with the signs the live preview hides.
+/// Always read the text with this: GTK leaves hidden text out otherwise.
+pub fn markdown(buffer: &gtk::TextBuffer) -> String {
+    buffer
+        .text(&buffer.start_iter(), &buffer.end_iter(), true)
+        .to_string()
+}
+
 /// The tags of the preview, which `style` sets anew. Other tags, such as
 /// libspelling's for misspelled words, stay.
 const TAGS: [&str; 11] = [
@@ -188,9 +196,7 @@ fn style(view: &gtk::TextView, source_mode: bool) {
         remove_tags(&buffer);
         return;
     }
-    let text = buffer
-        .text(&buffer.start_iter(), &buffer.end_iter(), false)
-        .to_string();
+    let text = markdown(&buffer);
     let (styles, signs) = analyze(&text);
     // Positions in GTK are characters, in the parser bytes.
     let char_at = |byte: usize| text[..byte.min(text.len())].chars().count() as i32;

@@ -552,11 +552,8 @@ mod imp {
                     }
                     // While a box is edited, it shows what is typed.
                     (_, Some(editor)) => {
-                        let buffer = editor.view.buffer();
                         let typed = TextBox {
-                            markdown: buffer
-                                .text(&buffer.start_iter(), &buffer.end_iter(), false)
-                                .to_string(),
+                            markdown: crate::markdown_editor::markdown(&editor.view.buffer()),
                             ..editor.text.clone()
                         };
                         match editor.index {
@@ -1232,10 +1229,7 @@ mod imp {
             let Some(editor) = self.state.borrow_mut().editor.take() else {
                 return;
             };
-            let buffer = editor.view.buffer();
-            let markdown = buffer
-                .text(&buffer.start_iter(), &buffer.end_iter(), false)
-                .to_string();
+            let markdown = crate::markdown_editor::markdown(&editor.view.buffer());
             // Unparenting while the popover still closes is fine, but it
             // must not close again and land here twice; `take` above
             // prevents that.
