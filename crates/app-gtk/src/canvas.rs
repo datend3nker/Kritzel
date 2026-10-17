@@ -11,7 +11,7 @@
 use std::rc::Rc;
 
 use adw::gtk;
-use adw::gtk::{gdk, gio, glib, graphene};
+use adw::gtk::{gdk, gio, glib, graphene, gsk};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use kritzel_core::Changed;
@@ -193,6 +193,21 @@ mod imp {
         /// The raster as a texture GTK can show. Reset whenever the raster
         /// changes and rebuilt on the next frame.
         texture: Option<gdk::Texture>,
+        /// While a selection or text box is dragged: it, drawn on its own.
+        lifted: Option<Lifted>,
+    }
+
+    /// What is dragged, drawn once into textures of its own at the place
+    /// where the drag started. Dragging then only moves these textures on
+    /// screen instead of drawing the page again for every motion of the
+    /// pen. Until it is put down, it lies above everything on the page,
+    /// even above upper layers.
+    struct Lifted {
+        /// Highlighter strokes, laid over the page with multiply blending,
+        /// as they are drawn on the page. `None` without any.
+        highlights: Option<gdk::Texture>,
+        /// Everything else.
+        ink: gdk::Texture,
     }
 
     /// A popover with a text field over the page, for typing the Markdown
@@ -379,15 +394,45 @@ mod imp {
             let (Some(raster), Some(area)) = (&state.raster, state.area) else {
                 return;
             };
+            let offset = Self::lifted_offset(state);
             let texture = state.texture.get_or_insert_with(|| texture_from(raster));
-            snapshot.append_texture(texture, &area);
-
             let obj = self.obj();
             let bounds = graphene::Rect::new(0.0, 0.0, obj.width() as f32, obj.height() as f32);
+            let zoom = self.notebook().zoom.get();
+            match &state.lifted {
+                None => snapshot.append_texture(texture, &area),
+                Some(lifted) => {
+                    let (dx, dy) = offset;
+                    let offset = graphene::Point::new(
+                        (f64::from(dx) * zoom) as f32,
+                        (f64::from(dy) * zoom) as f32,
+                    );
+                    // Dragged beyond the edge, it does not cover the
+                    // neighboring pages.
+                    snapshot.push_clip(&bounds);
+                    match &lifted.highlights {
+                        None => snapshot.append_texture(texture, &area),
+                        Some(highlights) => {
+                            snapshot.push_blend(gsk::BlendMode::Multiply);
+                            snapshot.append_texture(texture, &area);
+                            snapshot.pop();
+                            snapshot.save();
+                            snapshot.translate(&offset);
+                            snapshot.append_texture(highlights, &area);
+                            snapshot.restore();
+                            snapshot.pop();
+                        }
+                    }
+                    snapshot.save();
+                    snapshot.translate(&offset);
+                    snapshot.append_texture(&lifted.ink, &area);
+                    snapshot.restore();
+                    snapshot.pop();
+                }
+            }
 
             // The lasso and the selection frame are part of the interface,
             // not of the page, so they are drawn by GTK on top.
-            let zoom = self.notebook().zoom.get();
             let frame = self.selection_bounds_in(state);
             if state.lasso.is_none() && frame.is_none() {
                 return;
@@ -436,8 +481,8 @@ mod imp {
         /// Draws every stroke of the page, and the one being written, into a
         /// blank raster.
         pub(super) fn redraw(&self) {
-            let mut state = self.state.borrow_mut();
-            let state = &mut *state;
+            let mut guard = self.state.borrow_mut();
+            let state = &mut *guard;
             if let Some(raster) = &mut state.raster {
                 raster.clear();
                 let document = self.document().borrow();
@@ -454,8 +499,8 @@ mod imp {
                 }
                 raster.draw_paper(page.size, page.paper);
                 let erased = state.erased.as_deref().unwrap_or_default();
-                // While the selection is dragged, it is drawn at its new
-                // place; the document changes only when the drag ends.
+                // What is dragged is left out here and drawn by `lift`;
+                // the document changes only when the drag ends.
                 let dragged =
                     |index: &usize| state.drag.is_some() && state.selection.contains(index);
                 let kept = page
@@ -464,19 +509,11 @@ mod imp {
                     .enumerate()
                     .filter(|(index, _)| !erased.contains(index) && !dragged(index))
                     .map(|(_, stroke)| stroke);
-                let moved: Vec<Stroke> = match state.drag {
-                    Some(Drag {
-                        offset: (dx, dy), ..
-                    }) => state
-                        .selection
-                        .iter()
-                        .map(|&index| moved(&page.strokes[index], dx, dy))
-                        .collect(),
-                    None => Vec::new(),
-                };
                 let mut texts = page.texts.clone();
                 match (&state.text_drag, &state.editor) {
-                    (Some(drag), _) if drag.moved() => texts[drag.index] = drag.result(),
+                    (Some(drag), _) if drag.moved() => {
+                        texts.remove(drag.index);
+                    }
                     // While a box is edited, it shows what is typed.
                     (_, Some(editor)) => {
                         let buffer = editor.view.buffer();
@@ -493,14 +530,72 @@ mod imp {
                     }
                     _ => {}
                 }
-                raster.draw_layers(
-                    document.layers(),
-                    kept.chain(&moved).chain(&state.current),
-                    &texts,
-                );
+                raster.draw_layers(document.layers(), kept.chain(&state.current), &texts);
             }
             state.texture = None;
+            drop(guard);
+            self.lift();
+        }
+
+        /// Draws what is dragged, if anything, into `State::lifted`, at its
+        /// place when the drag started, and shows the page again.
+        fn lift(&self) {
+            let mut state = self.state.borrow_mut();
+            let state = &mut *state;
+            state.lifted = None;
             self.obj().queue_draw();
+            let Some(raster) = &state.raster else {
+                return;
+            };
+            let document = self.document().borrow();
+            let page = &document.pages()[self.page_index.get()];
+            let strokes: Vec<&Stroke> = match state.drag {
+                Some(_) => state
+                    .selection
+                    .iter()
+                    .map(|&index| &page.strokes[index])
+                    .collect(),
+                None => Vec::new(),
+            };
+            // A box that changes its width is laid out anew for every
+            // motion, at its place; a moved box keeps its layout.
+            let text = state
+                .text_drag
+                .as_ref()
+                .filter(|drag| drag.moved())
+                .map(|drag| match drag.resize {
+                    true => drag.result(),
+                    false => drag.text.clone(),
+                });
+            if strokes.is_empty() && text.is_none() {
+                return;
+            }
+            let (highlights, ink): (Vec<&Stroke>, Vec<&Stroke>) = strokes
+                .into_iter()
+                .partition(|stroke| stroke.brush == Brush::Highlighter);
+            let highlights = (!highlights.is_empty()).then(|| {
+                let mut highlight_raster = raster.blank_like();
+                highlight_raster.draw_layers(document.layers(), highlights, []);
+                texture_from(&highlight_raster)
+            });
+            let mut ink_raster = raster.blank_like();
+            ink_raster.draw_layers(document.layers(), ink, &text);
+            state.lifted = Some(Lifted {
+                highlights,
+                ink: texture_from(&ink_raster),
+            });
+        }
+
+        /// How far what is lifted has moved since the drag started, in
+        /// points on the page.
+        fn lifted_offset(state: &State) -> (f32, f32) {
+            if let Some(drag) = &state.drag {
+                return drag.offset;
+            }
+            match &state.text_drag {
+                Some(drag) if !drag.resize => drag.offset,
+                _ => (0.0, 0.0),
+            }
         }
 
         /// Renders the background again after `BACKGROUND_DELAY`, replacing
@@ -746,13 +841,22 @@ mod imp {
                 if let Some(drag) = &mut state.drag {
                     drag.offset = (point.0 - drag.start.0, point.1 - drag.start.1);
                     drop(state);
-                    self.redraw();
+                    self.obj().queue_draw();
                     return;
                 }
+                let lifted = state.lifted.is_some();
                 if let Some(drag) = &mut state.text_drag {
                     drag.offset = (point.0 - drag.start.0, point.1 - drag.start.1);
+                    let (moved, resize) = (drag.moved(), drag.resize);
                     drop(state);
-                    self.redraw();
+                    if moved != lifted {
+                        // The box is taken off the page or put back.
+                        self.redraw();
+                    } else if moved && resize {
+                        self.lift();
+                    } else {
+                        self.obj().queue_draw();
+                    }
                     return;
                 }
                 if let Some(lasso) = &mut state.lasso {
@@ -1113,6 +1217,7 @@ mod imp {
                     start: point,
                     offset: (0.0, 0.0),
                 });
+                self.redraw();
                 return;
             }
             self.obj().clear_selection();
@@ -1281,16 +1386,6 @@ pub fn texture_from(raster: &Raster) -> gdk::Texture {
         raster.width() as usize * 4,
     )
     .upcast()
-}
-
-/// A copy of `stroke` moved by (`dx`, `dy`) points.
-fn moved(stroke: &kritzel_core::Stroke, dx: f32, dy: f32) -> kritzel_core::Stroke {
-    let mut stroke = stroke.clone();
-    for point in &mut stroke.points {
-        point.x += dx;
-        point.y += dy;
-    }
-    stroke
 }
 
 /// The current time in milliseconds since 1970-01-01 UTC, or zero if the

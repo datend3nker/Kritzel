@@ -120,6 +120,17 @@ impl Raster {
             .expect("encoding an in-memory pixmap as PNG does not fail")
     }
 
+    /// A raster of the same size, scale and part of the page, with nothing
+    /// on it, not even paper: for what is shown laid over this one.
+    pub fn blank_like(&self) -> Self {
+        Self {
+            pixmap: Pixmap::new(self.width(), self.height())
+                .expect("a raster that exists has sides of at least one pixel"),
+            scale: self.scale,
+            origin: self.origin,
+        }
+    }
+
     /// Erases everything drawn so far.
     pub fn clear(&mut self) {
         self.pixmap.fill(PAPER);
@@ -423,6 +434,18 @@ mod tests {
         let pixel = |x: u32, y: u32| raster.pixmap.pixel(x, y).unwrap().red();
         assert_eq!(pixel(10, 10), 0);
         assert_eq!(pixel(2, 2), 255);
+    }
+
+    #[test]
+    fn a_blank_raster_like_another_is_see_through_and_shows_the_same_part() {
+        let mut stroke = Stroke::new(4.0, PageColor::BLACK);
+        stroke.push(point(60.0, 60.0, 1.0));
+        let mut raster = Raster::for_area(20, 20, 1.0, (50.0, 50.0))
+            .unwrap()
+            .blank_like();
+        assert_eq!(raster.pixmap.pixel(2, 2).unwrap().alpha(), 0);
+        raster.draw_stroke(&stroke);
+        assert_eq!(raster.pixmap.pixel(10, 10).unwrap().alpha(), 255);
     }
 
     #[test]
