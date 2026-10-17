@@ -422,6 +422,11 @@ use pleasant and come before recognition, which needs larger decisions.
     after scrolling; pages far away hold no pixels. PDF backgrounds are
     still rendered for the whole page.
 - [x] **E19.2** Grow an endless page while scrolling down · `feature` `app-gtk`
+- [x] **E19.3** Let endless pages reach in every direction · `feature` `core` `app-gtk`
+  - An endless page has room to scroll on to the left, right, top and
+    bottom, gives it up again after scrolling back or erasing, and is
+    exported around its content
+    ([ADR 0014](decisions/0014-endless-pages-in-every-direction.md)).
 
 ---
 

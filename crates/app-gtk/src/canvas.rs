@@ -87,6 +87,13 @@ impl Canvas {
         self.imp().update_area();
     }
 
+    /// Whether the widget has its size for the page's current origin and
+    /// size. After an endless page changed its extent, it is not until GTK
+    /// lays it out again.
+    pub fn is_laid_out(&self) -> bool {
+        self.imp().is_laid_out()
+    }
+
     /// Forgets the lasso selection on this page.
     pub fn clear_selection(&self) {
         self.imp().clear_selection();
@@ -183,9 +190,10 @@ mod imp {
         /// Pixels of the page with everything drawn on it. `None` until the
         /// widget has a size.
         raster: Option<Raster>,
-        /// The page size the widget last got its size for. An endless page
-        /// grows; then the widget needs a new size.
-        allocated_for: Option<PageSize>,
+        /// The origin and size of the page the widget last got its size
+        /// for. An endless page grows and shrinks; then the widget needs a
+        /// new size.
+        allocated_for: Option<((f32, f32), PageSize)>,
         /// The part of the widget the raster holds, in logical pixels.
         /// Only what is in view and a screen around it is drawn, so long
         /// pages and high zoom need little memory (roadmap E19.1).
@@ -369,9 +377,32 @@ mod imp {
         fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
             self.parent_size_allocate(width, height, baseline);
 
-            self.state.borrow_mut().allocated_for = Some(self.page_size());
+            self.state.borrow_mut().allocated_for = Some((self.page_origin(), self.page_size()));
             self.rebuild_raster();
             self.schedule_background();
+            // An endless page fits itself to the view once it is laid out:
+            // when the notebook opens, and to catch up with scrolling that
+            // happened while it waited for its new size.
+            if self.document().borrow().pages()[self.page_index.get()].endless {
+                glib::idle_add_local_once(glib::clone!(
+                    #[weak(rename_to = canvas)]
+                    self.obj(),
+                    move || {
+                        if let Some(scrolled) = canvas
+                            .ancestor(gtk::ScrolledWindow::static_type())
+                            .and_downcast::<gtk::ScrolledWindow>()
+                        {
+                            let imp = canvas.imp();
+                            crate::endless::fit_page(
+                                imp.notebook(),
+                                &canvas,
+                                imp.page_index.get(),
+                                &scrolled,
+                            );
+                        }
+                    }
+                ));
+            }
             // Popovers are placed by their parent.
             if let Some(editor) = &self.state.borrow().editor {
                 editor.popover.present();
@@ -443,22 +474,24 @@ mod imp {
             cr.set_line_width(1.5);
             cr.set_dash(&[6.0, 4.0], 0.0);
             if let Some(lasso) = &state.lasso {
-                for &(x, y) in lasso {
-                    cr.line_to(f64::from(x) * zoom, f64::from(y) * zoom);
+                for &point in lasso {
+                    let (x, y) = self.widget_point(point);
+                    cr.line_to(x, y);
                 }
                 cr.close_path();
             }
             if let Some(frame) = frame {
+                let (left, top) = self.widget_point((frame.min_x, frame.min_y));
                 cr.rectangle(
-                    f64::from(frame.min_x) * zoom - SELECTION_PADDING,
-                    f64::from(frame.min_y) * zoom - SELECTION_PADDING,
+                    left - SELECTION_PADDING,
+                    top - SELECTION_PADDING,
                     f64::from(frame.max_x - frame.min_x) * zoom + 2.0 * SELECTION_PADDING,
                     f64::from(frame.max_y - frame.min_y) * zoom + 2.0 * SELECTION_PADDING,
                 );
             }
             // Drawing into a snapshot cannot fail in a way we could handle.
             let _ = cr.stroke();
-            if let Some((x, y)) = frame.map(|frame| handle_center(frame, zoom)) {
+            if let Some((x, y)) = frame.map(|frame| self.handle_center(frame)) {
                 cr.set_dash(&[], 0.0);
                 cr.arc(x, y, HANDLE_RADIUS, 0.0, std::f64::consts::TAU);
                 let _ = cr.fill_preserve();
@@ -470,7 +503,7 @@ mod imp {
     }
 
     impl Canvas {
-        fn notebook(&self) -> &Rc<Notebook> {
+        pub(super) fn notebook(&self) -> &Rc<Notebook> {
             self.notebook.get().expect("set in Canvas::new")
         }
 
@@ -487,9 +520,12 @@ mod imp {
                 raster.clear();
                 let document = self.document().borrow();
                 let page = &document.pages()[self.page_index.get()];
-                if state.allocated_for.is_some_and(|size| size != page.size) {
-                    // The page grew. Drawing waits for the new size, which
-                    // brings a new raster and draws again.
+                if state
+                    .allocated_for
+                    .is_some_and(|extent| extent != (page.origin, page.size))
+                {
+                    // An endless page grew or shrank. Drawing waits for the
+                    // new size, which brings a new raster and draws again.
                     state.allocated_for = None;
                     self.obj().queue_resize();
                     return;
@@ -497,7 +533,7 @@ mod imp {
                 if let Some(image) = &state.background {
                     raster.draw_background(&image.pixels, image.width, image.height, page.size);
                 }
-                raster.draw_paper(page.size, page.paper);
+                raster.draw_paper(page);
                 let erased = state.erased.as_deref().unwrap_or_default();
                 // What is dragged is left out here and drawn by `lift`;
                 // the document changes only when the drag ends.
@@ -685,6 +721,7 @@ mod imp {
             let area = self.visible_area(margin);
             let scale = self.obj().scale_factor();
             let zoom = self.notebook().zoom.get();
+            let origin = self.page_origin();
             // Points on the page to device pixels: zoom to logical pixels,
             // then the screen's scale factor to device pixels.
             let raster = area.and_then(|area| {
@@ -693,8 +730,8 @@ mod imp {
                     (area.height() as i32 * scale) as u32,
                     (f64::from(scale) * zoom) as f32,
                     (
-                        (f64::from(area.x()) / zoom) as f32,
-                        (f64::from(area.y()) / zoom) as f32,
+                        origin.0 + (f64::from(area.x()) / zoom) as f32,
+                        origin.1 + (f64::from(area.y()) / zoom) as f32,
                     ),
                 )
             });
@@ -763,10 +800,48 @@ mod imp {
             Some(bounds)
         }
 
-        /// The sample's position in points on the page.
+        /// See `Canvas::is_laid_out`.
+        pub(super) fn is_laid_out(&self) -> bool {
+            self.state.borrow().allocated_for == Some((self.page_origin(), self.page_size()))
+        }
+
+        /// The point of the page at the widget's top left corner.
+        fn page_origin(&self) -> (f32, f32) {
+            self.document().borrow().pages()[self.page_index.get()].origin
+        }
+
+        /// The sample's position in points on the page. The sample is in
+        /// logical pixels of the widget, which starts at the page's origin.
         fn page_point(&self, sample: &PenSample) -> (f32, f32) {
             let zoom = self.notebook().zoom.get();
-            ((sample.x / zoom) as f32, (sample.y / zoom) as f32)
+            let (left, top) = self.page_origin();
+            (
+                left + (sample.x / zoom) as f32,
+                top + (sample.y / zoom) as f32,
+            )
+        }
+
+        /// Where a point on the page lies in the widget, in logical pixels.
+        fn widget_point(&self, (x, y): (f32, f32)) -> (f64, f64) {
+            let zoom = self.notebook().zoom.get();
+            let (left, top) = self.page_origin();
+            (f64::from(x - left) * zoom, f64::from(y - top) * zoom)
+        }
+
+        /// Where the handle of a selection with `bounds` (in points) sits,
+        /// in logical pixels: centered above its frame, or below it when
+        /// the frame touches the top of the page.
+        fn handle_center(&self, bounds: Bounds) -> (f64, f64) {
+            let (left, top) = self.widget_point((bounds.min_x, bounds.min_y));
+            let (right, bottom) = self.widget_point((bounds.max_x, bounds.max_y));
+            let x = (left + right) / 2.0;
+            let above = top - SELECTION_PADDING - HANDLE_GAP;
+            let y = if above >= HANDLE_RADIUS {
+                above
+            } else {
+                bottom + SELECTION_PADDING + HANDLE_GAP
+            };
+            (x, y)
         }
 
         fn page_size(&self) -> PageSize {
@@ -1075,10 +1150,7 @@ mod imp {
                     if !document.layer_shown(text.layer) {
                         return false;
                     }
-                    // An empty box still has the height of one line.
-                    let height = kritzel_text::layout(&text.markdown, text.width)
-                        .height
-                        .max(kritzel_text::BODY_SIZE * 1.3);
+                    let height = kritzel_text::box_height(&text.markdown, text.width);
                     (text.x..=text.x + text.width).contains(&x)
                         && (text.y..=text.y + height).contains(&y)
                 });
@@ -1098,7 +1170,7 @@ mod imp {
                 match hit {
                     Some((index, text)) => (Some(index), text.clone()),
                     None => {
-                        let room = page.size.width - x - TEXT_BOX_MARGIN;
+                        let room = page.origin.0 + page.size.width - x - TEXT_BOX_MARGIN;
                         let new = TextBox {
                             x,
                             y,
@@ -1126,15 +1198,14 @@ mod imp {
             ));
             let canvas = self.obj();
             // Below the text box, so the box stays in view while typing.
-            let height = kritzel_text::layout(&text.markdown, text.width)
-                .height
-                .max(kritzel_text::BODY_SIZE * 1.3);
+            let height = kritzel_text::box_height(&text.markdown, text.width);
+            let (left, top) = self.widget_point((text.x, text.y));
             let popover = gtk::Popover::builder()
                 .child(&editor.widget)
                 .position(gtk::PositionType::Bottom)
                 .pointing_to(&gdk::Rectangle::new(
-                    (f64::from(text.x) * zoom) as i32,
-                    (f64::from(text.y) * zoom) as i32,
+                    left as i32,
+                    top as i32,
                     (f64::from(text.width) * zoom) as i32,
                     (f64::from(height) * zoom) as i32,
                 ))
@@ -1207,9 +1278,8 @@ mod imp {
             let point = self.page_point(sample);
             let on_handle = {
                 let state = self.state.borrow();
-                let zoom = self.notebook().zoom.get();
                 self.selection_bounds_in(&state)
-                    .map(|bounds| handle_center(bounds, zoom))
+                    .map(|bounds| self.handle_center(bounds))
                     .is_some_and(|(x, y)| (sample.x - x).hypot(sample.y - y) <= HANDLE_REACH)
             };
             if on_handle {
@@ -1270,9 +1340,8 @@ mod imp {
 
         /// Hides every stroke the eraser touches at the sample's position.
         fn erase_at(&self, sample: &PenSample) {
-            let zoom = self.notebook().zoom.get();
-            let (x, y) = ((sample.x / zoom) as f32, (sample.y / zoom) as f32);
-            let radius = (ERASER_RADIUS / zoom) as f32;
+            let (x, y) = self.page_point(sample);
+            let radius = (ERASER_RADIUS / self.notebook().zoom.get()) as f32;
 
             let touched_new = {
                 let mut state = self.state.borrow_mut();
@@ -1300,17 +1369,15 @@ mod imp {
 
         /// Adds a point to the current stroke and draws the new piece.
         ///
-        /// The sample is in widget coordinates; dividing by the zoom turns
-        /// them into points on the page.
         fn add_point(&self, sample: &PenSample) {
             let pressure = sample
                 .pressure
                 .map_or(PRESSURE_WITHOUT_AXIS, |pressure| pressure as f32);
-            let zoom = self.notebook().zoom.get();
             let started_ms = self.state.borrow().current_started_ms;
+            let (x, y) = self.page_point(sample);
             let point = StrokePoint {
-                x: (sample.x / zoom) as f32,
-                y: (sample.y / zoom) as f32,
+                x,
+                y,
                 pressure,
                 // GTK's event clock wraps around after about 49 days.
                 time_ms: sample.time_ms.wrapping_sub(started_ms),
@@ -1356,20 +1423,6 @@ fn covers(document: &kritzel_core::Document, page: usize, layer: usize) -> bool 
     strokes
         .chain(page.texts.iter().map(|text| text.layer))
         .any(|other| other > layer && document.layer_shown(other))
-}
-
-/// Where the handle of a selection with `bounds` (in points) sits, in
-/// logical pixels: centered above its frame, or below it when the frame
-/// touches the top of the page.
-fn handle_center(bounds: kritzel_ink::Bounds, zoom: f64) -> (f64, f64) {
-    let x = f64::from(bounds.min_x + bounds.max_x) / 2.0 * zoom;
-    let above = f64::from(bounds.min_y) * zoom - SELECTION_PADDING - HANDLE_GAP;
-    let y = if above >= HANDLE_RADIUS {
-        above
-    } else {
-        f64::from(bounds.max_y) * zoom + SELECTION_PADDING + HANDLE_GAP
-    };
-    (x, y)
 }
 
 /// Copies the raster into a texture GTK can show.

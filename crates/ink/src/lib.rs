@@ -5,7 +5,7 @@
 //! platform. Coordinates are plain numbers; which unit they use is up to the
 //! caller.
 
-use kritzel_core::{Brush, Stroke, StrokePoint};
+use kritzel_core::{Brush, Layer, Page, PageSize, Stroke, StrokePoint, TextBox};
 
 /// Share of the full stroke width that is left at zero pressure.
 ///
@@ -263,6 +263,16 @@ impl Bounds {
     pub fn contains(&self, x: f32, y: f32) -> bool {
         (self.min_x..=self.max_x).contains(&x) && (self.min_y..=self.max_y).contains(&y)
     }
+
+    /// The smallest rectangle around both.
+    pub fn union(self, other: Bounds) -> Bounds {
+        Bounds {
+            min_x: self.min_x.min(other.min_x),
+            min_y: self.min_y.min(other.min_y),
+            max_x: self.max_x.max(other.max_x),
+            max_y: self.max_y.max(other.max_y),
+        }
+    }
 }
 
 /// The smallest rectangle around the lines of `strokes`, including their
@@ -278,24 +288,150 @@ pub fn bounds<'a>(strokes: impl IntoIterator<Item = &'a Stroke>) -> Option<Bound
                 max_x: point.x + half_width,
                 max_y: point.y + half_width,
             };
-            result = Some(match result {
-                None => around,
-                Some(bounds) => Bounds {
-                    min_x: bounds.min_x.min(around.min_x),
-                    min_y: bounds.min_y.min(around.min_y),
-                    max_x: bounds.max_x.max(around.max_x),
-                    max_y: bounds.max_y.max(around.max_y),
-                },
-            });
+            result = Some(result.map_or(around, |bounds| bounds.union(around)));
         }
     }
     result
+}
+
+/// The smallest rectangle around `strokes` and `texts`, or `None` if there
+/// is nothing. Each text box comes with the height its layout has, which
+/// is up to the `text` crate.
+pub fn content_bounds<'a>(
+    strokes: impl IntoIterator<Item = &'a Stroke>,
+    texts: impl IntoIterator<Item = (&'a TextBox, f32)>,
+) -> Option<Bounds> {
+    let texts = texts.into_iter().map(|(text, height)| Bounds {
+        min_x: text.x,
+        min_y: text.y,
+        max_x: text.x + text.width,
+        max_y: text.y + height,
+    });
+    bounds(strokes)
+        .into_iter()
+        .chain(texts)
+        .reduce(Bounds::union)
+}
+
+/// Room around the content of an endless page when it is exported, in
+/// points: about 1 cm.
+const EXPORT_MARGIN: f32 = 28.0;
+
+/// The part of `page` to export, as its top left corner and size: a page
+/// that is not endless whole; an endless page around what lies on its
+/// shown `layers`, with a margin, and at most `PageSize::MAX_SIDE` large.
+/// An endless page with nothing shown on it is exported as it is laid out.
+/// `text_height` tells how tall a text box is, which is up to the `text`
+/// crate.
+pub fn export_area(
+    page: &Page,
+    layers: &[Layer],
+    text_height: impl Fn(&TextBox) -> f32,
+) -> ((f32, f32), PageSize) {
+    let shown = |layer: usize| kritzel_core::shown(layers, layer);
+    let strokes = page.strokes.iter().filter(|stroke| shown(stroke.layer));
+    let texts = page
+        .texts
+        .iter()
+        .filter(|text| shown(text.layer))
+        .map(|text| (text, text_height(text)));
+    let content = content_bounds(strokes, texts);
+    let Some(content) = content.filter(|_| page.endless) else {
+        return (page.origin, page.size);
+    };
+    let side = |min: f32, max: f32| (max - min + 2.0 * EXPORT_MARGIN).min(PageSize::MAX_SIDE);
+    let origin = (content.min_x - EXPORT_MARGIN, content.min_y - EXPORT_MARGIN);
+    let size = PageSize {
+        width: side(content.min_x, content.max_x),
+        height: side(content.min_y, content.max_y),
+    };
+    (origin, size)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use kritzel_core::Color;
+
+    #[test]
+    fn content_bounds_hold_strokes_and_text_boxes() {
+        let mut stroke = Stroke::new(2.0, Color::BLACK);
+        stroke.push(StrokePoint {
+            x: -50.0,
+            y: 10.0,
+            pressure: 1.0,
+            time_ms: 0,
+        });
+        let text = TextBox {
+            x: 100.0,
+            y: 20.0,
+            width: 80.0,
+            markdown: String::from("Hi"),
+            layer: 0,
+        };
+        let bounds = content_bounds([&stroke], [(&text, 30.0)]).unwrap();
+        assert_eq!(
+            bounds,
+            Bounds {
+                min_x: -51.0,
+                min_y: 9.0,
+                max_x: 180.0,
+                max_y: 50.0,
+            }
+        );
+        assert_eq!(content_bounds([], []), None);
+    }
+
+    #[test]
+    fn an_endless_page_is_exported_around_its_shown_content() {
+        let mut page = Page::new(PageSize::A4);
+        page.endless = true;
+        page.origin = (-2_000.0, -2_000.0);
+        let mut stroke = Stroke::new(2.0, Color::BLACK);
+        for (x, y) in [(-100.0, -50.0), (100.0, 50.0)] {
+            stroke.push(StrokePoint {
+                x,
+                y,
+                pressure: 1.0,
+                time_ms: 0,
+            });
+        }
+        page.strokes.push(stroke.clone());
+        stroke.layer = 1;
+        page.strokes.push(Stroke {
+            points: vec![StrokePoint {
+                x: 5_000.0,
+                y: 5_000.0,
+                pressure: 1.0,
+                time_ms: 0,
+            }],
+            ..stroke
+        });
+        let hidden = Layer {
+            name: None,
+            visible: false,
+        };
+        let layers = [Layer::default(), hidden];
+        let (origin, size) = export_area(&page, &layers, |_| 0.0);
+        assert_eq!(origin, (-101.0 - EXPORT_MARGIN, -51.0 - EXPORT_MARGIN));
+        assert_eq!(size.width, 202.0 + 2.0 * EXPORT_MARGIN);
+        assert_eq!(size.height, 102.0 + 2.0 * EXPORT_MARGIN);
+    }
+
+    #[test]
+    fn a_page_that_is_not_endless_is_exported_whole() {
+        let mut page = Page::new(PageSize::A4);
+        let mut stroke = Stroke::new(2.0, Color::BLACK);
+        stroke.push(StrokePoint {
+            x: 10.0,
+            y: 10.0,
+            pressure: 1.0,
+            time_ms: 0,
+        });
+        page.strokes.push(stroke);
+        let area = export_area(&page, &[Layer::default()], |_| 0.0);
+        assert_eq!(area, ((0.0, 0.0), PageSize::A4));
+    }
 
     #[test]
     fn upper_layers_come_last_and_highlighters_first_in_each_layer() {

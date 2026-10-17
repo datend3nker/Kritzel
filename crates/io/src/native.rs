@@ -134,6 +134,12 @@ pub(crate) fn layer_from_file(file: FileLayer) -> Option<Layer> {
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct FilePage {
+    /// The point of the page at its top left corner. Missing in files from
+    /// before endless pages reached in every direction; those start at
+    /// (0, 0). Older versions of Kritzel ignore it and show the page from
+    /// (0, 0).
+    #[serde(default)]
+    origin: (f32, f32),
     width: f32,
     height: f32,
     /// Missing in files from before paper existed; those are blank.
@@ -402,6 +408,7 @@ fn to_file(document: &Document, generation: u64) -> FileDocument {
 
 pub(crate) fn page_to_file(page: &Page) -> FilePage {
     FilePage {
+        origin: page.origin,
         width: page.size.width,
         height: page.size.height,
         paper: paper_to_file(page.paper),
@@ -491,10 +498,12 @@ pub(crate) fn page_from_file(file_page: FilePage) -> Option<Page> {
         width: file_page.width,
         height: file_page.height,
     };
-    if !is_valid_page_size(size) {
+    let (x, y) = file_page.origin;
+    if !is_valid_page_size(size) || !x.is_finite() || !y.is_finite() {
         return None;
     }
     let mut page = Page::new(size);
+    page.origin = file_page.origin;
     page.endless = file_page.endless;
     page.bookmarked = file_page.bookmarked;
     page.paper = paper_from_file(file_page.paper);
@@ -886,9 +895,14 @@ mod tests {
     fn endless_pages_are_saved_and_opened() {
         let dir = TestDir::new("endless");
         let path = dir.0.join("roll.kritzel");
-        let document = Document::with_page(PageSize::A4, Paper::Lined, true);
+        let mut document = Document::with_page(PageSize::A4, Paper::Lined, true);
+        document.set_extent(0, (-300.0, -200.0), PageSize::LETTER);
         save(&document, 0, None, &path).unwrap();
-        assert!(load(&path).unwrap().pages()[0].endless);
+        let loaded = load(&path).unwrap();
+        let page = &loaded.pages()[0];
+        assert!(page.endless);
+        assert_eq!(page.origin, (-300.0, -200.0));
+        assert_eq!(page.size, PageSize::LETTER);
     }
 
     #[test]

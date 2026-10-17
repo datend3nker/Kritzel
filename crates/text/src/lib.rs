@@ -187,6 +187,12 @@ pub fn layout(markdown: &str, width: f32) -> Layout {
     layout
 }
 
+/// How tall a text box with `markdown` is at `width`, in points: as its
+/// layout, but at least one line, so an empty box can still be touched.
+pub fn box_height(markdown: &str, width: f32) -> f32 {
+    layout(markdown, width).height.max(BODY_SIZE * LINE_HEIGHT)
+}
+
 fn layout_uncached(markdown: &str, width: f32) -> Layout {
     let Parsed {
         spans,

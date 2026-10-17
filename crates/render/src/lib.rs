@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use kritzel_core::{
     Brush, Color as PageColor, Layer, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR,
-    Page, PageSize, Paper, Stroke, StrokePoint, TextBox,
+    Page, PageSize, Stroke, StrokePoint, TextBox,
 };
 use kritzel_text::PathCommand;
 use tiny_skia::{
@@ -87,12 +87,17 @@ impl Raster {
         width: u32,
         background: Option<(&[u8], u32, u32)>,
     ) -> Option<Self> {
-        let height = height_for(page.size, width);
-        let mut raster = Self::new(width, height, width as f32 / page.size.width)?;
+        // An endless page around its content, as it is exported.
+        let (origin, size) = kritzel_ink::export_area(page, layers, |text| {
+            kritzel_text::box_height(&text.markdown, text.width)
+        });
+        let height = height_for(size, width);
+        let scale = width as f32 / size.width;
+        let mut raster = Self::for_area(width, height, scale, origin)?;
         if let Some((pixels, width, height)) = background {
             raster.draw_background(pixels, width, height, page.size);
         }
-        raster.draw_paper(page.size, page.paper);
+        raster.draw_paper(page);
         raster.draw_layers(layers, &page.strokes, &page.texts);
         Some(raster)
     }
@@ -157,10 +162,19 @@ impl Raster {
             .draw_pixmap(0, 0, image, &paint, transform, None);
     }
 
-    /// Draws the pattern of `paper` on a page of `size`. Call right after
-    /// `clear`, before the strokes.
-    pub fn draw_paper(&mut self, size: PageSize, paper: Paper) {
-        let pattern = paper.pattern(size);
+    /// Draws the paper pattern of `page`; of an endless page only the part
+    /// this raster shows. Call right after `clear`, before the strokes.
+    pub fn draw_paper(&mut self, page: &Page) {
+        let pattern = match page.endless {
+            true => {
+                let size = PageSize {
+                    width: self.width() as f32 / self.scale,
+                    height: self.height() as f32 / self.scale,
+                };
+                page.paper.endless_pattern(self.origin, size)
+            }
+            false => page.paper.pattern(page.size),
+        };
         let PageColor { red, green, blue } = PAPER_PATTERN_COLOR;
         let mut paint = Paint::default();
         paint.set_color_rgba8(red, green, blue, 255);
@@ -408,6 +422,7 @@ fn paint_for(stroke: &Stroke) -> Paint<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kritzel_core::Paper;
 
     fn point(x: f32, y: f32, pressure: f32) -> StrokePoint {
         StrokePoint {
@@ -416,6 +431,27 @@ mod tests {
             pressure,
             time_ms: 0,
         }
+    }
+
+    fn page_of(size: PageSize, paper: Paper) -> Page {
+        let mut page = Page::new(size);
+        page.paper = paper;
+        page
+    }
+
+    #[test]
+    fn an_endless_page_shows_its_paper_where_the_raster_is() {
+        let mut page = page_of(PageSize::A4, Paper::Lined);
+        page.endless = true;
+        page.origin = (-500.0, -500.0);
+        let line_y = Paper::Lined
+            .endless_pattern((0.0, -100.0), PageSize::A4)
+            .lines[0]
+            .1;
+        // A raster of the area from 100 points above the page's (0, 0).
+        let mut raster = Raster::for_area(20, 100, 1.0, (0.0, -100.0)).unwrap();
+        raster.draw_paper(&page);
+        assert!(has_ink(&raster, 10, (line_y + 100.0).round() as u32));
     }
 
     /// Whether the pixel at (`x`, `y`) in device pixels has any ink on it.
@@ -647,25 +683,25 @@ mod tests {
         let line_y = Paper::Lined.pattern(size).lines[0].1.round() as u32;
 
         let mut lined = Raster::new(100, 100, 1.0).unwrap();
-        lined.draw_paper(size, Paper::Lined);
+        lined.draw_paper(&page_of(size, Paper::Lined));
         assert!(has_ink(&lined, 50, line_y));
         assert!(!has_ink(&lined, 50, 5));
 
         let mut blank = Raster::new(100, 100, 1.0).unwrap();
-        blank.draw_paper(size, Paper::Blank);
+        blank.draw_paper(&page_of(size, Paper::Blank));
         assert!(!has_ink(&blank, 50, line_y));
     }
 
     #[test]
     fn dotted_paper_has_dots_at_the_grid() {
         let mut raster = Raster::new(40, 40, 1.0).unwrap();
-        raster.draw_paper(
+        raster.draw_paper(&page_of(
             PageSize {
                 width: 40.0,
                 height: 40.0,
             },
             Paper::Dotted,
-        );
+        ));
         let (dot_x, dot_y) = Paper::Dotted
             .pattern(PageSize {
                 width: 40.0,

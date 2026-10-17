@@ -19,6 +19,7 @@ use kritzel_core::{Changed, Document};
 
 use crate::canvas::Canvas;
 use crate::debug;
+use crate::endless;
 use crate::layers;
 use crate::saving::{Snapshot, Written};
 use crate::sidebar;
@@ -581,22 +582,43 @@ pub fn new(
         .build();
     add_actions(&notebook, &pages, &scrolled, &view);
     add_zoom_controllers(&notebook, &pages, &scrolled);
-    // Pages with a PDF background render it when they come into view.
-    // An endless last page grows when scrolling comes near its end.
-    scrolled.vadjustment().connect_value_changed({
-        let pages = pages.clone();
-        let notebook = notebook.clone();
-        let scrolled = scrolled.clone();
-        move |_| {
-            make_room_at_end(&notebook, &pages, &scrolled);
-            update_pages_in_view(&pages);
+    // Endless pages keep room to scroll on in every direction. Fitting
+    // them may change their size, so it waits until GTK is done laying
+    // out, as scrolling also happens while it lays out.
+    let fit_endless_soon = {
+        let pages = pages.downgrade();
+        let notebook = Rc::downgrade(&notebook);
+        let scrolled = scrolled.downgrade();
+        move || {
+            let (pages, notebook, scrolled) = (pages.clone(), notebook.clone(), scrolled.clone());
+            glib::idle_add_local_once(move || {
+                if let (Some(pages), Some(notebook), Some(scrolled)) =
+                    (pages.upgrade(), notebook.upgrade(), scrolled.upgrade())
+                {
+                    endless::fit(&notebook, &pages, &scrolled);
+                }
+            });
         }
-    });
+    };
+    // Pages with a PDF background render it when they come into view.
     // Zoomed in, pages also scroll sideways.
-    scrolled.hadjustment().connect_value_changed({
-        let pages = pages.clone();
-        move |_| update_pages_in_view(&pages)
-    });
+    for adjustment in [scrolled.vadjustment(), scrolled.hadjustment()] {
+        adjustment.connect_value_changed({
+            let pages = pages.clone();
+            let fit_endless_soon = fit_endless_soon.clone();
+            move |_| {
+                fit_endless_soon();
+                update_pages_in_view(&pages);
+            }
+        });
+        // The window got larger or smaller.
+        adjustment.connect_page_size_notify({
+            let fit_endless_soon = fit_endless_soon.clone();
+            move |_| fit_endless_soon()
+        });
+    }
+    // Content was written or erased.
+    notebook.connect_changed(move |_| fit_endless_soon());
     let content = gtk::Overlay::builder().child(&scrolled).build();
     content.add_overlay(&selection_bar(&notebook));
     if let Some(label) = &notebook.debug_overlay {
@@ -969,37 +991,6 @@ fn update_pages_in_view(pages: &gtk::Box) {
             canvas.refresh_background();
         }
         child = widget.next_sibling();
-    }
-}
-
-/// Grows an endless last page when the bottom of the view comes within half
-/// a page of its end, so scrolling down never runs out of paper.
-fn make_room_at_end(notebook: &Notebook, pages: &gtk::Box, scrolled: &gtk::ScrolledWindow) {
-    let Some(canvas) = pages.last_child().and_downcast::<Canvas>() else {
-        return;
-    };
-    let Some(bounds) = canvas.compute_bounds(scrolled) else {
-        return;
-    };
-    let (index, endless, size) = {
-        let document = notebook.document.borrow();
-        let index = document.pages().len() - 1;
-        let page = &document.pages()[index];
-        (index, page.endless, page.size)
-    };
-    if !endless {
-        return;
-    }
-    // The lowest point in view, in points on the page.
-    let zoom = notebook.zoom.get() as f32;
-    let bottom = (scrolled.height() as f32 - bounds.y()) / zoom;
-    let half_page = size.width * std::f32::consts::FRAC_1_SQRT_2;
-    if bottom + half_page < size.height {
-        return;
-    }
-    if notebook.document.borrow_mut().make_room(index, bottom) {
-        notebook.changed(Changed::Page(index));
-        canvas.redraw();
     }
 }
 

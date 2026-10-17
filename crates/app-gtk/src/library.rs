@@ -73,8 +73,8 @@ pub fn paper_choices() -> [(String, PaperChoice, Paper); 6] {
 }
 
 /// The page sizes a new notebook can have, with their names, and whether
-/// the page is endless. An endless page is as wide as the paper the user's
-/// region uses.
+/// the page is endless. An endless page starts as large as the paper the
+/// user's region uses.
 pub fn size_choices() -> [(String, SizeChoice, PageSize, bool); 3] {
     let regional = if prefers_letter() {
         PageSize::LETTER
@@ -90,8 +90,8 @@ pub fn size_choices() -> [(String, SizeChoice, PageSize, bool); 3] {
             PageSize::LETTER,
             false,
         ),
-        // Translators: a page size: one page that grows downwards while
-        // writing, like a roll of paper.
+        // Translators: a page size: one page that reaches in every
+        // direction, like a whiteboard.
         (gettext("Endless"), SizeChoice::Endless, regional, true),
     ]
 }

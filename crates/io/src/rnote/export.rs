@@ -30,12 +30,21 @@ const HIGHLIGHTER_ALPHA: f64 = 0.5;
 /// The document as an `.rnote` file. PDF backgrounds are left out.
 pub fn export(document: &Document) -> Vec<u8> {
     let pages = document.pages();
+    // An endless page is exported around its content.
+    let areas: Vec<_> = pages
+        .iter()
+        .map(|page| {
+            kritzel_ink::export_area(page, document.layers(), |text| {
+                kritzel_text::box_height(&text.markdown, text.width)
+            })
+        })
+        .collect();
     // Rnote has one page size. The largest keeps every page's content on
     // its own page; smaller pages get a margin.
-    let page_width = pages.iter().map(|page| page.size.width).fold(0.0, f32::max);
-    let page_height = pages
+    let page_width = areas.iter().map(|(_, size)| size.width).fold(0.0, f32::max);
+    let page_height = areas
         .iter()
-        .map(|page| page.size.height)
+        .map(|(_, size)| size.height)
         .fold(0.0, f32::max);
     let page_width = f64::from(page_width) * SCALE;
     let page_height = f64::from(page_height) * SCALE;
@@ -50,12 +59,12 @@ pub fn export(document: &Document) -> Vec<u8> {
         strokes.push(json!({"value": stroke, "version": 1}));
         chronos.push(json!({"value": {"t": time, "layer": layer}, "version": 1}));
     };
-    for (index, page) in pages.iter().enumerate() {
-        let top = index as f64 * page_height;
+    for (index, (page, ((left, top), _))) in pages.iter().zip(&areas).enumerate() {
+        let page_top = index as f64 * page_height;
         let to_canvas = |x: f32, y: f32| {
             [
-                round(f64::from(x) * SCALE),
-                round(f64::from(y) * SCALE + top),
+                round(f64::from(x - left) * SCALE),
+                round(f64::from(y - top) * SCALE + page_top),
             ]
         };
         for stroke in &page.strokes {
@@ -287,6 +296,26 @@ mod tests {
         let text = |document: &Document| document.pages()[0].texts[0].markdown.clone();
         assert_eq!(text(&second), text(&first));
         assert!(text(&first).contains("\\# Not a heading"));
+    }
+
+    #[test]
+    fn content_left_of_an_endless_page_comes_onto_the_exported_page() {
+        let mut document = Document::with_page(PageSize::A4, Paper::Blank, true);
+        let mut stroke = Stroke::new(2.0, Color::BLACK);
+        for (x, y) in [(-400.0, -200.0), (-300.0, -100.0)] {
+            stroke.push(StrokePoint {
+                x,
+                y,
+                pressure: 1.0,
+                time_ms: 0,
+            });
+        }
+        document.add_stroke(0, stroke);
+        let imported = import(&export(&document)).unwrap().document;
+        let page = &imported.pages()[0];
+        let points = &page.strokes[0].points;
+        assert!(points.iter().all(|point| point.x >= 0.0 && point.y >= 0.0));
+        assert!(page.size.width < 200.0, "{:?}", page.size);
     }
 
     #[test]

@@ -11,14 +11,14 @@ use std::sync::Arc;
 use hayro::hayro_syntax::Pdf;
 use krilla::blend::BlendMode;
 use krilla::color::rgb;
-use krilla::geom::{Path, PathBuilder, Size};
+use krilla::geom::{Path, PathBuilder, Size, Transform};
 use krilla::page::PageSettings;
 use krilla::paint::{Fill, LineCap, LineJoin};
 use krilla::pdf::PdfDocument;
 use krilla::surface::Surface;
 use kritzel_core::{
     Brush, Color, Document, Layer, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Page,
-    PageSize, Paper, Stroke, StrokePoint, TextBox,
+    PageSize, PaperPattern, Stroke, StrokePoint, TextBox,
 };
 
 /// Why a notebook could not be exported. The text says what went wrong,
@@ -45,11 +45,17 @@ pub fn export(document: &Document) -> Result<Vec<u8>, ExportError> {
 
     let mut output = krilla::Document::new();
     for page in document.pages() {
-        let settings = PageSettings::from_wh(page.size.width, page.size.height)
-            .ok_or_else(|| ExportError(format!("invalid page size {:?}", page.size)))?;
+        let (origin, size) = kritzel_ink::export_area(page, document.layers(), |text| {
+            kritzel_text::box_height(&text.markdown, text.width)
+        });
+        let settings = PageSettings::from_wh(size.width, size.height)
+            .ok_or_else(|| ExportError(format!("invalid page size {size:?}")))?;
         let mut pdf_page = output.start_page_with(settings);
         let mut surface = pdf_page.surface();
-        draw_page(&mut surface, page, document.layers(), &pdfs);
+        // The exported part's corner becomes the PDF page's corner.
+        surface.push_transform(&Transform::from_translate(-origin.0, -origin.1));
+        draw_page(&mut surface, page, (origin, size), document.layers(), &pdfs);
+        surface.pop();
         surface.finish();
         pdf_page.finish();
     }
@@ -66,8 +72,15 @@ struct Embedded {
     page_count: usize,
 }
 
-/// Draws `page` with what lies on its shown `layers`, as on screen.
-fn draw_page(surface: &mut Surface, page: &Page, layers: &[Layer], pdfs: &[Option<Embedded>]) {
+/// Draws `page` with what lies on its shown `layers`, as on screen. Of an
+/// endless page, the paper is drawn for `area`, its origin and size.
+fn draw_page(
+    surface: &mut Surface,
+    page: &Page,
+    area: ((f32, f32), PageSize),
+    layers: &[Layer],
+    pdfs: &[Option<Embedded>],
+) {
     if let Some(background) = page.background
         && let Some(Some(pdf)) = pdfs.get(background.pdf)
         && background.page < pdf.page_count
@@ -75,7 +88,11 @@ fn draw_page(surface: &mut Surface, page: &Page, layers: &[Layer], pdfs: &[Optio
     {
         surface.draw_pdf_page(&pdf.document, size, background.page);
     }
-    draw_paper(surface, page.size, page.paper);
+    let pattern = match page.endless {
+        true => page.paper.endless_pattern(area.0, area.1),
+        false => page.paper.pattern(page.size),
+    };
+    draw_paper(surface, &pattern);
 
     // Layer by layer from the bottom, in the same order as `render`: in each
     // layer its strokes, then its text boxes.
@@ -190,8 +207,7 @@ fn text_path(outline: &[kritzel_text::PathCommand], left: f32, top: f32) -> Opti
 }
 
 /// Draws the pattern of the paper, as `kritzel_render` does on screen.
-fn draw_paper(surface: &mut Surface, size: PageSize, paper: Paper) {
-    let pattern = paper.pattern(size);
+fn draw_paper(surface: &mut Surface, pattern: &PaperPattern) {
     let Color { red, green, blue } = PAPER_PATTERN_COLOR;
     let paint: krilla::paint::Paint = rgb::Color::new(red, green, blue).into();
 
@@ -307,7 +323,7 @@ fn push_circle(builder: &mut PathBuilder, x: f32, y: f32, radius: f32) {
 mod tests {
     use super::*;
     use crate::PdfFile;
-    use kritzel_core::Background;
+    use kritzel_core::{Background, Paper};
 
     fn rgb_at(image: &crate::Image, x: u32, y: u32) -> (u8, u8, u8) {
         let start = ((y * image.width + x) * 4) as usize;
@@ -347,6 +363,36 @@ mod tests {
         );
         let image = exported.render_page(0, 100, 50).unwrap();
         assert_eq!(rgb_at(&image, 50, 25), (0, 0, 255));
+    }
+
+    #[test]
+    fn exports_an_endless_page_around_its_content() {
+        let mut document = Document::with_page(PageSize::A4, Paper::Blank, true);
+        document.set_extent(
+            0,
+            (-3_000.0, -3_000.0),
+            PageSize {
+                width: 6_000.0,
+                height: 6_000.0,
+            },
+        );
+        let mut stroke = Stroke::new(10.0, Color::rgb(0, 0, 255));
+        for x in [-500.0, -400.0] {
+            stroke.push(StrokePoint {
+                x,
+                y: -300.0,
+                pressure: 1.0,
+                time_ms: 0,
+            });
+        }
+        document.add_stroke(0, stroke);
+
+        let exported = PdfFile::open(&export(&document).unwrap()).unwrap();
+        let size = exported.page_size(0).unwrap();
+        assert!(size.width < 200.0 && size.height < 100.0, "{size:?}");
+        let (width, height) = (size.width as u32, size.height as u32);
+        let image = exported.render_page(0, width, height).unwrap();
+        assert_eq!(rgb_at(&image, width / 2, height / 2), (0, 0, 255));
     }
 
     #[test]
