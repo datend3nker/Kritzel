@@ -399,6 +399,32 @@ impl Raster {
     }
 }
 
+/// `formula` alone on a see-through raster, filled with `color` (red,
+/// green, blue), at `scale` device pixels per point. Its baseline lies
+/// `formula.ascent * scale` pixels below the top. For showing a formula
+/// outside a page, such as in a text field. `None` for an empty formula.
+pub fn formula_raster(
+    formula: &kritzel_text::Formula,
+    scale: f32,
+    color: (u8, u8, u8),
+) -> Option<Raster> {
+    let width = (formula.width * scale).ceil() as u32;
+    let height = ((formula.ascent + formula.descent) * scale).ceil() as u32;
+    let mut raster = Raster {
+        pixmap: Pixmap::new(width, height)?,
+        scale,
+        origin: (0.0, 0.0),
+    };
+    let path = text_path(&formula.outline, 0.0, formula.ascent)?;
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(color.0, color.1, color.2, 255);
+    let transform = raster.transform();
+    raster
+        .pixmap
+        .fill_path(&path, &paint, FillRule::Winding, transform, None);
+    Some(raster)
+}
+
 /// How many pixels high a page of `size` is when drawn `width` pixels wide.
 pub fn height_for(size: PageSize, width: u32) -> u32 {
     (size.height * width as f32 / size.width).round() as u32
@@ -482,6 +508,20 @@ mod tests {
         assert_eq!(raster.pixmap.pixel(2, 2).unwrap().alpha(), 0);
         raster.draw_stroke(&stroke);
         assert_eq!(raster.pixmap.pixel(10, 10).unwrap().alpha(), 255);
+    }
+
+    #[test]
+    fn a_formula_is_drawn_alone_in_its_color() {
+        let formula = kritzel_text::typeset_formula("x^2", 12.0, false).unwrap();
+        let raster = formula_raster(&formula, 2.0, (255, 0, 0)).unwrap();
+        assert_eq!(raster.width(), (formula.width * 2.0).ceil() as u32);
+        let pixels: Vec<_> = raster.pixmap.pixels().to_vec();
+        assert!(pixels.iter().any(|pixel| pixel.alpha() == 0));
+        assert!(
+            pixels
+                .iter()
+                .any(|pixel| pixel.alpha() == 255 && pixel.red() == 255 && pixel.green() == 0)
+        );
     }
 
     #[test]

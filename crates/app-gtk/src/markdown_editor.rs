@@ -3,16 +3,21 @@
 //! formatted while typing, and their Markdown signs are hidden except in
 //! the line with the cursor, where they can be edited.
 //!
+//! Formulas outside the cursor's line show typeset, as a picture over
+//! their hidden source.
+//!
 //! The text stays the Markdown source; only how the field shows it
 //! changes. A switch above the field turns to source mode, plain Markdown
-//! in a monospace font, as in Obsidian; the choice is kept. The page under the field shows the full result, with tables
-//! and typeset formulas (see `canvas`).
+//! in a monospace font, as in Obsidian; the choice is kept. The page under
+//! the field shows the full result, with tables and diagrams (see
+//! `canvas`).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use adw::gtk::{self, pango};
+use adw::gtk::{self, gdk, glib, pango};
 use adw::prelude::*;
 use gettextrs::gettext;
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
@@ -51,15 +56,22 @@ pub fn new(markdown: &str, width: i32) -> MarkdownEditor {
     adapter.set_enabled(true);
     let view = source_view.upcast::<gtk::TextView>();
     let source_mode = Rc::new(Cell::new(crate::settings::get().markdown_source_mode));
+    let preview = Rc::new(RefCell::new(Preview::default()));
     let restyle = {
         let source_mode = source_mode.clone();
+        let preview = preview.clone();
         let view = view.downgrade();
         move || {
             if let Some(view) = view.upgrade() {
-                style(&view, source_mode.get());
+                style(&view, source_mode.get(), &preview);
             }
         }
     };
+    // Laid out for the first time once it is on screen.
+    view.connect_map({
+        let preview = preview.clone();
+        move |view| place_formulas(view, &preview.borrow())
+    });
     restyle();
     buffer.connect_changed({
         let restyle = restyle.clone();
@@ -187,21 +199,71 @@ struct Styled {
     range: Range<usize>,
 }
 
+/// What the live preview keeps between stylings.
+#[derive(Default)]
+struct Preview {
+    /// The formulas shown typeset now.
+    shown: Vec<ShownFormula>,
+    /// Pictures on the field that show no formula now, hidden, to be used
+    /// again.
+    unused: Vec<gtk::Picture>,
+    /// Formulas typeset so far, by formula, color and font size.
+    made: HashMap<(Formula, [u8; 3], u32, i32), Option<Typeset>>,
+}
+
+/// A formula in the text: its source between the dollar signs, and whether
+/// it is a display formula (`$$…$$`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Formula {
+    source: String,
+    display: bool,
+}
+
+/// A typeset formula, ready to show: its picture and its size in logical
+/// pixels.
+#[derive(Clone)]
+struct Typeset {
+    texture: gdk::Texture,
+    width: f64,
+    height: f64,
+}
+
+/// A formula shown typeset over its source. The source is hidden except
+/// for its first character, which a tag of its own makes see-through and
+/// as wide as the picture, so the text makes room for it. The picture lies
+/// over that character, found by a mark that follows edits. The text
+/// itself stays unchanged, so undo and spell checking work as usual.
+struct ShownFormula {
+    picture: gtk::Picture,
+    tag: gtk::TextTag,
+    mark: gtk::TextMark,
+    size: (f64, f64),
+}
+
 /// Formats the field's text again and hides the signs outside the cursor's
 /// line, or in source mode shows plain monospace text.
-fn style(view: &gtk::TextView, source_mode: bool) {
+fn style(view: &gtk::TextView, source_mode: bool, preview: &Rc<RefCell<Preview>>) {
     let buffer = view.buffer();
     view.set_monospace(source_mode);
-    if source_mode {
-        remove_tags(&buffer);
-        return;
-    }
     let text = markdown(&buffer);
-    let (styles, signs) = analyze(&text);
+    let Analysis {
+        styles,
+        signs,
+        formulas,
+    } = match source_mode {
+        true => Analysis::default(),
+        false => analyze(&text),
+    };
     // Positions in GTK are characters, in the parser bytes.
     let char_at = |byte: usize| text[..byte.min(text.len())].chars().count() as i32;
     let iter_at = |byte: usize| buffer.iter_at_offset(char_at(byte));
+    let cursor_line = buffer.iter_at_mark(&buffer.get_insert()).line();
+    let off_cursor_line = |range: &Range<usize>| {
+        let (first, last) = (iter_at(range.start).line(), iter_at(range.end).line());
+        !(first..=last).contains(&cursor_line)
+    };
 
+    clear_formulas(view, preview);
     remove_tags(&buffer);
     for styled in &styles {
         buffer.apply_tag_by_name(
@@ -210,22 +272,171 @@ fn style(view: &gtk::TextView, source_mode: bool) {
             &iter_at(styled.range.end),
         );
     }
-    let cursor_line = buffer.iter_at_mark(&buffer.get_insert()).line();
     for (sign, block) in signs {
-        let (first, last) = (iter_at(block.start).line(), iter_at(block.end).line());
-        if (first..=last).contains(&cursor_line) {
+        if off_cursor_line(&block) {
+            buffer.apply_tag_by_name(HIDDEN, &iter_at(sign.start), &iter_at(sign.end));
+        }
+    }
+    for (range, formula) in &formulas {
+        if off_cursor_line(range)
+            && let Some(typeset) = typeset(view, formula, preview)
+        {
+            show_formula(
+                view,
+                &iter_at(range.start),
+                &iter_at(range.end),
+                &typeset,
+                preview,
+            );
+        }
+    }
+    // The text is laid out again in the background; the pictures follow
+    // once that is done.
+    glib::idle_add_local_once({
+        let view = view.downgrade();
+        let preview = Rc::downgrade(preview);
+        move || {
+            if let (Some(view), Some(preview)) = (view.upgrade(), preview.upgrade()) {
+                place_formulas(&view, &preview.borrow());
+            }
+        }
+    });
+}
+
+/// Shows `typeset` over the formula from `start` to `end`, see
+/// `ShownFormula`.
+fn show_formula(
+    view: &gtk::TextView,
+    start: &gtk::TextIter,
+    end: &gtk::TextIter,
+    typeset: &Typeset,
+    preview: &RefCell<Preview>,
+) {
+    let buffer = view.buffer();
+    let mut first_end = *start;
+    first_end.forward_char();
+    buffer.apply_tag_by_name(HIDDEN, &first_end, end);
+    buffer.remove_tag_by_name(HIDDEN, start, &first_end);
+
+    // The first character, a dollar sign in the formula's font, is widened
+    // to the picture's width, and its line made tall enough.
+    let layout = view.create_pango_layout(Some("$"));
+    if let Some(mut font) = view.pango_context().font_description() {
+        font.set_family("monospace");
+        font.set_style(pango::Style::Italic);
+        layout.set_font_description(Some(&font));
+    }
+    let (sign_width, line_height) = layout.pixel_size();
+    let spacing = (typeset.width - f64::from(sign_width)).max(0.0) * f64::from(pango::SCALE);
+    let extra = ((typeset.height - f64::from(line_height)) / 2.0)
+        .max(0.0)
+        .ceil() as i32;
+    let tag = gtk::TextTag::builder()
+        .foreground_rgba(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))
+        .letter_spacing(spacing as i32)
+        .pixels_above_lines(extra)
+        .pixels_below_lines(extra)
+        .build();
+    buffer.tag_table().add(&tag);
+    buffer.apply_tag(&tag, start, &first_end);
+
+    let unused = preview.borrow_mut().unused.pop();
+    let picture = unused.unwrap_or_else(|| {
+        let picture = gtk::Picture::builder()
+            .can_shrink(true)
+            .can_target(false)
+            .build();
+        view.add_overlay(&picture, 0, 0);
+        picture
+    });
+    picture.set_paintable(Some(&typeset.texture));
+    picture.set_size_request(typeset.width.ceil() as i32, typeset.height.ceil() as i32);
+    picture.set_visible(true);
+    preview.borrow_mut().shown.push(ShownFormula {
+        picture,
+        tag,
+        mark: buffer.create_mark(None, start, true),
+        size: (typeset.width, typeset.height),
+    });
+}
+
+/// Moves the pictures over the characters that keep room for them.
+fn place_formulas(view: &gtk::TextView, preview: &Preview) {
+    let buffer = view.buffer();
+    for shown in &preview.shown {
+        if shown.mark.is_deleted() {
             continue;
         }
-        buffer.apply_tag_by_name(HIDDEN, &iter_at(sign.start), &iter_at(sign.end));
+        let place = view.iter_location(&buffer.iter_at_mark(&shown.mark));
+        let (_, height) = shown.size;
+        let y = f64::from(place.y()) + (f64::from(place.height()) - height) / 2.0;
+        view.move_overlay(&shown.picture, place.x(), y.round() as i32);
     }
+}
+
+/// Takes away every typeset formula, showing their sources again.
+fn clear_formulas(view: &gtk::TextView, preview: &RefCell<Preview>) {
+    let buffer = view.buffer();
+    let mut preview = preview.borrow_mut();
+    let preview = &mut *preview;
+    for shown in preview.shown.drain(..) {
+        shown.picture.set_visible(false);
+        preview.unused.push(shown.picture);
+        buffer.tag_table().remove(&shown.tag);
+        buffer.delete_mark(&shown.mark);
+    }
+}
+
+/// `formula` typeset in the field's text color and font size, or `None` if
+/// it cannot be typeset. Each is typeset once and kept.
+fn typeset(view: &gtk::TextView, formula: &Formula, preview: &RefCell<Preview>) -> Option<Typeset> {
+    let color = view.color();
+    let rgb = [color.red(), color.green(), color.blue()].map(|part| (part * 255.0).round() as u8);
+    let font = view.pango_context().font_description()?;
+    let points = font.size() as f32 / pango::SCALE as f32;
+    // Logical pixels; sizes not given in pixels are in points at 96 dpi.
+    let size = if font.is_size_absolute() {
+        points
+    } else {
+        points * 96.0 / 72.0
+    };
+    let scale = view.scale_factor();
+    let key = (formula.clone(), rgb, size.to_bits(), scale);
+    if let Some(made) = preview.borrow().made.get(&key) {
+        return made.clone();
+    }
+    // Drawn at the screen's resolution and shown at its size in logical
+    // pixels, so it stays sharp on HiDPI screens.
+    let made =
+        kritzel_text::typeset_formula(&formula.source, size, formula.display).and_then(|typeset| {
+            let raster =
+                kritzel_render::formula_raster(&typeset, scale as f32, (rgb[0], rgb[1], rgb[2]))?;
+            Some(Typeset {
+                texture: crate::canvas::texture_from(&raster),
+                width: f64::from(typeset.width),
+                height: f64::from(typeset.ascent + typeset.descent),
+            })
+        });
+    preview.borrow_mut().made.insert(key, made.clone());
+    made
+}
+
+/// What the live preview found in the text, see `analyze`.
+#[derive(Default)]
+struct Analysis {
+    styles: Vec<Styled>,
+    signs: Vec<Sign>,
+    /// Formulas with the range of their source, dollar signs included.
+    formulas: Vec<(Range<usize>, Formula)>,
 }
 
 /// The styling of `text`, and its Markdown signs, each with the range of
 /// the element it belongs to: the signs show while the cursor is on one of
 /// the element's lines.
-fn analyze(text: &str) -> (Vec<Styled>, Vec<Sign>) {
+fn analyze(text: &str) -> Analysis {
     let mut styles = Vec::new();
     let mut signs = Vec::new();
+    let mut formulas = Vec::new();
     let options = Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_MATH
         | Options::ENABLE_WIKILINKS
@@ -283,13 +494,20 @@ fn analyze(text: &str) -> (Vec<Styled>, Vec<Sign>) {
                 let ticks = leading('`');
                 sign_pair(&mut signs, &range, ticks, ticks);
             }
-            Event::InlineMath(_) | Event::DisplayMath(_) => {
+            Event::InlineMath(ref source) | Event::DisplayMath(ref source) => {
                 styles.push(Styled {
                     tag: "math",
                     range: range.clone(),
                 });
                 let dollars = leading('$');
                 sign_pair(&mut signs, &range, dollars, dollars);
+                formulas.push((
+                    range.clone(),
+                    Formula {
+                        source: source.to_string(),
+                        display: matches!(event, Event::DisplayMath(_)),
+                    },
+                ));
             }
             Event::Start(Tag::Link { link_type, .. }) => {
                 styles.push(Styled {
@@ -309,7 +527,11 @@ fn analyze(text: &str) -> (Vec<Styled>, Vec<Sign>) {
             _ => {}
         }
     }
-    (styles, signs)
+    Analysis {
+        styles,
+        signs,
+        formulas,
+    }
 }
 
 /// A sign of `before` bytes at the start of `range` and one of `after`
@@ -342,7 +564,7 @@ mod tests {
     /// The signs of `text` as the text they hide.
     fn signs(text: &str) -> Vec<&str> {
         analyze(text)
-            .1
+            .signs
             .into_iter()
             .map(|(sign, _)| &text[sign])
             .collect()
@@ -361,8 +583,31 @@ mod tests {
 
     #[test]
     fn styles_cover_the_elements() {
-        let (styles, _) = analyze("## Topic\n**x**");
+        let styles = analyze("## Topic\n**x**").styles;
         let tags: Vec<&str> = styles.iter().map(|styled| styled.tag).collect();
         assert_eq!(tags, ["h2", "strong"]);
+    }
+
+    #[test]
+    fn formulas_are_found_with_their_source() {
+        let text = "a $x^2$ b\n\n$$\\frac{1}{2}$$";
+        let formulas = analyze(text).formulas;
+        let found: Vec<(&str, &str, bool)> = formulas
+            .iter()
+            .map(|(range, formula)| {
+                (
+                    &text[range.clone()],
+                    formula.source.as_str(),
+                    formula.display,
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("$x^2$", "x^2", false),
+                ("$$\\frac{1}{2}$$", "\\frac{1}{2}", true)
+            ]
+        );
     }
 }

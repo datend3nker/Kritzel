@@ -15,6 +15,8 @@ mod code;
 mod diagram;
 mod formula;
 
+pub use formula::{Formula, typeset as typeset_formula};
+
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
