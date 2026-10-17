@@ -167,10 +167,18 @@ pub(crate) struct FileText {
     x: f32,
     y: f32,
     width: f32,
+    /// Size of normal text in points. Missing in files from before text
+    /// sizes; those have the size every text box had then.
+    #[serde(default = "default_text_size")]
+    size: f32,
     markdown: String,
     /// Missing in files from before layers.
     #[serde(default)]
     layer: u32,
+}
+
+fn default_text_size() -> f32 {
+    TextBox::DEFAULT_SIZE
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -438,6 +446,7 @@ pub(crate) fn text_to_file(text: &TextBox) -> FileText {
         x: text.x,
         y: text.y,
         width: text.width,
+        size: text.size,
         markdown: text.markdown.clone(),
         layer: text.layer as u32,
     }
@@ -548,12 +557,14 @@ pub(crate) fn text_from_file(file: FileText) -> Option<TextBox> {
         && file.y.is_finite()
         && file.width.is_finite()
         && file.width > 0.0
+        && TextBox::SIZES.contains(&file.size)
         && file.markdown.len() <= MAX_TEXT_LENGTH
         && (file.layer as usize) < MAX_LAYERS;
     valid.then_some(TextBox {
         x: file.x,
         y: file.y,
         width: file.width,
+        size: file.size,
         markdown: file.markdown,
         layer: file.layer as usize,
     })
@@ -619,6 +630,7 @@ mod tests {
                 x: 20.0,
                 y: 30.0,
                 width: 200.0,
+                size: TextBox::DEFAULT_SIZE,
                 markdown: "# Notes\n- one".to_owned(),
                 layer: 0,
             },
@@ -921,5 +933,22 @@ mod tests {
             parse_document(&cbor(&file)),
             Err(LoadError::Damaged(_))
         ));
+
+        let mut file = to_file(&sample_document(), 0);
+        file.pages[1].texts[0].size = f32::NAN;
+        assert!(matches!(
+            parse_document(&cbor(&file)),
+            Err(LoadError::Damaged(_))
+        ));
+    }
+
+    #[test]
+    fn text_sizes_are_saved_and_opened() {
+        let mut document = sample_document();
+        let mut text = document.pages()[1].texts[0].clone();
+        text.size = 20.0;
+        document.set_text(1, 0, text);
+        let opened = parse_document(&cbor(&to_file(&document, 0))).unwrap();
+        assert_eq!(opened.pages()[1].texts[0].size, 20.0);
     }
 }

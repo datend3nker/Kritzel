@@ -20,21 +20,24 @@ use std::rc::Rc;
 use adw::gtk::{self, gdk, glib, pango};
 use adw::prelude::*;
 use gettextrs::gettext;
+use kritzel_core::TextBox;
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
 
 /// Names of the tags the preview uses.
 const HIDDEN: &str = "hidden";
 
-/// The text field and the mode switch above it.
+/// The text field, and above it the mode switch and the text size.
 pub struct MarkdownEditor {
-    /// Holds the switch and the field; put this on screen.
+    /// Holds the switch, the size and the field; put this on screen.
     pub widget: gtk::Box,
     pub view: gtk::TextView,
+    /// The size of the text box's normal text, in points.
+    pub size: gtk::SpinButton,
 }
 
 /// Builds the text field with `markdown` in it, `width` logical pixels
-/// wide at least.
-pub fn new(markdown: &str, width: i32) -> MarkdownEditor {
+/// wide at least, for a text box with text of `size` points.
+pub fn new(markdown: &str, width: i32, size: f32) -> MarkdownEditor {
     // A GtkSourceView buffer, since libspelling checks those.
     let buffer = sourceview5::Buffer::new(None);
     create_tags(&buffer);
@@ -111,8 +114,35 @@ pub fn new(markdown: &str, width: i32) -> MarkdownEditor {
     switch.append(&live);
     switch.append(&source);
 
+    let (smallest, largest) = (*TextBox::SIZES.start(), *TextBox::SIZES.end());
+    let size = gtk::SpinButton::builder()
+        .adjustment(&gtk::Adjustment::new(
+            f64::from(size),
+            f64::from(smallest),
+            f64::from(largest),
+            1.0,
+            4.0,
+            0.0,
+        ))
+        .digits(0)
+        .numeric(true)
+        // Translators: tooltip of the text size field of a text box.
+        .tooltip_text(gettext("Text Size"))
+        .build();
+    size.update_property(&[gtk::accessible::Property::Label(&gettext("Text Size"))]);
+    let size_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    // Translators: label before the text size field of a text box.
+    let label = gtk::Label::new(Some(&gettext("Size")));
+    label.add_css_class("dim-label");
+    size_row.append(&label);
+    size_row.append(&size);
+
+    let bar = gtk::CenterBox::builder()
+        .center_widget(&switch)
+        .end_widget(&size_row)
+        .build();
     let widget = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    widget.append(&switch);
+    widget.append(&bar);
     widget.append(
         &gtk::ScrolledWindow::builder()
             .child(&view)
@@ -121,7 +151,7 @@ pub fn new(markdown: &str, width: i32) -> MarkdownEditor {
             .vexpand(true)
             .build(),
     );
-    MarkdownEditor { widget, view }
+    MarkdownEditor { widget, view, size }
 }
 
 /// The Markdown in `buffer`, with the signs the live preview hides.

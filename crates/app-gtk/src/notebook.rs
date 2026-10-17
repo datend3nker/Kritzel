@@ -87,6 +87,8 @@ pub struct Notebook {
     /// The layer new strokes and text boxes go on. Kept on a shown layer
     /// whenever there is one, so new ink does not vanish.
     pub layer: Cell<usize>,
+    /// The text size new text boxes get: the one chosen last.
+    pub text_size: Cell<f32>,
     /// Logical pixels per point on the page.
     pub zoom: Cell<f64>,
     /// Shows the latest pen sample, if the debug overlay is on.
@@ -472,6 +474,7 @@ pub fn new(
         pen: Cell::new(Pen::from(crate::settings::get().pen)),
         highlighter: Cell::new(Pen::from(crate::settings::get().highlighter)),
         layer: Cell::new(layer),
+        text_size: Cell::new(kritzel_core::TextBox::DEFAULT_SIZE),
         zoom: Cell::new(1.0),
         debug_overlay: debug::options().overlay.then(debug::new_overlay_label),
         latency: debug::options().latency.then(debug::LatencyMeter::new),

@@ -35,7 +35,7 @@ pub fn export(document: &Document) -> Vec<u8> {
         .iter()
         .map(|page| {
             kritzel_ink::export_area(page, document.layers(), |text| {
-                kritzel_text::box_height(&text.markdown, text.width)
+                kritzel_text::box_height(&text.markdown, text.width, text.size)
             })
         })
         .collect();
@@ -160,7 +160,7 @@ fn text_stroke(text: &TextBox, to_canvas: impl Fn(f32, f32) -> [f64; 2]) -> Valu
         "transform": {"affine": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, 1.0]},
         "text_style": {
             "font_family": "sans-serif",
-            "font_size": round(f64::from(kritzel_text::BODY_SIZE) * SCALE),
+            "font_size": round(f64::from(text.size) * SCALE),
             "font_weight": 400,
             "font_style": "regular",
             "color": color(Color::BLACK, 1.0),
@@ -235,6 +235,7 @@ mod tests {
             x: 50.0,
             y: 100.0,
             width: 200.0,
+            size: TextBox::DEFAULT_SIZE,
             markdown: "Hello".to_owned(),
             layer: 0,
         });

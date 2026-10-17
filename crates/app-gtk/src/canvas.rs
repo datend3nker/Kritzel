@@ -224,10 +224,23 @@ mod imp {
     struct TextEditor {
         popover: gtk::Popover,
         view: gtk::TextView,
+        /// The size of the box's text.
+        size: gtk::SpinButton,
         /// Index of the text box on the page, or `None` for a new one.
         index: Option<usize>,
         /// The text box as it was when editing started.
         text: TextBox,
+    }
+
+    impl TextEditor {
+        /// The text box with what was typed and chosen so far.
+        fn typed(&self) -> TextBox {
+            TextBox {
+                markdown: crate::markdown_editor::markdown(&self.view.buffer()),
+                size: self.size.value() as f32,
+                ..self.text.clone()
+            }
+        }
     }
 
     /// A text box held with the text tool. Lifting the pen without moving
@@ -552,10 +565,8 @@ mod imp {
                     }
                     // While a box is edited, it shows what is typed.
                     (_, Some(editor)) => {
-                        let typed = TextBox {
-                            markdown: crate::markdown_editor::markdown(&editor.view.buffer()),
-                            ..editor.text.clone()
-                        };
+                        let typed = editor.typed();
+                        self.notebook().text_size.set(typed.size);
                         match editor.index {
                             Some(index) => texts[index] = typed,
                             None => texts.push(typed),
@@ -1018,6 +1029,7 @@ mod imp {
             let action = kritzel_text::action_at(
                 &text.markdown,
                 text.width,
+                text.size,
                 drag.start.0 - text.x,
                 drag.start.1 - text.y,
             );
@@ -1147,7 +1159,7 @@ mod imp {
                     if !document.layer_shown(text.layer) {
                         return false;
                     }
-                    let height = kritzel_text::box_height(&text.markdown, text.width);
+                    let height = kritzel_text::box_height(&text.markdown, text.width, text.size);
                     (text.x..=text.x + text.width).contains(&x)
                         && (text.y..=text.y + height).contains(&y)
                 });
@@ -1172,6 +1184,7 @@ mod imp {
                             x,
                             y,
                             width: room.clamp(MIN_TEXT_BOX_WIDTH, TEXT_BOX_WIDTH),
+                            size: self.notebook().text_size.get(),
                             markdown: String::new(),
                             layer: self.notebook().layer.get(),
                         };
@@ -1184,8 +1197,11 @@ mod imp {
 
         fn open_editor(&self, index: Option<usize>, text: TextBox) {
             let zoom = self.notebook().zoom.get();
-            let editor =
-                crate::markdown_editor::new(&text.markdown, (f64::from(text.width) * zoom) as i32);
+            let editor = crate::markdown_editor::new(
+                &text.markdown,
+                (f64::from(text.width) * zoom) as i32,
+                text.size,
+            );
             let view = editor.view.clone();
             // The page shows the result while typing.
             view.buffer().connect_changed(glib::clone!(
@@ -1193,9 +1209,14 @@ mod imp {
                 self.obj(),
                 move |_| canvas.imp().redraw()
             ));
+            editor.size.connect_value_changed(glib::clone!(
+                #[weak(rename_to = canvas)]
+                self.obj(),
+                move |_| canvas.imp().redraw()
+            ));
             let canvas = self.obj();
             // Below the text box, so the box stays in view while typing.
-            let height = kritzel_text::box_height(&text.markdown, text.width);
+            let height = kritzel_text::box_height(&text.markdown, text.width, text.size);
             let (left, top) = self.widget_point((text.x, text.y));
             let popover = gtk::Popover::builder()
                 .child(&editor.widget)
@@ -1216,6 +1237,7 @@ mod imp {
             self.state.borrow_mut().editor = Some(TextEditor {
                 popover: popover.clone(),
                 view: view.clone(),
+                size: editor.size.clone(),
                 index,
                 text,
             });
@@ -1229,7 +1251,7 @@ mod imp {
             let Some(editor) = self.state.borrow_mut().editor.take() else {
                 return;
             };
-            let markdown = crate::markdown_editor::markdown(&editor.view.buffer());
+            let typed = editor.typed();
             // Unparenting while the popover still closes is fine, but it
             // must not close again and land here twice; `take` above
             // prevents that.
@@ -1237,29 +1259,16 @@ mod imp {
             editor.popover.unparent();
 
             let page = self.page_index.get();
-            let empty = markdown.trim().is_empty();
+            let empty = typed.markdown.trim().is_empty();
             {
                 let mut document = self.document().borrow_mut();
                 match editor.index {
                     None if empty => return,
                     None => {
-                        document.add_text(
-                            page,
-                            TextBox {
-                                markdown,
-                                ..editor.text
-                            },
-                        );
+                        document.add_text(page, typed);
                     }
                     Some(index) if empty => document.remove_text(page, index),
-                    Some(index) => document.set_text(
-                        page,
-                        index,
-                        TextBox {
-                            markdown,
-                            ..editor.text
-                        },
-                    ),
+                    Some(index) => document.set_text(page, index, typed),
                 }
             }
             self.notebook().changed(Changed::Page(page));

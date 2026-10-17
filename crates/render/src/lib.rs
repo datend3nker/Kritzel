@@ -89,7 +89,7 @@ impl Raster {
     ) -> Option<Self> {
         // An endless page around its content, as it is exported.
         let (origin, size) = kritzel_ink::export_area(page, layers, |text| {
-            kritzel_text::box_height(&text.markdown, text.width)
+            kritzel_text::box_height(&text.markdown, text.width, text.size)
         });
         let height = height_for(size, width);
         let scale = width as f32 / size.width;
@@ -243,7 +243,7 @@ impl Raster {
         marker.set_color_rgba8(red, green, blue, 255);
         marker.blend_mode = BlendMode::Multiply;
         for text in texts {
-            let layout = kritzel_text::layout(&text.markdown, text.width);
+            let layout = kritzel_text::layout(&text.markdown, text.width, text.size);
             for area in &layout.highlights {
                 if let Some(rect) = tiny_skia::Rect::from_xywh(
                     text.x + area.x,
@@ -690,6 +690,7 @@ mod tests {
             x: 10.0,
             y: 10.0,
             width: 180.0,
+            size: TextBox::DEFAULT_SIZE,
             markdown: "# MMMM".to_owned(),
             layer: 1,
         });
@@ -784,6 +785,7 @@ mod tests {
             x: 10.0,
             y: 10.0,
             width: 180.0,
+            size: TextBox::DEFAULT_SIZE,
             markdown: "# MMMM".to_owned(),
             layer: 0,
         }]);

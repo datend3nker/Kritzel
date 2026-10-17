@@ -336,10 +336,13 @@ use pleasant and come before recognition, which needs larger decisions.
 - [x] **E14.6** Render `$…$` and `$$…$$` formulas · `feature` `text` `math`
 - [x] **E14.8** Preview Markdown while typing, like Obsidian · `feature` `app-gtk`
   - Formatting shows in the text field, signs only in the cursor's line;
-    the page updates live.
+    formulas show typeset there; the page updates live.
 - [x] **E14.7** Check whether Mermaid diagrams can be drawn without a browser · `research` `text`
   - Mermaid itself is JavaScript; dropping it is a valid result.
   - Drawn with merman, see ADR 0013.
+- [x] **E14.9** Choose the text size of each text box · `feature` `core` `text` `app-gtk`
+  - A size field in the text field; headings, code and formulas grow with
+    it. Saved, exported to PDF and Rnote, and read from Rnote files.
 
 ### E15: Pen and tool settings
 

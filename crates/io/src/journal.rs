@@ -523,6 +523,7 @@ mod tests {
             x: 1.0,
             y: 2.0,
             width: 100.0,
+            size: TextBox::DEFAULT_SIZE,
             markdown: "# Hi".to_owned(),
             layer: 0,
         };

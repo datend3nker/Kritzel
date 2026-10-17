@@ -53,10 +53,10 @@ pub fn fit_page(
         let Some(page) = document.pages().get(index).filter(|page| page.endless) else {
             return;
         };
-        let texts = page
-            .texts
-            .iter()
-            .map(|text| (text, kritzel_text::box_height(&text.markdown, text.width)));
+        let texts = page.texts.iter().map(|text| {
+            let height = kritzel_text::box_height(&text.markdown, text.width, text.size);
+            (text, height)
+        });
         let content = kritzel_ink::content_bounds(&page.strokes, texts);
         (page.origin, content)
     };

@@ -366,6 +366,7 @@ mod tests {
             x: 100.0,
             y: 20.0,
             width: 80.0,
+            size: TextBox::DEFAULT_SIZE,
             markdown: String::from("Hi"),
             layer: 0,
         };

@@ -46,7 +46,7 @@ pub fn export(document: &Document) -> Result<Vec<u8>, ExportError> {
     let mut output = krilla::Document::new();
     for page in document.pages() {
         let (origin, size) = kritzel_ink::export_area(page, document.layers(), |text| {
-            kritzel_text::box_height(&text.markdown, text.width)
+            kritzel_text::box_height(&text.markdown, text.width, text.size)
         });
         let settings = PageSettings::from_wh(size.width, size.height)
             .ok_or_else(|| ExportError(format!("invalid page size {size:?}")))?;
@@ -145,7 +145,7 @@ fn draw_strokes<'a>(surface: &mut Surface, strokes: impl IntoIterator<Item = &'a
 /// Draws a text box by filling its glyph outlines, black or, for
 /// highlighted code, in their color.
 fn draw_text(surface: &mut Surface, text: &TextBox) {
-    let layout = kritzel_text::layout(&text.markdown, text.width);
+    let layout = kritzel_text::layout(&text.markdown, text.width, text.size);
     let (left, top) = (text.x, text.y);
     if !layout.highlights.is_empty() {
         let marker = Color::TEXT_MARKER;
@@ -432,6 +432,7 @@ mod tests {
                 x: 10.0,
                 y: 10.0,
                 width: 180.0,
+                size: TextBox::DEFAULT_SIZE,
                 markdown: "# MMMMMMMM".to_owned(),
                 layer: 0,
             },

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-17 02:24+0200\n"
+"POT-Creation-Date: 2026-10-17 02:40+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -432,6 +432,16 @@ msgstr "Live-Vorschau"
 #: crates/app-gtk/src/markdown_editor.rs
 msgid "Source"
 msgstr "Quelltext"
+
+#. Translators: tooltip of the text size field of a text box.
+#: crates/app-gtk/src/markdown_editor.rs
+msgid "Text Size"
+msgstr "Textgröße"
+
+#. Translators: label before the text size field of a text box.
+#: crates/app-gtk/src/markdown_editor.rs
+msgid "Size"
+msgstr "Größe"
 
 #: crates/app-gtk/src/notebook.rs
 msgid "Could not save “{name}”"

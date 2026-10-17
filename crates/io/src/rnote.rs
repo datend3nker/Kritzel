@@ -255,13 +255,19 @@ fn paginate(
             Item::Text {
                 position,
                 width,
+                size,
                 text,
             } => {
                 let (x, y) = to_page(position);
+                let size = size
+                    .map(|size| (size * scale) as f32)
+                    .filter(|size| TextBox::SIZES.contains(size))
+                    .unwrap_or(TextBox::DEFAULT_SIZE);
                 page.texts.push(TextBox {
                     x,
                     y,
                     width: (width * scale) as f32,
+                    size,
                     markdown: escape_markdown(&text),
                     layer: 0,
                 });
@@ -278,6 +284,8 @@ enum Item {
     Text {
         position: (f64, f64),
         width: f64,
+        /// The font size, if the file gives one.
+        size: Option<f64>,
         text: String,
     },
 }
@@ -299,6 +307,7 @@ impl Item {
             } => Item::Text {
                 position: transform.apply((0.0, 0.0)),
                 width: text_style.max_width.unwrap_or(DEFAULT_TEXT_WIDTH),
+                size: text_style.font_size,
                 text,
             },
             RnoteStroke::VectorImage(_) | RnoteStroke::BitmapImage(_) => return None,
@@ -878,6 +887,7 @@ impl Transform {
 #[derive(Deserialize)]
 struct TextStyle {
     max_width: Option<f64>,
+    font_size: Option<f64>,
 }
 
 #[cfg(test)]

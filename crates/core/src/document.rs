@@ -53,9 +53,20 @@ pub struct TextBox {
     /// Width in points; the text wraps to it. The height follows from the
     /// text.
     pub width: f32,
+    /// Size of normal text in points; headings, code and formulas grow
+    /// with it.
+    pub size: f32,
     pub markdown: String,
     /// Index of the layer the text box is on, see `Document::layers`.
     pub layer: usize,
+}
+
+impl TextBox {
+    /// The size of normal text in a new text box, in points.
+    pub const DEFAULT_SIZE: f32 = 12.0;
+
+    /// Smallest and largest text a text box may have, in points.
+    pub const SIZES: std::ops::RangeInclusive<f32> = 4.0..=144.0;
 }
 
 /// A layer of a document: a sheet across all pages that strokes and text
@@ -1295,6 +1306,7 @@ mod tests {
             x: 10.0,
             y: 20.0,
             width: 200.0,
+            size: TextBox::DEFAULT_SIZE,
             markdown: markdown.to_owned(),
             layer: 0,
         }
