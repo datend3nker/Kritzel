@@ -92,10 +92,20 @@ pub fn new_notebook_path(dir: &Path, name: &str) -> PathBuf {
 
 /// The notebook named `name` in `dir` or a folder below it, ignoring case;
 /// the one nearest to `dir` if there are several. For links between notes.
+///
+/// Each folder is searched once, even if symbolic links lead to it again,
+/// so a link to a folder above cannot make the search go on forever.
 pub fn find_notebook(dir: &Path, name: &str) -> Option<PathBuf> {
     let name = name.to_lowercase();
     let mut folders = std::collections::VecDeque::from([dir.to_path_buf()]);
+    let mut searched = std::collections::HashSet::new();
     while let Some(folder) = folders.pop_front() {
+        let Ok(real) = fs::canonicalize(&folder) else {
+            continue;
+        };
+        if !searched.insert(real) {
+            continue;
+        }
         let Ok(content) = list_folder(&folder) else {
             continue;
         };
@@ -256,6 +266,15 @@ mod tests {
         assert_eq!(first, dir.0.join("Notes (Copy).kritzel"));
         assert_eq!(second, dir.0.join("Notes (Copy) 2.kritzel"));
         assert_eq!(fs::read(second).unwrap(), b"notebook");
+    }
+
+    #[test]
+    fn a_link_to_a_folder_above_does_not_trap_the_search() {
+        let dir = TestDir::new("find-loop");
+        let course = dir.0.join("Uni");
+        fs::create_dir_all(&course).unwrap();
+        std::os::unix::fs::symlink("..", course.join("back")).unwrap();
+        assert_eq!(find_notebook(&dir.0, "Missing"), None);
     }
 
     #[test]
