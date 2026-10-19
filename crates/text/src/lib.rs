@@ -747,7 +747,21 @@ fn parse(markdown: &str) -> Parsed {
         // Inside a table, text is gathered per cell and laid out at the end.
         if let Some(current) = &mut table {
             match event {
-                Event::Text(text) | Event::Code(text) => current.cell.push_str(&text),
+                Event::Html(text) | Event::InlineHtml(text) if is_comment(&text) => {}
+                Event::Text(text)
+                | Event::Code(text)
+                | Event::Html(text)
+                | Event::InlineHtml(text) => current.cell.push_str(&text),
+                // Shown as source: a cell holds plain text only.
+                Event::InlineMath(source) => {
+                    current.cell.push_str(&format!("${source}$"));
+                }
+                Event::DisplayMath(source) => {
+                    current.cell.push_str(&format!("$${source}$$"));
+                }
+                Event::FootnoteReference(label) => {
+                    current.cell.push_str(&format!("[{label}]"));
+                }
                 Event::End(TagEnd::TableCell) => {
                     let cell = std::mem::take(&mut current.cell);
                     match current.rows.last_mut() {
@@ -942,6 +956,11 @@ fn parse(markdown: &str) -> Parsed {
                 },
             ),
             Event::SoftBreak | Event::HardBreak => spans.push("\n", style),
+            // HTML is not drawn as such, but its text stays readable.
+            // Comments stay hidden, as in other Markdown viewers.
+            Event::Html(text) | Event::InlineHtml(text) if !is_comment(&text) => {
+                spans.push(&text, style)
+            }
             _ => {}
         }
     }
@@ -962,6 +981,11 @@ fn parse(markdown: &str) -> Parsed {
         formulas,
         diagrams,
     }
+}
+
+/// Whether the HTML `html` is a comment, `<!-- … -->`.
+fn is_comment(html: &str) -> bool {
+    html.trim_start().starts_with("<!--")
 }
 
 /// The style for the formula `source`: typeset and added to `formulas` if
@@ -1053,6 +1077,28 @@ mod tests {
     #[test]
     fn task_lists_get_boxes_instead_of_bullets() {
         assert_eq!(texts("- [ ] open\n- [x] done").concat(), "☐ open\n☑ done");
+    }
+
+    #[test]
+    fn formulas_and_html_in_tables_stay_readable() {
+        let text = texts("| a $x^2$ b | <kbd>Ctrl</kbd> |\n|---|---|").concat();
+        assert_eq!(
+            text,
+            "a $x^2$ b | <kbd>Ctrl</kbd>\n----------+----------------"
+        );
+    }
+
+    #[test]
+    fn html_shows_as_text() {
+        assert_eq!(texts("Call <Bob> now").concat(), "Call <Bob> now");
+    }
+
+    #[test]
+    fn html_comments_stay_hidden() {
+        assert_eq!(texts("a <!-- note --> b").concat(), "a  b");
+        assert_eq!(texts("<!-- note -->\n\nText").concat(), "Text");
+        assert_eq!(texts("| a <!-- x --> |\n|---|").concat(), "a\n--");
+        assert_eq!(texts("| $$x$$ |\n|---|").concat(), "$$x$$\n-----");
     }
 
     #[test]
