@@ -27,7 +27,8 @@ const SCALE: f64 = DPI / 72.0;
 /// below, Rnote draws them see-through.
 const HIGHLIGHTER_ALPHA: f64 = 0.5;
 
-/// The document as an `.rnote` file. PDF backgrounds are left out.
+/// The document as an `.rnote` file. PDF backgrounds and what lies on
+/// hidden layers are left out, as in the PDF export.
 pub fn export(document: &Document) -> Vec<u8> {
     let pages = document.pages();
     // An endless page is exported around its content.
@@ -67,14 +68,15 @@ pub fn export(document: &Document) -> Vec<u8> {
                 round(f64::from(y - top) * SCALE + page_top),
             ]
         };
-        for stroke in &page.strokes {
+        let shown = |layer| document.layer_shown(layer);
+        for stroke in page.strokes.iter().filter(|stroke| shown(stroke.layer)) {
             let layer = match stroke.brush {
                 Brush::Pen => json!({"user_layer": 0}),
                 Brush::Highlighter => json!("highlighter"),
             };
             add(brush_stroke(stroke, to_canvas), layer);
         }
-        for text in &page.texts {
+        for text in page.texts.iter().filter(|text| shown(text.layer)) {
             add(text_stroke(text, to_canvas), json!({"user_layer": 0}));
         }
     }
@@ -317,6 +319,29 @@ mod tests {
         let points = &page.strokes[0].points;
         assert!(points.iter().all(|point| point.x >= 0.0 && point.y >= 0.0));
         assert!(page.size.width < 200.0, "{:?}", page.size);
+    }
+
+    #[test]
+    fn hidden_layers_are_left_out() {
+        let mut document = sample_document();
+        let hidden = document.add_layer();
+        document.set_layer(
+            hidden,
+            kritzel_core::Layer {
+                name: None,
+                visible: false,
+            },
+        );
+        let mut secret = Stroke::new(2.0, Color::BLACK);
+        secret.layer = hidden;
+        secret.push(point(20.0, 20.0, 1.0));
+        document.add_stroke(0, secret);
+        let pages_before = sample_document();
+        let imported = import(&export(&document)).unwrap().document;
+        assert_eq!(
+            imported.pages()[0].strokes.len(),
+            pages_before.pages()[0].strokes.len()
+        );
     }
 
     #[test]
