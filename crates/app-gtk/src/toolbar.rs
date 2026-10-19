@@ -297,15 +297,16 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         Some(&pen_tool),
     );
     let (shape_tool, shape_menu) = shape_controls(notebook, &pen_tool);
-    let tools = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    for button in [
+    let tool_buttons = [
         &pen_tool,
         &highlighter_tool,
         &eraser_tool,
         &lasso_tool,
         &text_tool,
         &shape_tool,
-    ] {
+    ];
+    let tools = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    for button in tool_buttons {
         tools.append(button);
     }
     tools.append(&shape_menu);
@@ -332,8 +333,9 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
             }
         }
     });
-    // Switching between pen and highlighter shows the other's colors.
-    for button in [&pen_tool, &highlighter_tool] {
+    // Every tool shows the colors and width it changes: the highlighter
+    // its own, the others the pen's.
+    for button in tool_buttons {
         let controls = controls.clone();
         button.connect_toggled(move |button| {
             if button.is_active() {
