@@ -789,6 +789,15 @@ impl Place {
         document: Document,
         pdfs: Vec<Option<kritzel_pdf::PdfFile>>,
     ) {
+        // A name taken from an imported file may start with a dot, which
+        // would hide the notebook.
+        let name = name.trim_start_matches('.');
+        let untitled = gettext("Untitled Notebook");
+        let name = if kritzel_io::is_valid_name(name) {
+            name
+        } else {
+            &untitled
+        };
         let path = kritzel_io::new_notebook_path(&self.dir, name);
         let created = std::fs::create_dir_all(&self.dir)
             .and_then(|()| notebook::save_with_preview(&document, &pdfs, &path));
