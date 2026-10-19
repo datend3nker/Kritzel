@@ -62,6 +62,16 @@ pub fn width_at(stroke: &Stroke, point: &StrokePoint) -> f32 {
     }
 }
 
+/// Width of the round dot a stroke starts with at `point`, so it shows
+/// before the pen moves: `width_at`, and for a fountain pen the thinnest
+/// its nib draws, so the dot never sticks out where its line is thin.
+pub fn dot_width(stroke: &Stroke, point: &StrokePoint) -> f32 {
+    match stroke.brush {
+        Brush::Fountain => width_at(stroke, point) * THINNEST_NIB,
+        _ => width_at(stroke, point),
+    }
+}
+
 /// Width of `stroke` on the piece from `a` to `b`: the mean of their
 /// widths, and for a fountain pen as much as its nib leaves in that
 /// direction, see `nib_factor`.
@@ -790,6 +800,20 @@ mod tests {
             ..pressed(1.0)
         };
         assert_eq!(width_at(&stroke, &flat), 10.0);
+    }
+
+    #[test]
+    fn a_fountain_pen_starts_no_wider_than_its_line() {
+        let mut stroke = Stroke::new(10.0, Color::BLACK);
+        stroke.brush = Brush::Fountain;
+        // Up to the right, across the usual nib: its thinnest line.
+        let thin = width_between(&stroke, &at(0.0, 0.0), &at(5.0, -5.0));
+        assert!(dot_width(&stroke, &at(0.0, 0.0)) <= thin + 1e-5);
+        stroke.brush = Brush::Pen;
+        assert_eq!(
+            dot_width(&stroke, &at(0.0, 0.0)),
+            width_at(&stroke, &at(0.0, 0.0))
+        );
     }
 
     #[test]

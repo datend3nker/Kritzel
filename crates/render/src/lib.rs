@@ -312,7 +312,7 @@ impl Raster {
 
     /// Draws a round dot, so a stroke is visible even before the pen moves.
     fn draw_dot(&mut self, stroke: &Stroke, point: StrokePoint) {
-        let radius = kritzel_ink::width_at(stroke, &point) / 2.0;
+        let radius = kritzel_ink::dot_width(stroke, &point) / 2.0;
         let Some(circle) = PathBuilder::from_circle(point.x, point.y, radius) else {
             return;
         };
