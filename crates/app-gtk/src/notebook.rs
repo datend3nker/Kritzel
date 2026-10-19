@@ -54,6 +54,19 @@ pub fn is_open(path: &std::path::Path) -> bool {
     })
 }
 
+/// Saves the notebook at `path` now, if it is open and has unsaved
+/// changes.
+pub fn save_open(path: &std::path::Path) {
+    let notebook = OPEN_NOTEBOOKS.with_borrow(|open| {
+        open.iter()
+            .filter_map(Weak::upgrade)
+            .find(|notebook| notebook.path == path)
+    });
+    if let Some(notebook) = notebook {
+        notebook.save_now();
+    }
+}
+
 /// Saves every open notebook that has unsaved changes. Called when the
 /// window closes.
 pub fn save_all() {

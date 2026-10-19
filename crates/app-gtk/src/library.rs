@@ -1175,14 +1175,22 @@ pub fn open_notebook(navigation: &adw::NavigationView, toasts: &adw::ToastOverla
                 let message = gettext("Some recent changes to “{name}” could not be recovered");
                 toast(&message.replace("{name}", &title));
             }
+            // After a journal that could not be replayed to its end, the
+            // file must hold the state at once: the next journal continues
+            // that state, but opening replays it only after the broken one,
+            // which stops early again.
+            let damaged = opened.problem.is_some();
             show_notebook(
                 navigation,
                 toasts,
                 opened.document,
                 path.to_path_buf(),
                 opened.generation,
-                opened.replayed > 0,
+                opened.replayed > 0 || damaged,
             );
+            if damaged {
+                notebook::save_open(path);
+            }
         }
         Err(error) => {
             glib::g_warning!("kritzel", "Could not open {}: {error}", path.display());
