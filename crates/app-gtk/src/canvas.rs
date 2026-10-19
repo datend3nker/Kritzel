@@ -235,9 +235,18 @@ mod imp {
     impl TextEditor {
         /// The text box with what was typed and chosen so far.
         fn typed(&self) -> TextBox {
+            // The field shows whole numbers. A size in between, as from an
+            // import, stays as it was until another one is chosen. GTK
+            // rounds halves to even, like printf.
+            let chosen = self.size.value();
+            let size = if chosen == f64::from(self.text.size).round_ties_even() {
+                self.text.size
+            } else {
+                chosen as f32
+            };
             TextBox {
                 markdown: crate::markdown_editor::markdown(&self.view.buffer()),
-                size: self.size.value() as f32,
+                size,
                 ..self.text.clone()
             }
         }
@@ -566,7 +575,6 @@ mod imp {
                     // While a box is edited, it shows what is typed.
                     (_, Some(editor)) => {
                         let typed = editor.typed();
-                        self.notebook().text_size.set(typed.size);
                         match editor.index {
                             Some(index) => texts[index] = typed,
                             None => texts.push(typed),
@@ -1245,7 +1253,13 @@ mod imp {
             let Some(editor) = self.state.borrow_mut().editor.take() else {
                 return;
             };
+            // A size typed into the field counts even without Enter.
+            editor.size.update();
             let typed = editor.typed();
+            if typed.size != editor.text.size {
+                // New boxes take the size chosen last.
+                self.notebook().text_size.set(typed.size);
+            }
             // Unparenting while the popover still closes is fine, but it
             // must not close again and land here twice; `take` above
             // prevents that.
