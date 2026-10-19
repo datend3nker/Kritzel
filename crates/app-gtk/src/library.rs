@@ -908,8 +908,6 @@ impl Place {
         });
     }
 
-    /// Moves the folder or notebook at `path` to the system trash, from
-    /// where the user can restore it with the file manager.
     /// Asks where to export the notebook at `path` as `format`, then
     /// exports it as saved, with changes from a journal.
     fn export(&self, path: &Path, format: notebook::ExportFormat) {
@@ -983,6 +981,8 @@ impl Place {
         );
     }
 
+    /// Moves the folder or notebook at `path` to the system trash, from
+    /// where the user can restore it with the file manager.
     fn trash(self: &Rc<Self>, path: &Path) {
         let name = notebook::file_title(path);
         match gio::File::for_path(path).trash(None::<&gio::Cancellable>) {
@@ -1154,9 +1154,6 @@ fn notebook_preview(path: &Path) -> gtk::Widget {
     picture.upcast()
 }
 
-/// A tile for `entry`: a card with `image` and the name below, which calls
-/// `open` when tapped, and a menu button in its corner with rename, move and
-/// trash.
 /// Opens the notebook at `path`, with changes from its journals after a
 /// crash, on top of `navigation`. Problems are shown in `toasts`.
 pub fn open_notebook(navigation: &adw::NavigationView, toasts: &adw::ToastOverlay, path: &Path) {
