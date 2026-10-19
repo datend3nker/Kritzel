@@ -202,14 +202,20 @@ impl LayerList {
         eye.set_sensitive(!current);
         eye.connect_clicked({
             let weak = weak.clone();
-            let layer = layer.clone();
             move |_| {
                 if let Some(list) = weak.upgrade() {
+                    // The layer as it is now: renaming it does not fill
+                    // the list again, so this row may be older.
+                    let mut document = list.notebook.document.borrow_mut();
+                    let Some(layer) = document.layers().get(index) else {
+                        return;
+                    };
                     let shown = Layer {
                         visible: !layer.visible,
                         ..layer.clone()
                     };
-                    list.notebook.document.borrow_mut().set_layer(index, shown);
+                    document.set_layer(index, shown);
+                    drop(document);
                     list.changed(Changed::Layers);
                 }
             }
