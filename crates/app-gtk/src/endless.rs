@@ -16,9 +16,9 @@ use crate::notebook::Notebook;
 /// changes its size only now and then while scrolling, not with every step.
 const GRID: f32 = 1024.0;
 
-/// Fits every endless page in `pages` to its content and to the part of it
-/// in view of `scrolled`. Call after scrolling, zooming and changes to the
-/// document.
+/// Fits every endless page in `pages` that is in view of `scrolled` to its
+/// content and to the part in view. Call after scrolling, zooming and
+/// changes to the document.
 pub fn fit(notebook: &Notebook, pages: &gtk::Box, scrolled: &gtk::ScrolledWindow) {
     let mut child = pages.first_child();
     let mut index = 0;
@@ -32,7 +32,8 @@ pub fn fit(notebook: &Notebook, pages: &gtk::Box, scrolled: &gtk::ScrolledWindow
 }
 
 /// Fits the endless page at `index`, shown by `canvas`, as `fit` does;
-/// other pages are left as they are.
+/// other pages are left as they are. A page out of view stays as it is:
+/// fitting it to a view far away would make it grow towards the view.
 pub fn fit_page(
     notebook: &Notebook,
     canvas: &Canvas,
@@ -47,8 +48,15 @@ pub fn fit_page(
     let Some(bounds) = canvas.compute_bounds(scrolled) else {
         return;
     };
+    let in_view = bounds.x() < scrolled.width() as f32
+        && bounds.x() + bounds.width() > 0.0
+        && bounds.y() < scrolled.height() as f32
+        && bounds.y() + bounds.height() > 0.0;
+    if !in_view {
+        return;
+    }
     let zoom = notebook.zoom.get();
-    let (origin, content) = {
+    let (origin, old_size, content) = {
         let document = notebook.document.borrow();
         let Some(page) = document.pages().get(index).filter(|page| page.endless) else {
             return;
@@ -58,7 +66,7 @@ pub fn fit_page(
             (text, height)
         });
         let content = kritzel_ink::content_bounds(&page.strokes, texts);
-        (page.origin, content)
+        (page.origin, page.size, content)
     };
     // The view in points on the page; the canvas starts at the origin.
     let left = origin.0 - (f64::from(bounds.x()) / zoom) as f32;
@@ -90,12 +98,46 @@ pub fn fit_page(
         return;
     }
     // What grew on the left or top pushes the page to the right or down;
-    // scrolling by as much keeps the view where it was. The range is
-    // widened first, so the new position is not cut off before the
-    // scrolled window has seen the new size.
-    keep_in_place(&scrolled.hadjustment(), f64::from(origin.0 - x0) * zoom);
+    // scrolling by as much keeps the view where it was. Pages are centered,
+    // so a change of width also moves the page's left edge, unless it is
+    // the widest. The range is widened first, so the new position is not
+    // cut off before the scrolled window has seen the new size.
+    let widest = widest_beside(notebook, index, canvas, scrolled);
+    let left_edge =
+        |width: f32| (widest.max(f64::from(width) * zoom) - f64::from(width) * zoom) / 2.0;
+    let moved = left_edge(extent.width) - left_edge(old_size.width);
+    keep_in_place(
+        &scrolled.hadjustment(),
+        f64::from(origin.0 - x0) * zoom + moved,
+    );
     keep_in_place(&scrolled.vadjustment(), f64::from(origin.1 - y0) * zoom);
     canvas.redraw();
+}
+
+/// The width the pages are centered in, without the page at `index`
+/// shown by `canvas`, in logical pixels: the widest other page, or the
+/// room in view of `scrolled` if that is wider. The widths come from the
+/// document, so pages fitted just before count with their new width.
+fn widest_beside(
+    notebook: &Notebook,
+    index: usize,
+    canvas: &Canvas,
+    scrolled: &gtk::ScrolledWindow,
+) -> f64 {
+    let margins = canvas
+        .parent()
+        .map_or(0, |pages| pages.margin_start() + pages.margin_end());
+    // The part in view, without a scroll bar that is not drawn over it.
+    let room = scrolled.hadjustment().page_size() - f64::from(margins);
+    let zoom = notebook.zoom.get();
+    let document = notebook.document.borrow();
+    document
+        .pages()
+        .iter()
+        .enumerate()
+        .filter(|(other, _)| *other != index)
+        .map(|(_, page)| f64::from(page.size.width) * zoom)
+        .fold(room, f64::max)
 }
 
 /// Scrolls `adjustment` by `by` logical pixels, past its current end if
