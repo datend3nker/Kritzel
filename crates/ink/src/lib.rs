@@ -89,22 +89,29 @@ pub fn width_between(stroke: &Stroke, a: &StrokePoint, b: &StrokePoint) -> f32 {
 /// The width of each point of `stroke`, given as `points`, such as its
 /// smoothed curve: for a fountain pen the mean of the pieces next to it,
 /// else `width_at`. For formats that keep one width per point.
+///
+/// A piece where the pen rested has no direction and is not drawn on
+/// screen, so it does not count; a point with no other piece next to it
+/// gets `dot_width`.
 pub fn point_widths(stroke: &Stroke, points: &[StrokePoint]) -> Vec<f32> {
-    if stroke.brush != Brush::Fountain || points.len() < 2 {
+    if stroke.brush != Brush::Fountain {
         return points.iter().map(|point| width_at(stroke, point)).collect();
     }
-    let pieces: Vec<f32> = points
+    let pieces: Vec<Option<f32>> = points
         .windows(2)
-        .map(|pair| width_between(stroke, &pair[0], &pair[1]))
+        .map(|pair| {
+            let moved = pair[0].x != pair[1].x || pair[0].y != pair[1].y;
+            moved.then(|| width_between(stroke, &pair[0], &pair[1]))
+        })
         .collect();
     (0..points.len())
         .map(|index| {
-            let before = index.checked_sub(1).map(|before| pieces[before]);
-            let after = pieces.get(index).copied();
+            let before = index.checked_sub(1).and_then(|before| pieces[before]);
+            let after = pieces.get(index).copied().flatten();
             match (before, after) {
                 (Some(before), Some(after)) => (before + after) / 2.0,
                 (Some(one), None) | (None, Some(one)) => one,
-                (None, None) => width_at(stroke, &points[index]),
+                (None, None) => dot_width(stroke, &points[index]),
             }
         })
         .collect()
@@ -113,8 +120,9 @@ pub fn point_widths(stroke: &Stroke, points: &[StrokePoint]) -> Vec<f32> {
 /// Share of its width a broad nib leaves on a line running in `direction`
 /// while the pen leans towards `lean` (its tilt along x and y): all of it
 /// along the lean, where the nib's broad edge sweeps across, and
-/// `THINNEST_NIB` across it. A pen standing nearly upright keeps the nib
-/// of `UPRIGHT_NIB`. Which way along the lean does not matter.
+/// `THINNEST_NIB` across it, and on a piece without direction, where the
+/// pen rested. A pen standing nearly upright keeps the nib of
+/// `UPRIGHT_NIB`. Which way along the lean does not matter.
 ///
 /// Assumes that the tilt grows towards x and y as the pen's top leans
 /// that way, as libinput reports it. Not verified on a tablet yet.
@@ -122,7 +130,7 @@ pub fn nib_factor(direction: (f32, f32), lean: (f32, f32)) -> f32 {
     let length = direction.0.hypot(direction.1);
     let lean_length = lean.0.hypot(lean.1);
     if !(length > 0.0 && length.is_finite()) {
-        return 1.0;
+        return THINNEST_NIB;
     }
     let lean = if lean_length >= TILT_TURNING_NIB && lean_length.is_finite() {
         (lean.0 / lean_length, lean.1 / lean_length)
@@ -814,6 +822,22 @@ mod tests {
             dot_width(&stroke, &at(0.0, 0.0)),
             width_at(&stroke, &at(0.0, 0.0))
         );
+    }
+
+    #[test]
+    fn where_a_fountain_pen_rests_it_stays_thin() {
+        let mut stroke = Stroke::new(10.0, Color::BLACK);
+        stroke.brush = Brush::Fountain;
+        // Up to the right, across the usual nib, with a rest in between.
+        let points = [at(0.0, 0.0), at(5.0, -5.0), at(5.0, -5.0), at(10.0, -10.0)];
+        let thin = width_between(&stroke, &points[0], &points[1]);
+        for width in point_widths(&stroke, &points) {
+            assert!((width - thin).abs() < 1e-5, "{width} instead of {thin}");
+        }
+        // The eraser does not reach further at the rest than elsewhere.
+        stroke.points = points.to_vec();
+        let beside = thin / 2.0 + 0.5;
+        assert!(!hits(&stroke, 5.0 + beside, -5.0 + beside, 0.0));
     }
 
     #[test]
