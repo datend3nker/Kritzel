@@ -68,6 +68,8 @@ pub struct Settings {
     pub favorites: Vec<PathBuf>,
     /// Tags of folders and notebooks, for finding them across folders.
     pub tags: std::collections::BTreeMap<PathBuf, Vec<String>>,
+    /// Colors folders and notebooks are marked with, for the same.
+    pub colors: std::collections::BTreeMap<PathBuf, MarkColor>,
     /// Whether text boxes are edited as plain Markdown instead of with a
     /// live preview.
     pub markdown_source_mode: bool,
@@ -84,6 +86,57 @@ pub enum PaperChoice {
     Dotted,
     Cornell,
     Planner,
+}
+
+/// The colors a folder or notebook can be marked with in the library:
+/// those of the GNOME palette, so they match the desktop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MarkColor {
+    Blue,
+    Green,
+    Yellow,
+    Orange,
+    Red,
+    Purple,
+    Brown,
+    /// A color of a newer Kritzel. Shown as no color, so the settings still
+    /// load.
+    #[serde(other)]
+    Unknown,
+}
+
+impl MarkColor {
+    /// The colors to choose from, in the order they are offered.
+    pub const ALL: [MarkColor; 7] = [
+        MarkColor::Blue,
+        MarkColor::Green,
+        MarkColor::Yellow,
+        MarkColor::Orange,
+        MarkColor::Red,
+        MarkColor::Purple,
+        MarkColor::Brown,
+    ];
+
+    /// The name in the settings file, also used as style class and in
+    /// actions.
+    pub fn id(self) -> &'static str {
+        match self {
+            MarkColor::Blue => "blue",
+            MarkColor::Green => "green",
+            MarkColor::Yellow => "yellow",
+            MarkColor::Orange => "orange",
+            MarkColor::Red => "red",
+            MarkColor::Purple => "purple",
+            MarkColor::Brown => "brown",
+            MarkColor::Unknown => "unknown",
+        }
+    }
+
+    /// The color with this `id`, if it is one to choose from.
+    pub fn from_id(id: &str) -> Option<MarkColor> {
+        Self::ALL.into_iter().find(|color| color.id() == id)
+    }
 }
 
 /// The page sizes a new notebook can have.
@@ -129,6 +182,7 @@ impl Default for Settings {
             side_button_erases: false,
             favorites: Vec::new(),
             tags: Default::default(),
+            colors: Default::default(),
             markdown_source_mode: false,
         }
     }
@@ -147,28 +201,40 @@ impl Settings {
 
 impl Settings {
     /// Follows a folder or notebook that moved from `from` to `to` in the
-    /// favorites, also what is inside a moved folder.
+    /// favorites, tags and colors, also what is inside a moved folder.
     pub fn favorite_moved(&mut self, from: &std::path::Path, to: &std::path::Path) {
+        let moved = |path: PathBuf| match path.strip_prefix(from) {
+            Ok(below) => to.join(below),
+            Err(_) => path,
+        };
         for favorite in &mut self.favorites {
-            if let Ok(below) = favorite.strip_prefix(from) {
-                *favorite = to.join(below);
-            }
+            *favorite = moved(std::mem::take(favorite));
         }
         self.tags = std::mem::take(&mut self.tags)
             .into_iter()
-            .map(|(path, tags)| match path.strip_prefix(from) {
-                Ok(below) => (to.join(below), tags),
-                Err(_) => (path, tags),
-            })
+            .map(|(path, tags)| (moved(path), tags))
+            .collect();
+        self.colors = std::mem::take(&mut self.colors)
+            .into_iter()
+            .map(|(path, color)| (moved(path), color))
             .collect();
     }
 
-    /// Forgets favorites and tags of what was at `path` or inside it, for
-    /// example after it went to the trash.
+    /// Forgets favorites, tags and colors of what was at `path` or inside
+    /// it, for example after it went to the trash.
     pub fn forget(&mut self, path: &std::path::Path) {
         self.favorites
             .retain(|favorite| !favorite.starts_with(path));
         self.tags.retain(|tagged, _| !tagged.starts_with(path));
+        self.colors.retain(|colored, _| !colored.starts_with(path));
+    }
+
+    /// Every color in use, in the order they are offered.
+    pub fn all_colors(&self) -> Vec<MarkColor> {
+        MarkColor::ALL
+            .into_iter()
+            .filter(|color| self.colors.values().any(|used| used == color))
+            .collect()
     }
 
     /// Every tag in use, sorted.
@@ -295,6 +361,17 @@ mod tests {
     }
 
     #[test]
+    fn each_tag_shows_once_even_among_others_that_differ_in_case() {
+        let mut settings = Settings::default();
+        for (path, tag) in [("/a", "exam"), ("/b", "Exam"), ("/c", "exam")] {
+            settings
+                .tags
+                .insert(PathBuf::from(path), vec![tag.to_owned()]);
+        }
+        assert_eq!(settings.all_tags(), ["Exam", "exam"]);
+    }
+
+    #[test]
     fn tags_follow_moves_and_are_forgotten() {
         let mut settings = Settings::default();
         settings.tags.insert(
@@ -316,14 +393,38 @@ mod tests {
     }
 
     #[test]
-    fn each_tag_shows_once_even_among_others_that_differ_in_case() {
+    fn colors_follow_moves_and_are_forgotten() {
         let mut settings = Settings::default();
-        for (path, tag) in [("/a", "exam"), ("/b", "Exam"), ("/c", "exam")] {
+        settings
+            .colors
+            .insert(PathBuf::from("/lib/Uni/Math.kritzel"), MarkColor::Red);
+        settings
+            .colors
+            .insert(PathBuf::from("/lib/Other"), MarkColor::Blue);
+        settings.favorite_moved(
+            std::path::Path::new("/lib/Uni"),
+            std::path::Path::new("/lib/Study"),
+        );
+        assert_eq!(
             settings
-                .tags
-                .insert(PathBuf::from(path), vec![tag.to_owned()]);
-        }
-        assert_eq!(settings.all_tags(), ["Exam", "exam"]);
+                .colors
+                .get(&PathBuf::from("/lib/Study/Math.kritzel")),
+            Some(&MarkColor::Red)
+        );
+        assert_eq!(settings.all_colors(), [MarkColor::Blue, MarkColor::Red]);
+        settings.forget(std::path::Path::new("/lib/Study"));
+        assert_eq!(settings.all_colors(), [MarkColor::Blue]);
+    }
+
+    #[test]
+    fn a_color_of_a_newer_kritzel_keeps_the_settings() {
+        let settings: Settings = serde_json::from_str(
+            r#"{"colors": {"/a": "red", "/b": "turquoise"}, "fingers_write": true}"#,
+        )
+        .unwrap();
+        assert!(settings.fingers_write);
+        assert_eq!(settings.colors[&PathBuf::from("/b")], MarkColor::Unknown);
+        assert_eq!(settings.all_colors(), [MarkColor::Red]);
     }
 
     #[test]

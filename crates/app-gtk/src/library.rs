@@ -19,7 +19,7 @@ use kritzel_core::{Background, Document, Page, PageSize, Paper};
 use kritzel_io::native::LoadError;
 
 use crate::notebook;
-use crate::settings::{PaperChoice, SizeChoice};
+use crate::settings::{MarkColor, PaperChoice, SizeChoice};
 
 /// Name of the library folder inside the user's documents folder (ADR 0007).
 const LIBRARY_FOLDER_NAME: &str = "Kritzel";
@@ -137,7 +137,7 @@ pub fn page(
         path: path.clone(),
         monitor: RefCell::default(),
         refresh_timer: RefCell::default(),
-        tag_filter: RefCell::default(),
+        filter: RefCell::default(),
     });
     place.watch();
 
@@ -218,9 +218,16 @@ struct Place {
     monitor: RefCell<Option<gio::FileMonitor>>,
     /// A pending refresh after changes on disk, see `watch`.
     refresh_timer: RefCell<Option<glib::SourceId>>,
-    /// The tag whose folders and notebooks the top folder shows instead of
-    /// its content, if one is chosen.
-    tag_filter: RefCell<Option<String>>,
+    /// The tag or color whose folders and notebooks the top folder shows
+    /// instead of its content, if one is chosen.
+    filter: RefCell<Option<Filter>>,
+}
+
+/// What the top folder of the library can be filtered by.
+#[derive(Debug, Clone, PartialEq)]
+enum Filter {
+    Tag(String),
+    Color(MarkColor),
 }
 
 /// Tag of the page of the library's top folder, to go back to it.
@@ -309,6 +316,15 @@ impl Place {
         add("duplicate", true, |place, path| place.duplicate(path));
         add("favorite", true, |place, path| place.toggle_favorite(path));
         add("tags", true, |place, path| place.ask_tags(path));
+        // Marking with a color takes the path and the color's id, or "none".
+        let color = gio::SimpleAction::new("color", Some(glib::VariantTy::new("(ss)").unwrap()));
+        let place = self.clone();
+        color.connect_activate(move |_, parameter| {
+            if let Some((path, color)) = parameter.and_then(|p| p.get::<(String, String)>()) {
+                place.set_color(Path::new(&path), MarkColor::from_id(&color));
+            }
+        });
+        actions.add_action(&color);
         add("export-pdf", true, |place, path| {
             place.export(path, notebook::ExportFormat::Pdf)
         });
@@ -396,24 +412,31 @@ impl Place {
             .margin_end(24)
             .spacing(6)
             .build();
-        // The top folder offers the tags as filters, then the favorites,
-        // both from anywhere in the library.
+        // The top folder offers the colors and tags as filters, then the
+        // favorites, all from anywhere in the library.
         let settings = crate::settings::get();
-        let all_tags = settings.all_tags();
-        if self.path.len() == 1 && !all_tags.is_empty() {
-            column.append(&self.tag_buttons(&all_tags));
-            let filter = self.tag_filter.borrow().clone();
-            if let Some(tag) = filter.filter(|tag| all_tags.contains(tag)) {
-                let tagged = settings
-                    .tags
-                    .iter()
-                    .filter(|(path, tags)| tags.contains(&tag) && path.exists())
-                    .map(|(path, _)| kritzel_io::Entry {
+        let filters: Vec<Filter> = (settings.all_colors().into_iter().map(Filter::Color))
+            .chain(settings.all_tags().into_iter().map(Filter::Tag))
+            .collect();
+        if self.path.len() == 1 && !filters.is_empty() {
+            column.append(&self.filter_buttons(&filters));
+            let filter = self.filter.borrow().clone();
+            if let Some(filter) = filter.filter(|filter| filters.contains(filter)) {
+                let matching = |path: &Path| match &filter {
+                    Filter::Tag(tag) => settings.tags.get(path).is_some_and(|t| t.contains(tag)),
+                    Filter::Color(color) => settings.colors.get(path) == Some(color),
+                };
+                let paths: std::collections::BTreeSet<&PathBuf> =
+                    settings.tags.keys().chain(settings.colors.keys()).collect();
+                let found = paths
+                    .into_iter()
+                    .filter(|path| matching(path) && path.exists())
+                    .map(|path| kritzel_io::Entry {
                         name: notebook::file_title(path),
                         path: path.clone(),
                     })
                     .collect();
-                column.append(&self.grid(tagged));
+                column.append(&self.grid(found));
                 return gtk::ScrolledWindow::builder()
                     .child(&column)
                     .build()
@@ -440,34 +463,57 @@ impl Place {
             .upcast()
     }
 
-    /// A button per tag; choosing one shows only what has the tag,
+    /// A button per color and tag; choosing one shows only what has it,
     /// choosing it again shows everything.
-    fn tag_buttons(self: &Rc<Self>, tags: &[String]) -> gtk::FlowBox {
+    fn filter_buttons(self: &Rc<Self>, filters: &[Filter]) -> gtk::FlowBox {
         let buttons = gtk::FlowBox::builder()
             .selection_mode(gtk::SelectionMode::None)
             .margin_top(12)
             .column_spacing(6)
             .row_spacing(6)
             .build();
-        let current = self.tag_filter.borrow().clone();
-        for tag in tags {
+        let current = self.filter.borrow().clone();
+        for filter in filters {
             let button = gtk::ToggleButton::builder()
-                .label(format!("#{tag}"))
-                .active(current.as_ref() == Some(tag))
+                .active(current.as_ref() == Some(filter))
                 .css_classes(["pill", "small"])
                 .build();
+            match filter {
+                Filter::Tag(tag) => button.set_label(&format!("#{tag}")),
+                Filter::Color(color) => {
+                    button.set_child(Some(&color_dot(*color)));
+                    // The dot alone says nothing to a screen reader.
+                    button.set_tooltip_text(Some(&color_name(*color)));
+                    button
+                        .update_property(&[gtk::accessible::Property::Label(&color_name(*color))]);
+                }
+            }
             let place = Rc::downgrade(self);
-            let tag = tag.clone();
+            let filter = filter.clone();
             button.connect_clicked(move |button| {
                 let Some(place) = place.upgrade() else {
                     return;
                 };
-                *place.tag_filter.borrow_mut() = button.is_active().then(|| tag.clone());
+                *place.filter.borrow_mut() = button.is_active().then(|| filter.clone());
                 place.refresh();
             });
             buttons.append(&button);
         }
         buttons
+    }
+
+    /// Marks the folder or notebook at `path` with `color`, or removes its
+    /// color with `None`.
+    fn set_color(self: &Rc<Self>, path: &Path, color: Option<MarkColor>) {
+        crate::settings::update(|settings| match color {
+            Some(color) => {
+                settings.colors.insert(path.to_path_buf(), color);
+            }
+            None => {
+                settings.colors.remove(path);
+            }
+        });
+        self.refresh();
     }
 
     /// Asks for the tags of the folder or notebook at `path`, separated by
@@ -1266,12 +1312,10 @@ fn tile(
     favorite: bool,
     open: impl Fn(&kritzel_io::Entry) + 'static,
 ) -> gtk::Overlay {
-    let tags = crate::settings::get()
-        .tags
-        .get(&entry.path)
-        .cloned()
-        .unwrap_or_default();
-    let card = card(image, &entry.name, &tags);
+    let settings = crate::settings::get();
+    let tags = settings.tags.get(&entry.path).cloned().unwrap_or_default();
+    let color = settings.colors.get(&entry.path).copied();
+    let card = card(image, &entry.name, &tags, color);
     let opened = entry.clone();
     card.connect_clicked(move |_| open(&opened));
 
@@ -1292,6 +1336,24 @@ fn tile(
         "library.favorite",
     ));
     edit.append_item(&item(gettext("Tags…"), "library.tags"));
+    let colors = gio::Menu::new();
+    let color_item = |label: String, id: &str| {
+        let item = gio::MenuItem::new(Some(&label), None);
+        item.set_action_and_target_value(
+            Some("library.color"),
+            Some(&(path.as_str(), id).to_variant()),
+        );
+        item
+    };
+    for choice in MarkColor::ALL {
+        colors.append_item(&color_item(color_name(choice), choice.id()));
+    }
+    if color.is_some() {
+        // Translators: removes the color a folder or notebook is marked with.
+        colors.append_item(&color_item(gettext("No Color"), "none"));
+    }
+    // Translators: the menu to mark a folder or notebook with a color.
+    edit.append_submenu(Some(&gettext("Color")), &colors);
     edit.append_item(&item(gettext("Rename…"), "library.rename"));
     edit.append_item(&item(gettext("Move To…"), "library.move"));
     let more = gio::Menu::new();
@@ -1378,8 +1440,14 @@ fn tile(
     tile
 }
 
-/// The card of a tile: `image` with the name below.
-fn card(image: &impl IsA<gtk::Widget>, name: &str, tags: &[String]) -> gtk::Button {
+/// The card of a tile: `image` with the name below, after a dot in the
+/// color the folder or notebook is marked with, if any.
+fn card(
+    image: &impl IsA<gtk::Widget>,
+    name: &str,
+    tags: &[String],
+    color: Option<MarkColor>,
+) -> gtk::Button {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(6)
@@ -1389,13 +1457,23 @@ fn card(image: &impl IsA<gtk::Widget>, name: &str, tags: &[String]) -> gtk::Butt
         .margin_end(12)
         .build();
     content.append(image);
-    content.append(
+    let title = gtk::Box::builder()
+        .spacing(6)
+        .halign(gtk::Align::Center)
+        .build();
+    if let Some(color) = color.filter(|color| *color != MarkColor::Unknown) {
+        let dot = color_dot(color);
+        dot.set_tooltip_text(Some(&color_name(color)));
+        title.append(&dot);
+    }
+    title.append(
         &gtk::Label::builder()
             .label(name)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .max_width_chars(16)
             .build(),
     );
+    content.append(&title);
     if !tags.is_empty() {
         let tags: Vec<String> = tags.iter().map(|tag| format!("#{tag}")).collect();
         content.append(
@@ -1412,4 +1490,27 @@ fn card(image: &impl IsA<gtk::Widget>, name: &str, tags: &[String]) -> gtk::Butt
         .css_classes(["card"])
         .width_request(TILE_WIDTH)
         .build()
+}
+
+/// A small round dot in `color`, styled in `style.css`.
+fn color_dot(color: MarkColor) -> gtk::Box {
+    gtk::Box::builder()
+        .css_classes(["mark-color", color.id()])
+        .valign(gtk::Align::Center)
+        .build()
+}
+
+/// The name of `color` as the user reads it.
+fn color_name(color: MarkColor) -> String {
+    match color {
+        MarkColor::Blue => gettext("Blue"),
+        MarkColor::Green => gettext("Green"),
+        MarkColor::Yellow => gettext("Yellow"),
+        MarkColor::Orange => gettext("Orange"),
+        MarkColor::Red => gettext("Red"),
+        MarkColor::Purple => gettext("Purple"),
+        MarkColor::Brown => gettext("Brown"),
+        // Translators: a color a newer version of Kritzel offers.
+        MarkColor::Unknown => gettext("Other Color"),
+    }
 }

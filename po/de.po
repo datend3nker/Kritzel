@@ -380,6 +380,16 @@ msgstr "Zu Favoriten hinzufügen"
 msgid "Tags…"
 msgstr "Tags …"
 
+#. Translators: removes the color a folder or notebook is marked with.
+#: crates/app-gtk/src/library.rs
+msgid "No Color"
+msgstr "Keine Farbe"
+
+#. Translators: the menu to mark a folder or notebook with a color.
+#: crates/app-gtk/src/library.rs
+msgid "Color"
+msgstr "Farbe"
+
 #: crates/app-gtk/src/library.rs
 msgid "Rename…"
 msgstr "Umbenennen …"
@@ -415,6 +425,39 @@ msgstr "Mehr"
 #: crates/app-gtk/src/library.rs
 msgid "Favorite"
 msgstr "Favorit"
+
+#: crates/app-gtk/src/library.rs
+msgid "Blue"
+msgstr "Blau"
+
+#: crates/app-gtk/src/library.rs
+msgid "Green"
+msgstr "Grün"
+
+#: crates/app-gtk/src/library.rs
+msgid "Yellow"
+msgstr "Gelb"
+
+#: crates/app-gtk/src/library.rs
+msgid "Orange"
+msgstr "Orange"
+
+#: crates/app-gtk/src/library.rs
+msgid "Red"
+msgstr "Rot"
+
+#: crates/app-gtk/src/library.rs
+msgid "Purple"
+msgstr "Lila"
+
+#: crates/app-gtk/src/library.rs
+msgid "Brown"
+msgstr "Braun"
+
+#. Translators: a color a newer version of Kritzel offers.
+#: crates/app-gtk/src/library.rs
+msgid "Other Color"
+msgstr "Andere Farbe"
 
 #: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs
 msgid "Preferences"

@@ -375,6 +375,16 @@ msgstr ""
 msgid "Tags…"
 msgstr ""
 
+#. Translators: removes the color a folder or notebook is marked with.
+#: crates/app-gtk/src/library.rs
+msgid "No Color"
+msgstr ""
+
+#. Translators: the menu to mark a folder or notebook with a color.
+#: crates/app-gtk/src/library.rs
+msgid "Color"
+msgstr ""
+
 #: crates/app-gtk/src/library.rs
 msgid "Rename…"
 msgstr ""
@@ -409,6 +419,39 @@ msgstr ""
 
 #: crates/app-gtk/src/library.rs
 msgid "Favorite"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Blue"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Green"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Yellow"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Orange"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Red"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Purple"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Brown"
+msgstr ""
+
+#. Translators: a color a newer version of Kritzel offers.
+#: crates/app-gtk/src/library.rs
+msgid "Other Color"
 msgstr ""
 
 #: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs

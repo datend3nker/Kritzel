@@ -18,3 +18,18 @@
   min-height: 40px;
   padding: 0;
 }
+
+/* The dot of the color a folder or notebook is marked with in the
+   library, in the GNOME palette (`MarkColor` in `settings.rs`). */
+.mark-color {
+  min-width: 10px;
+  min-height: 10px;
+  border-radius: 9999px;
+}
+.mark-color.blue { background-color: @blue_3; }
+.mark-color.green { background-color: @green_4; }
+.mark-color.yellow { background-color: @yellow_4; }
+.mark-color.orange { background-color: @orange_3; }
+.mark-color.red { background-color: @red_3; }
+.mark-color.purple { background-color: @purple_3; }
+.mark-color.brown { background-color: @brown_3; }
