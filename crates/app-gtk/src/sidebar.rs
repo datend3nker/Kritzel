@@ -11,7 +11,7 @@ use gettextrs::gettext;
 use kritzel_core::Changed;
 
 use crate::canvas;
-use crate::notebook::{self, Notebook};
+use crate::notebook::Notebook;
 
 /// Width of a page preview, in logical pixels.
 const PREVIEW_WIDTH: i32 = 120;
@@ -152,13 +152,7 @@ fn row_content(notebook: &Notebook, index: usize, scale_factor: i32) -> gtk::Box
 /// Drawn at the screen's scale factor, so it is sharp on HiDPI screens. The
 /// factor is the one at the time the preview is made.
 fn preview(notebook: &Notebook, index: usize, scale_factor: i32) -> Option<gtk::Picture> {
-    let document = notebook.document.borrow();
-    let raster = notebook::draw_page(
-        &document,
-        notebook.pdfs(),
-        index,
-        (PREVIEW_WIDTH * scale_factor) as u32,
-    )?;
+    let raster = notebook.draw_preview(index, (PREVIEW_WIDTH * scale_factor) as u32)?;
     let height = raster.height() as i32 / scale_factor;
 
     let picture = gtk::Picture::for_paintable(&canvas::texture_from(&raster));

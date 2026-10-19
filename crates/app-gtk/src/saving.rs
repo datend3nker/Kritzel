@@ -19,8 +19,6 @@ use std::time::Instant;
 use adw::gtk::glib;
 use kritzel_core::Document;
 
-use crate::notebook::{FILE_PREVIEW_WIDTH, draw_page};
-
 /// The version last written to one notebook file. Shared by every save of
 /// that file; holding the lock while writing makes saves take turns.
 #[derive(Debug, Clone, Default)]
@@ -36,21 +34,20 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// Takes the pages, attached PDFs and layers of `document`, without its
-    /// undo history, and draws the preview of its first page for the
-    /// library.
+    /// Takes the pages, attached PDFs and layers of `document`, without its undo
+    /// history, and `preview`, its first page drawn `notebook::FILE_PREVIEW_WIDTH`
+    /// pixels wide for the library.
     ///
     /// `version` must be larger than that of every earlier snapshot of the
     /// same file that shares `written`.
     pub fn new(
         document: &Document,
-        pdfs: &[Option<kritzel_pdf::PdfFile>],
+        preview: Option<kritzel_render::Raster>,
         path: PathBuf,
         version: u64,
         written: Written,
     ) -> Self {
-        let preview =
-            draw_page(document, pdfs, 0, FILE_PREVIEW_WIDTH).map(|raster| raster.encode_png());
+        let preview = preview.map(|raster| raster.encode_png());
         let document = document.without_history();
         Self {
             document,
@@ -108,9 +105,9 @@ mod tests {
         let written = Written::default();
 
         let mut document = Document::new(PageSize::A4);
-        let older = Snapshot::new(&document, &[], path.clone(), 1, written.clone());
+        let older = Snapshot::new(&document, None, path.clone(), 1, written.clone());
         document.add_page();
-        let newer = Snapshot::new(&document, &[], path.clone(), 2, written.clone());
+        let newer = Snapshot::new(&document, None, path.clone(), 2, written.clone());
 
         newer.write().unwrap();
         older.write().unwrap();

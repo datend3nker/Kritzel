@@ -15,7 +15,7 @@ use adw::gtk;
 use adw::gtk::{gio, glib};
 use adw::prelude::*;
 use gettextrs::gettext;
-use kritzel_core::{Changed, Document};
+use kritzel_core::{Background, Changed, Document};
 
 use crate::canvas::Canvas;
 use crate::debug;
@@ -113,6 +113,9 @@ pub struct Notebook {
     /// The attached PDF files of the document, read once when the notebook
     /// opens; `None` for a file that could not be read.
     pdfs: Vec<Option<kritzel_pdf::PdfFile>>,
+    /// The latest backgrounds `draw_preview` rendered, the newest last, at
+    /// most `CACHED_BACKGROUNDS`.
+    backgrounds: RefCell<Vec<(PreviewBackground, Option<kritzel_pdf::Image>)>>,
     /// The notebook's file.
     path: PathBuf,
     /// Whether there are changes that are not saved yet.
@@ -138,6 +141,12 @@ pub struct Notebook {
     /// The notebook itself, for the delayed save.
     weak_self: Weak<Notebook>,
 }
+
+/// A PDF page as a preview's background, and its size in pixels.
+type PreviewBackground = (Background, (u32, u32));
+
+/// How many PDF backgrounds `Notebook::draw_preview` keeps.
+const CACHED_BACKGROUNDS: usize = 4;
 
 /// A function called with every change to the document.
 type Listener = Box<dyn Fn(Changed)>;
@@ -212,6 +221,35 @@ impl Notebook {
         &self.pdfs
     }
 
+    /// The page at `index` drawn `width` pixels wide, like `draw_page`.
+    /// Keeps the latest PDF backgrounds: each stroke draws the preview of
+    /// its page again, and rendering the PDF page each time would slow
+    /// down writing.
+    pub fn draw_preview(&self, index: usize, width: u32) -> Option<kritzel_render::Raster> {
+        let document = self.document.borrow();
+        draw_page_on(&document, index, width, |background, size| {
+            let key = (background, size);
+            let cached = self
+                .backgrounds
+                .borrow()
+                .iter()
+                .find(|(cached, _)| *cached == key)
+                .map(|(_, image)| image.clone());
+            if let Some(image) = cached {
+                return image;
+            }
+            let image = self
+                .pdf(background.pdf)?
+                .render_page(background.page, size.0, size.1);
+            let mut backgrounds = self.backgrounds.borrow_mut();
+            if backgrounds.len() >= CACHED_BACKGROUNDS {
+                backgrounds.remove(0);
+            }
+            backgrounds.push((key, image.clone()));
+            image
+        })
+    }
+
     /// Saves in the background after `SAVE_DELAY`, unless a save is
     /// already scheduled.
     fn schedule_save(&self) {
@@ -244,7 +282,7 @@ impl Notebook {
         self.save_version.set(version);
         Snapshot::new(
             &self.document.borrow(),
-            &self.pdfs,
+            self.draw_preview(0, FILE_PREVIEW_WIDTH),
             self.path.clone(),
             version,
             self.written.clone(),
@@ -368,7 +406,8 @@ pub fn save_with_preview(
     path: &std::path::Path,
 ) -> std::io::Result<()> {
     // A new file: its first generation.
-    Snapshot::new(document, pdfs, path.to_path_buf(), 1, Written::default()).write()
+    let preview = draw_page(document, pdfs, 0, FILE_PREVIEW_WIDTH);
+    Snapshot::new(document, preview, path.to_path_buf(), 1, Written::default()).write()
 }
 
 /// The page at `index` drawn `width` pixels wide, including its PDF
@@ -379,15 +418,24 @@ pub fn draw_page(
     index: usize,
     width: u32,
 ) -> Option<kritzel_render::Raster> {
-    let page = document.pages().get(index)?;
-    let background = page.background.and_then(|background| {
+    draw_page_on(document, index, width, |background, size| {
         let pdf = pdfs.get(background.pdf)?.as_ref()?;
-        pdf.render_page(
-            background.page,
-            width,
-            kritzel_render::height_for(page.size, width),
-        )
-    });
+        pdf.render_page(background.page, size.0, size.1)
+    })
+}
+
+/// Like `draw_page`, with the PDF background from `background`, given the
+/// page it shows and its size in pixels.
+fn draw_page_on(
+    document: &Document,
+    index: usize,
+    width: u32,
+    background: impl FnOnce(Background, (u32, u32)) -> Option<kritzel_pdf::Image>,
+) -> Option<kritzel_render::Raster> {
+    let page = document.pages().get(index)?;
+    let background = page
+        .background
+        .and_then(|shown| background(shown, (width, kritzel_render::height_for(page.size, width))));
     kritzel_render::Raster::for_page(
         page,
         document.layers(),
@@ -485,6 +533,7 @@ pub fn new(
         selection_owner: RefCell::default(),
         listeners: RefCell::default(),
         pdfs,
+        backgrounds: RefCell::default(),
         path,
         unsaved: Cell::new(recovered),
         save_timer: RefCell::default(),
