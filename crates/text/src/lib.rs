@@ -156,6 +156,8 @@ const INK_SHIFT: usize = 28;
 /// Inks of code get 3 bits; diagrams, counted from 1, the bits from here.
 const INK_MASK: usize = 0b111;
 const DIAGRAM_SHIFT: usize = 32;
+// Diagrams need the bits above 32 of the metadata.
+const _: () = assert!(usize::BITS >= 64, "Kritzel needs a 64-bit target");
 
 /// Width of a no-break space as a share of the font size, for making room
 /// for a formula; measured once.
@@ -579,7 +581,13 @@ impl TextStyle {
                 bits |= bit;
             }
         }
-        bits | (self.action.min(ACTION_MASK) << ACTION_SHIFT)
+        // An action beyond the bits does nothing, rather than another's.
+        let action = if self.action <= ACTION_MASK {
+            self.action
+        } else {
+            0
+        };
+        bits | (action << ACTION_SHIFT)
             | (self.formula << FORMULA_SHIFT)
             | (self.ink.min(INK_MASK) << INK_SHIFT)
             | (self.diagram << DIAGRAM_SHIFT)
@@ -1045,6 +1053,15 @@ mod tests {
     #[test]
     fn task_lists_get_boxes_instead_of_bullets() {
         assert_eq!(texts("- [ ] open\n- [x] done").concat(), "☐ open\n☑ done");
+    }
+
+    #[test]
+    fn actions_beyond_the_bits_do_nothing() {
+        let style = TextStyle {
+            action: ACTION_MASK + 1,
+            ..TextStyle::BODY
+        };
+        assert_eq!((style.decorations() >> ACTION_SHIFT) & ACTION_MASK, 0);
     }
 
     #[test]
