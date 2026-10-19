@@ -26,6 +26,34 @@ pkg-config --modversion gtk4 libadwaita-1
 msgfmt --version | head -1
 ```
 
+## Windows
+
+Kritzel does not run on Windows yet (roadmap E13). For trying the build,
+the CI job `windows` in `.github/workflows/ci.yml` shows the steps: GTK and
+the other libraries come from [MSYS2](https://www.msys2.org/), in its
+UCRT64 environment, and Rust builds for the GNU target, which links with
+them. *Not verified on a Windows machine yet;* the CI job is the
+reference.
+
+In the "MSYS2 UCRT64" shell:
+
+```sh
+pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf \
+    mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-libadwaita \
+    mingw-w64-ucrt-x86_64-gtksourceview5 mingw-w64-ucrt-x86_64-libspelling \
+    mingw-w64-ucrt-x86_64-gettext-tools
+```
+
+Install `rustup` for Windows, then add the pinned version for the GNU
+target and use it for this shell:
+
+```sh
+version=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+rustup toolchain install "$version-x86_64-pc-windows-gnu" --component clippy
+export RUSTUP_TOOLCHAIN="$version-x86_64-pc-windows-gnu"
+cargo run
+```
+
 ## Pen input and WSL
 
 Kritzel is built around pen input. Under WSL2 (WSLg) GTK apps run, but tablet

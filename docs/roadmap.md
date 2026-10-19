@@ -492,6 +492,7 @@ tablets may follow; the iPad is out of scope while Kritzel is GPL-licensed.
 - [ ] **E13.1** Build and package Kritzel for Windows · `task` `packaging`
 - [ ] **E13.2** Test pen input via Windows Ink · `research` `app-gtk`
 - [ ] **E13.3** Add Windows to CI · `task` `ci`
+  - The job `windows` builds and tests with MSYS2; done once it is green.
 
 ---
 

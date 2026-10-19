@@ -51,3 +51,48 @@ jobs:
         run: |
           desktop-file-validate data/io.github.datend3nker.Kritzel.desktop
           appstreamcli validate --no-net data/io.github.datend3nker.Kritzel.metainfo.xml
+
+  windows:
+    # Builds and tests on Windows with GTK from MSYS2, as Rnote does
+    # (roadmap E13.3). Formatting and the translation template do not
+    # depend on the platform and are checked on Ubuntu only. Pen input is
+    # not tested here (E13.2).
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v5
+
+      # The same packages as in docs/development.md.
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          # Keeps the Windows PATH, so the runner's rustup is found.
+          path-type: inherit
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-gtksourceview5
+            mingw-w64-ucrt-x86_64-libspelling
+            mingw-w64-ucrt-x86_64-gettext-tools
+
+      # The version pinned in rust-toolchain.toml, for the GNU target that
+      # links with the MSYS2 libraries. RUSTUP_TOOLCHAIN takes precedence
+      # over the file, which names no target.
+      - name: Install Rust
+        run: |
+          version=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          toolchain="$version-x86_64-pc-windows-gnu"
+          rustup toolchain install "$toolchain" --profile minimal --component clippy
+          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test
