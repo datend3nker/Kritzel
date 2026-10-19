@@ -18,7 +18,7 @@ mod formula;
 pub use formula::{Formula, typeset as typeset_formula};
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use cosmic_text::{
     Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FontSystem, Metrics, Shaping, Style,
@@ -82,12 +82,12 @@ pub enum Action {
 pub fn action_at(markdown: &str, width: f32, size: f32, x: f32, y: f32) -> Option<Action> {
     layout(markdown, width, size)
         .actions
-        .into_iter()
+        .iter()
         .find(|(rect, _)| {
             (rect.x..=rect.x + rect.width).contains(&x)
                 && (rect.y..=rect.y + rect.height).contains(&y)
         })
-        .map(|(_, action)| action)
+        .map(|(_, action)| action.clone())
 }
 
 /// `markdown` with the task list box at `range` ticked if it was not, and
@@ -168,7 +168,8 @@ static FONTS: LazyLock<Mutex<(FontSystem, SwashCache)>> =
 
 /// Layouts made recently, by text, width and size. Pages are drawn again
 /// often, for example after every stroke, while their text rarely changes.
-static LAYOUTS: LazyLock<Mutex<HashMap<LayoutKey, Layout>>> = LazyLock::new(Mutex::default);
+/// Shared, so a layout found here is not copied with all its outlines.
+static LAYOUTS: LazyLock<Mutex<HashMap<LayoutKey, Arc<Layout>>>> = LazyLock::new(Mutex::default);
 
 /// A layout's text, and the bits of its width and size.
 type LayoutKey = (String, u32, u32);
@@ -178,7 +179,7 @@ const MAX_CACHED_LAYOUTS: usize = 256;
 
 /// Lays out `markdown` to wrap at `width` points, with normal text of
 /// `size` points.
-pub fn layout(markdown: &str, width: f32, size: f32) -> Layout {
+pub fn layout(markdown: &str, width: f32, size: f32) -> Arc<Layout> {
     let key = (markdown.to_owned(), width.to_bits(), size.to_bits());
     let mut layouts = LAYOUTS
         .lock()
@@ -189,10 +190,10 @@ pub fn layout(markdown: &str, width: f32, size: f32) -> Layout {
     // Everything grows with the size: laid out at the normal size in a box
     // as much narrower, then scaled up.
     let factor = size / BODY_SIZE;
-    let layout = match factor.is_finite() && factor > 0.0 {
+    let layout = Arc::new(match factor.is_finite() && factor > 0.0 {
         true => layout_uncached(markdown, width / factor).scaled(factor),
         false => layout_uncached(markdown, width),
-    };
+    });
     if layouts.len() >= MAX_CACHED_LAYOUTS {
         layouts.clear();
     }
