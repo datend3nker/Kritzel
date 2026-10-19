@@ -174,7 +174,9 @@ impl Settings {
     /// Every tag in use, sorted.
     pub fn all_tags(&self) -> Vec<String> {
         let mut tags: Vec<String> = self.tags.values().flatten().cloned().collect();
-        tags.sort_by_key(|tag| tag.to_lowercase());
+        // Ignoring case first, so "math" and "Music" sort as people expect;
+        // then by the tag itself, so equal tags end up next to each other.
+        tags.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then(a.cmp(b)));
         tags.dedup();
         tags
     }
@@ -311,6 +313,17 @@ mod tests {
         assert_eq!(settings.all_tags(), ["exam"]);
         settings.forget(std::path::Path::new("/lib/Study"));
         assert!(settings.tags.is_empty());
+    }
+
+    #[test]
+    fn each_tag_shows_once_even_among_others_that_differ_in_case() {
+        let mut settings = Settings::default();
+        for (path, tag) in [("/a", "exam"), ("/b", "Exam"), ("/c", "exam")] {
+            settings
+                .tags
+                .insert(PathBuf::from(path), vec![tag.to_owned()]);
+        }
+        assert_eq!(settings.all_tags(), ["Exam", "exam"]);
     }
 
     #[test]
