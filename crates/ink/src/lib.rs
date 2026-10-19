@@ -33,8 +33,10 @@ const MAX_TILT_FACTOR: f32 = 2.5;
 /// nib, see `nib_factor`. A first guess, like `MIN_WIDTH_FACTOR`.
 const THINNEST_NIB: f32 = 0.2;
 
-/// Least tilt that turns the nib of a fountain pen. Below, the direction
-/// of the lean is mostly noise, and the nib keeps `UPRIGHT_NIB`.
+/// Least tilt that turns the nib of a fountain pen fully. Below, the
+/// direction of the lean is partly noise, so the nib turns only part of
+/// the way from `UPRIGHT_NIB`, as much as the pen leans: the line does not
+/// jump when the tilt wavers around a threshold.
 const TILT_TURNING_NIB: f32 = 0.15;
 
 /// Where the pen leans when it does not report a clear tilt: to the lower
@@ -132,12 +134,30 @@ pub fn nib_factor(direction: (f32, f32), lean: (f32, f32)) -> f32 {
     if !(length > 0.0 && length.is_finite()) {
         return THINNEST_NIB;
     }
-    let lean = if lean_length >= TILT_TURNING_NIB && lean_length.is_finite() {
+    let (upright_x, upright_y) = UPRIGHT_NIB;
+    let own = if lean_length > 0.0 && lean_length.is_finite() {
         (lean.0 / lean_length, lean.1 / lean_length)
     } else {
         UPRIGHT_NIB
     };
-    let along = ((direction.0 * lean.0 + direction.1 * lean.1) / length).abs();
+    // Only the line of the lean counts, not which way along it. Pointing
+    // it the way of `UPRIGHT_NIB` keeps the two from cancelling out below.
+    let own = if own.0 * upright_x + own.1 * upright_y < 0.0 {
+        (-own.0, -own.1)
+    } else {
+        own
+    };
+    let share = if lean_length.is_finite() {
+        (lean_length / TILT_TURNING_NIB).min(1.0)
+    } else {
+        0.0
+    };
+    let mixed = (
+        upright_x + (own.0 - upright_x) * share,
+        upright_y + (own.1 - upright_y) * share,
+    );
+    let mixed_length = mixed.0.hypot(mixed.1);
+    let along = ((direction.0 * mixed.0 + direction.1 * mixed.1) / (length * mixed_length)).abs();
     THINNEST_NIB + (1.0 - THINNEST_NIB) * along.min(1.0)
 }
 
@@ -838,6 +858,20 @@ mod tests {
         stroke.points = points.to_vec();
         let beside = thin / 2.0 + 0.5;
         assert!(!hits(&stroke, 5.0 + beside, -5.0 + beside, 0.0));
+    }
+
+    #[test]
+    fn the_nib_turns_smoothly_as_the_pen_starts_to_lean() {
+        // A left hand leans the pen to the lower left: across the usual nib.
+        let lean = |amount: f32| (-amount, amount);
+        let down_right = (1.0, 1.0);
+        let mut previous = nib_factor(down_right, lean(0.0));
+        for step in 1..=40 {
+            let factor = nib_factor(down_right, lean(step as f32 * 0.005));
+            assert!((factor - previous).abs() < 0.1, "jumps at step {step}");
+            previous = factor;
+        }
+        assert!((previous - THINNEST_NIB).abs() < 1e-5);
     }
 
     #[test]
