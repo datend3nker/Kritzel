@@ -14,16 +14,49 @@ use kritzel_core::{Brush, Layer, Page, PageSize, Stroke, StrokePoint, TextBox, T
 /// real devices.
 const MIN_WIDTH_FACTOR: f32 = 0.3;
 
-/// Width of `stroke` at the given pressure.
+/// How far the pen may lean before the line gets wider: about 40 degrees,
+/// as 1.0 is lying flat. Up to here a pen is held for normal writing, which
+/// should not change the line.
+///
+/// Like `MIN_WIDTH_FACTOR`, a first guess that is still to be tuned on
+/// real devices.
+const TILT_START: f32 = 0.45;
+
+/// From this tilt on, about 80 degrees, the line is widest.
+const TILT_FULL: f32 = 0.9;
+
+/// How many times its width a pen line gets when the pen lies flat, like
+/// the side of a pencil lead.
+const MAX_TILT_FACTOR: f32 = 2.5;
+
+/// Width of `stroke` at `point`.
 ///
 /// A pen stroke grows linearly from `MIN_WIDTH_FACTOR * stroke.width` at no
 /// pressure to the full width at full pressure; pressure outside 0.0..=1.0
-/// is clamped. A highlighter, like a real marker, is always full width.
-pub fn width_at(stroke: &Stroke, pressure: f32) -> f32 {
+/// is clamped. A strongly tilted pen draws wider, see `tilt_factor`. A
+/// highlighter, like a real marker, is always full width.
+pub fn width_at(stroke: &Stroke, point: &StrokePoint) -> f32 {
     if stroke.brush == Brush::Highlighter {
         return stroke.width;
     }
-    stroke.width * width_factor(pressure)
+    stroke.width * width_factor(point.pressure) * tilt_factor(point.tilt)
+}
+
+/// Width of `stroke` on the piece between two of its points: the mean of
+/// their widths.
+pub fn width_between(stroke: &Stroke, a: &StrokePoint, b: &StrokePoint) -> f32 {
+    (width_at(stroke, a) + width_at(stroke, b)) / 2.0
+}
+
+/// How many times wider a pen line gets at `tilt`: one up to `TILT_START`,
+/// growing evenly to `MAX_TILT_FACTOR` at `TILT_FULL` and staying there.
+pub fn tilt_factor((x, y): (f32, f32)) -> f32 {
+    let lean = x.hypot(y);
+    if !lean.is_finite() {
+        return 1.0;
+    }
+    let share = ((lean - TILT_START) / (TILT_FULL - TILT_START)).clamp(0.0, 1.0);
+    1.0 + (MAX_TILT_FACTOR - 1.0) * share
 }
 
 /// `strokes` in the order they are drawn: layer by layer from the bottom,
@@ -64,8 +97,8 @@ const MAX_CURVE_PIECES: usize = 32;
 ///
 /// The curve is a Catmull-Rom spline: it passes through every sample and
 /// bends according to the neighbors `before` and `after`. At the start or
-/// end of a stroke, pass `from` as `before` or `to` as `after`. Pressure
-/// and time change evenly along the curve.
+/// end of a stroke, pass `from` as `before` or `to` as `after`. Pressure,
+/// time and tilt change evenly along the curve.
 ///
 /// The samples themselves stay as the pen delivered them; only drawing uses
 /// the curve, so smoothing adds no delay and loses no data.
@@ -86,6 +119,10 @@ pub fn curve(
                 pressure: from.pressure + (to.pressure - from.pressure) * t,
                 time_ms: from.time_ms
                     + ((to.time_ms.saturating_sub(from.time_ms)) as f32 * t).round() as u32,
+                tilt: (
+                    from.tilt.0 + (to.tilt.0 - from.tilt.0) * t,
+                    from.tilt.1 + (to.tilt.1 - from.tilt.1) * t,
+                ),
             }
         })
         .collect()
@@ -192,7 +229,7 @@ pub fn shape_points(shape: Shape, from: (f32, f32), to: (f32, f32)) -> Vec<(f32,
 /// `stroke`, including the line's width. Used by the eraser.
 pub fn hits(stroke: &Stroke, x: f32, y: f32, radius: f32) -> bool {
     let touches = |a: StrokePoint, b: StrokePoint| {
-        let half_width = width_at(stroke, (a.pressure + b.pressure) / 2.0) / 2.0;
+        let half_width = width_between(stroke, &a, &b) / 2.0;
         distance_to_segment(x, y, a, b) <= radius + half_width
     };
     match stroke.points.as_slice() {
@@ -381,6 +418,7 @@ mod tests {
             y: 10.0,
             pressure: 1.0,
             time_ms: 0,
+            tilt: (0.0, 0.0),
         });
         let text = TextBox {
             x: 100.0,
@@ -415,6 +453,7 @@ mod tests {
                 y,
                 pressure: 1.0,
                 time_ms: 0,
+                tilt: (0.0, 0.0),
             });
         }
         page.strokes.push(stroke.clone());
@@ -425,6 +464,7 @@ mod tests {
                 y: 5_000.0,
                 pressure: 1.0,
                 time_ms: 0,
+                tilt: (0.0, 0.0),
             }],
             ..stroke
         });
@@ -448,6 +488,7 @@ mod tests {
             y: 10.0,
             pressure: 1.0,
             time_ms: 0,
+            tilt: (0.0, 0.0),
         });
         page.strokes.push(stroke);
         let area = export_area(&page, &[Layer::default()], |_| 0.0);
@@ -485,19 +526,19 @@ mod tests {
     #[test]
     fn full_pressure_gives_full_width() {
         let stroke = Stroke::new(4.0, Color::BLACK);
-        assert_eq!(width_at(&stroke, 1.0), 4.0);
+        assert_eq!(width_at(&stroke, &pressed(1.0)), 4.0);
     }
 
     #[test]
     fn harder_pressure_gives_wider_line() {
         let stroke = Stroke::new(4.0, Color::BLACK);
-        assert!(width_at(&stroke, 0.8) > width_at(&stroke, 0.2));
+        assert!(width_at(&stroke, &pressed(0.8)) > width_at(&stroke, &pressed(0.2)));
     }
 
     #[test]
     fn no_pressure_still_gives_visible_line() {
         let stroke = Stroke::new(4.0, Color::BLACK);
-        assert_eq!(width_at(&stroke, 0.0), 4.0 * MIN_WIDTH_FACTOR);
+        assert_eq!(width_at(&stroke, &pressed(0.0)), 4.0 * MIN_WIDTH_FACTOR);
     }
 
     #[test]
@@ -533,6 +574,7 @@ mod tests {
                 y,
                 pressure: 1.0,
                 time_ms: 0,
+                tilt: (0.0, 0.0),
             })
             .to_vec();
         let smoothed = smoothed(&points);
@@ -556,8 +598,14 @@ mod tests {
     #[test]
     fn pressure_out_of_range_is_clamped() {
         let stroke = Stroke::new(4.0, Color::BLACK);
-        assert_eq!(width_at(&stroke, 1.5), width_at(&stroke, 1.0));
-        assert_eq!(width_at(&stroke, -0.5), width_at(&stroke, 0.0));
+        assert_eq!(
+            width_at(&stroke, &pressed(1.5)),
+            width_at(&stroke, &pressed(1.0))
+        );
+        assert_eq!(
+            width_at(&stroke, &pressed(-0.5)),
+            width_at(&stroke, &pressed(0.0))
+        );
     }
 
     /// A horizontal stroke from (0, 0) to (10, 0), 2 wide at full pressure.
@@ -569,6 +617,7 @@ mod tests {
                 y: 0.0,
                 pressure: 1.0,
                 time_ms: 0,
+                tilt: (0.0, 0.0),
             });
         }
         stroke
@@ -600,6 +649,7 @@ mod tests {
             y: 3.0,
             pressure: 1.0,
             time_ms: 0,
+            tilt: (0.0, 0.0),
         });
         assert!(hits(&stroke, 3.0, 4.0, 0.5));
         assert!(!hits(&stroke, 3.0, 5.0, 0.5));
@@ -614,7 +664,44 @@ mod tests {
     fn highlighter_ignores_pressure() {
         let mut stroke = Stroke::new(10.0, Color::BLACK);
         stroke.brush = Brush::Highlighter;
-        assert_eq!(width_at(&stroke, 0.1), 10.0);
+        assert_eq!(width_at(&stroke, &pressed(0.1)), 10.0);
+    }
+
+    #[test]
+    fn a_pen_held_for_writing_keeps_its_width() {
+        let stroke = Stroke::new(4.0, Color::BLACK);
+        let leaning = StrokePoint {
+            tilt: (0.3, 0.2),
+            ..pressed(1.0)
+        };
+        assert_eq!(width_at(&stroke, &leaning), 4.0);
+    }
+
+    #[test]
+    fn a_pen_lying_flat_draws_wider() {
+        let stroke = Stroke::new(4.0, Color::BLACK);
+        let flat = StrokePoint {
+            tilt: (0.0, -1.0),
+            ..pressed(1.0)
+        };
+        let half = StrokePoint {
+            tilt: (0.0, (TILT_START + TILT_FULL) / 2.0),
+            ..pressed(1.0)
+        };
+        assert_eq!(width_at(&stroke, &flat), 4.0 * MAX_TILT_FACTOR);
+        assert!(width_at(&stroke, &half) > 4.0);
+        assert!(width_at(&stroke, &half) < width_at(&stroke, &flat));
+        let mut highlighter = stroke.clone();
+        highlighter.brush = Brush::Highlighter;
+        assert_eq!(width_at(&highlighter, &flat), 4.0);
+    }
+
+    /// A point at (0, 0) with `pressure` and the pen upright.
+    fn pressed(pressure: f32) -> StrokePoint {
+        StrokePoint {
+            pressure,
+            ..at(0.0, 0.0)
+        }
     }
 
     fn at(x: f32, y: f32) -> StrokePoint {
@@ -623,6 +710,7 @@ mod tests {
             y,
             pressure: 0.5,
             time_ms: 0,
+            tilt: (0.0, 0.0),
         }
     }
 

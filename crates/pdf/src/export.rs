@@ -267,7 +267,7 @@ fn draw_line(surface: &mut Surface, stroke: &Stroke, from: StrokePoint, to: Stro
     };
     surface.set_stroke(Some(krilla::paint::Stroke {
         paint: color(stroke),
-        width: kritzel_ink::width_at(stroke, (from.pressure + to.pressure) / 2.0),
+        width: kritzel_ink::width_between(stroke, &from, &to),
         line_cap: LineCap::Round,
         ..Default::default()
     }));
@@ -347,6 +347,7 @@ mod tests {
                 y: 25.0,
                 pressure: 1.0,
                 time_ms: 0,
+                tilt: (0.0, 0.0),
             });
         }
         document.add_stroke(0, stroke);
@@ -383,6 +384,7 @@ mod tests {
                 y: -300.0,
                 pressure: 1.0,
                 time_ms: 0,
+                tilt: (0.0, 0.0),
             });
         }
         document.add_stroke(0, stroke);

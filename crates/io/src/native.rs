@@ -206,6 +206,13 @@ pub(crate) struct FileStroke {
     /// Missing in files from before layers.
     #[serde(default)]
     layer: u32,
+    /// Tilt of the pen along x and y at each point, as many as `points`.
+    /// Left out when the pen stood upright at every point, or did not
+    /// report its tilt, and in files from before tilt; those points are
+    /// upright. Older versions of Kritzel ignore it and draw the stroke as
+    /// if upright.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tilts: Vec<(f32, f32)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -465,6 +472,11 @@ pub(crate) fn stroke_to_file(stroke: &Stroke) -> FileStroke {
             .iter()
             .map(|point| (point.x, point.y, point.pressure, point.time_ms))
             .collect(),
+        tilts: if stroke.points.iter().all(|point| point.tilt == (0.0, 0.0)) {
+            Vec::new()
+        } else {
+            stroke.points.iter().map(|point| point.tilt).collect()
+        },
     }
 }
 
@@ -574,10 +586,13 @@ pub(crate) fn is_valid_stroke(stroke: &Stroke) -> bool {
     stroke.width.is_finite()
         && stroke.width >= 0.0
         && stroke.layer < Document::MAX_LAYERS
-        && stroke
-            .points
-            .iter()
-            .all(|point| point.x.is_finite() && point.y.is_finite() && point.pressure.is_finite())
+        && stroke.points.iter().all(|point| {
+            point.x.is_finite()
+                && point.y.is_finite()
+                && point.pressure.is_finite()
+                && point.tilt.0.is_finite()
+                && point.tilt.1.is_finite()
+        })
 }
 
 /// The stroke, or `None` if a number is not finite or out of range.
@@ -590,13 +605,18 @@ pub(crate) fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
     };
     stroke.started_at_ms = file.started_at_ms;
     stroke.layer = file.layer as usize;
-    for (x, y, pressure, time_ms) in file.points {
+    if !file.tilts.is_empty() && file.tilts.len() != file.points.len() {
+        return None;
+    }
+    let tilts = file.tilts.into_iter().chain(std::iter::repeat((0.0, 0.0)));
+    for ((x, y, pressure, time_ms), (tilt_x, tilt_y)) in file.points.into_iter().zip(tilts) {
         stroke.push(StrokePoint {
             x,
             y,
             // NaN stays NaN, which `is_valid_stroke` turns away.
             pressure: pressure.clamp(0.0, 1.0),
             time_ms,
+            tilt: (tilt_x.clamp(-1.0, 1.0), tilt_y.clamp(-1.0, 1.0)),
         });
     }
     is_valid_stroke(&stroke).then_some(stroke)
@@ -622,6 +642,7 @@ mod tests {
                 y: 4.0,
                 pressure: 0.5,
                 time_ms: index as u32 * 8,
+                tilt: (0.25 * index as f32, -0.5),
             });
         }
         document.add_stroke(0, stroke);
@@ -719,6 +740,36 @@ mod tests {
             parse_document(&cbor(&file)),
             Err(LoadError::Damaged(_))
         ));
+    }
+
+    #[test]
+    fn tilt_must_come_for_every_point() {
+        let mut file = to_file(&sample_document(), 0);
+        file.pages[0].strokes[0].tilts.pop();
+        assert!(matches!(
+            parse_document(&cbor(&file)),
+            Err(LoadError::Damaged(_))
+        ));
+    }
+
+    #[test]
+    fn strokes_without_tilt_store_none() {
+        let mut document = Document::new(PageSize::A4);
+        let mut stroke = Stroke::new(3.0, Color::BLACK);
+        stroke.push(StrokePoint {
+            x: 1.0,
+            y: 2.0,
+            pressure: 0.5,
+            time_ms: 0,
+            tilt: (0.0, 0.0),
+        });
+        document.add_stroke(0, stroke);
+        let file = to_file(&document, 0);
+        assert!(file.pages[0].strokes[0].tilts.is_empty());
+        assert_eq!(
+            parse_document(&cbor(&file)).unwrap().pages(),
+            document.pages()
+        );
     }
 
     #[test]
@@ -869,6 +920,7 @@ mod tests {
             y: 1.0,
             pressure: 1.0,
             time_ms: 0,
+            tilt: (0.0, 0.0),
         });
         document.add_stroke(0, stroke);
         save(&document, 0, None, &path).unwrap();

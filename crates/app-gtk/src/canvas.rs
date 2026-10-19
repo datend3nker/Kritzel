@@ -1185,6 +1185,7 @@ mod imp {
                     y,
                     pressure: 1.0,
                     time_ms: 0,
+                    tilt: (0.0, 0.0),
                 });
             }
             self.state.borrow_mut().current = Some(stroke);
@@ -1504,6 +1505,11 @@ mod imp {
                 pressure,
                 // GTK's event clock wraps around after about 49 days.
                 time_ms: sample.time_ms.wrapping_sub(started_ms),
+                // GTK reports tilt from -1.0 to 1.0, as the document holds
+                // it. Devices without it, like a mouse, write upright.
+                tilt: sample
+                    .tilt
+                    .map_or((0.0, 0.0), |(x, y)| (x as f32, y as f32)),
             };
 
             let drawn_piece = {

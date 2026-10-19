@@ -1303,6 +1303,7 @@ mod tests {
                 y,
                 pressure: 1.0,
                 time_ms: 0,
+                tilt: (0.0, 0.0),
             });
         }
         stroke
@@ -1492,6 +1493,7 @@ mod tests {
             y: 2.0,
             pressure: 1.0,
             time_ms: 0,
+            tilt: (0.0, 0.0),
         });
         document.add_stroke(0, moved);
         document.add_text(
@@ -1539,6 +1541,7 @@ mod tests {
             y: 2.0,
             pressure: 1.0,
             time_ms: 0,
+            tilt: (0.0, 0.0),
         });
         document.add_stroke(0, scaled.clone());
         let text = TextBox {
@@ -1680,6 +1683,7 @@ mod tests {
             y: 0.0,
             pressure: 1.0,
             time_ms: 0,
+            tilt: (0.0, 0.0),
         });
         document.add_stroke(0, far.clone());
         let moved = Step::Change(Change::MoveItems {

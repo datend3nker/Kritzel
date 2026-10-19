@@ -360,8 +360,10 @@ use pleasant and come before recognition, which needs larger decisions.
 - [x] **E15.3** Give each tool its own palette and remember the last choice · `feature` `app-gtk`
 - [x] **E15.4** Choose what the pen's side button does · `feature` `app-gtk`
   - Nothing or erase; a menu could follow.
-- [ ] **E15.5** Store pen tilt per point and shape strokes with it · `feature` `core` `ink`
-  - Only after testing that tilt arrives from the tablet (E2.1).
+- [x] **E15.5** Store pen tilt per point and shape strokes with it · `feature` `core` `ink`
+  - Tilt arrives from the tablet (checked with the debug overlay). A pen
+    held for writing keeps its width; leaning it far, like the side of a
+    pencil, draws up to 2.5 times wider. The thresholds are first guesses.
 - [x] **E15.6** Ship own icons for pen, highlighter, eraser, lasso and text · `task` `app-gtk`
   - Icon themes such as Breeze lack some of the icons used now.
 

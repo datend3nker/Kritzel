@@ -96,6 +96,7 @@ mod tests {
             y: 15.0,
             pressure: 0.5,
             time_ms: 7,
+            tilt: (0.0, 0.0),
         });
         let scaled = transform.stroke(&stroke);
         assert_eq!(scaled.width, 6.0);

@@ -42,6 +42,10 @@ pub struct StrokePoint {
     /// When the point was sampled, in milliseconds after the stroke
     /// started. Lets the ink be replayed as it was written.
     pub time_ms: u32,
+    /// How far the pen leans along x and y, each from -1.0 to 1.0, where
+    /// 1.0 is lying flat (90 degrees). (0.0, 0.0) if the pen stood upright
+    /// or did not report its tilt.
+    pub tilt: (f32, f32),
 }
 
 /// A line drawn in one go, from putting the pen down to lifting it.

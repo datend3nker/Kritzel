@@ -70,6 +70,8 @@ The page takes up as much space as possible. Around it:
   to the tools and a slider behind the width button belong to whichever of
   the two is chosen. *+* picks any color and adds it to the front of that
   palette. These choices are kept for the next notebook and the next start.
+  Leaning the pen far over, like shading with the side of a pencil, makes
+  its line wider; a pen held for normal writing keeps its width.
   The selected tool stays selected until you choose another.
   Buttons are at least 40 pixels, large enough for a finger or a pen tip.
 - **Bookmarks:** *Main Menu › Bookmark Page* bookmarks the page in the

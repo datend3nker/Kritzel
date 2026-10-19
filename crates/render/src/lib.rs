@@ -308,7 +308,7 @@ impl Raster {
 
     /// Draws a round dot, so a stroke is visible even before the pen moves.
     fn draw_dot(&mut self, stroke: &Stroke, point: StrokePoint) {
-        let radius = kritzel_ink::width_at(stroke, point.pressure) / 2.0;
+        let radius = kritzel_ink::width_at(stroke, &point) / 2.0;
         let Some(circle) = PathBuilder::from_circle(point.x, point.y, radius) else {
             return;
         };
@@ -350,7 +350,7 @@ impl Raster {
         };
 
         let style = tiny_skia::Stroke {
-            width: kritzel_ink::width_at(stroke, (from.pressure + to.pressure) / 2.0),
+            width: kritzel_ink::width_between(stroke, &from, &to),
             line_cap: LineCap::Round,
             ..Default::default()
         };
@@ -456,6 +456,7 @@ mod tests {
             y,
             pressure,
             time_ms: 0,
+            tilt: (0.0, 0.0),
         }
     }
 
