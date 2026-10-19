@@ -280,6 +280,8 @@ mod tests {
         assert_eq!(fs::read(second).unwrap(), b"notebook");
     }
 
+    // Creating symbolic links on Windows needs extra rights.
+    #[cfg(unix)]
     #[test]
     fn a_link_to_a_folder_above_does_not_trap_the_search() {
         let dir = TestDir::new("find-loop");

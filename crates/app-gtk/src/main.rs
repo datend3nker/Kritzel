@@ -35,7 +35,8 @@ const GETTEXT_DOMAIN: &str = "kritzel";
 
 /// Where the compiled translations are. Set by `build.rs`: during
 /// development it points to the translations compiled by the build, packages
-/// set it to their install directory.
+/// set it to their install directory. A relative path starts at the folder
+/// of the program, see `locale_dir`.
 const LOCALE_DIR: &str = env!("KRITZEL_LOCALEDIR");
 
 /// Version shown in the About dialog and the debug report: the package
@@ -75,7 +76,7 @@ fn init_translations() {
         gettextrs::setlocale(gettextrs::LocaleCategory::LcAll, "");
     }
 
-    if let Err(error) = gettextrs::bindtextdomain(GETTEXT_DOMAIN, LOCALE_DIR) {
+    if let Err(error) = gettextrs::bindtextdomain(GETTEXT_DOMAIN, locale_dir()) {
         glib::g_warning!("kritzel", "Could not bind translations: {error}");
     }
     if let Err(error) = gettextrs::bind_textdomain_codeset(GETTEXT_DOMAIN, "UTF-8") {
@@ -83,6 +84,20 @@ fn init_translations() {
     }
     if let Err(error) = gettextrs::textdomain(GETTEXT_DOMAIN) {
         glib::g_warning!("kritzel", "Could not select translations: {error}");
+    }
+}
+
+/// `LOCALE_DIR`, with a relative path taken from the folder of the
+/// program. Windows packages need that, since they can be installed into
+/// any folder.
+fn locale_dir() -> std::path::PathBuf {
+    let dir = std::path::Path::new(LOCALE_DIR);
+    let program_dir = std::env::current_exe()
+        .ok()
+        .and_then(|program| program.parent().map(std::path::Path::to_path_buf));
+    match program_dir {
+        Some(program_dir) if dir.is_relative() => program_dir.join(dir),
+        _ => dir.to_path_buf(),
     }
 }
 
