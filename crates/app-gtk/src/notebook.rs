@@ -800,8 +800,7 @@ fn add_actions(
                 let weak = Rc::downgrade(&notebook);
                 ask_where_to_export(&toasts, &file_title(&notebook.path), format, move || {
                     let notebook = weak.upgrade()?;
-                    let document = notebook.document.borrow();
-                    Document::from_parts(document.pages().to_vec(), document.pdfs().to_vec())
+                    Some(notebook.document.borrow().without_history())
                 })
             }
         });

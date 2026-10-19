@@ -331,6 +331,19 @@ impl Document {
         Some(self)
     }
 
+    /// A copy of the pages, attached PDFs and layers, without the undo
+    /// history: what saving and exporting need.
+    pub fn without_history(&self) -> Self {
+        Self {
+            pages: self.pages.clone(),
+            pdfs: self.pdfs.clone(),
+            layers: self.layers.clone(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            steps: None,
+        }
+    }
+
     /// The layers, from bottom to top.
     pub fn layers(&self) -> &[Layer] {
         &self.layers
@@ -1270,6 +1283,21 @@ mod tests {
         document.move_strokes(0, &[0], 0.0, 0.0);
         document.undo();
         assert!(!document.can_undo());
+    }
+
+    #[test]
+    fn a_copy_without_history_keeps_the_layers() {
+        let mut document = Document::new(PageSize::A4);
+        let layer = document.add_layer();
+        let hidden = Layer {
+            name: Some("Sketch".to_owned()),
+            visible: false,
+        };
+        document.set_layer(layer, hidden.clone());
+        let copy = document.without_history();
+        assert_eq!(copy.layers(), [Layer::default(), hidden]);
+        assert_eq!(copy.pages(), document.pages());
+        assert!(!copy.can_undo());
     }
 
     #[test]

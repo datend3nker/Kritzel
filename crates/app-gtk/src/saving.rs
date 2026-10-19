@@ -36,8 +36,9 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// Takes the pages and attached PDFs of `document`, without its undo
-    /// history, and draws the preview of its first page for the library.
+    /// Takes the pages, attached PDFs and layers of `document`, without its
+    /// undo history, and draws the preview of its first page for the
+    /// library.
     ///
     /// `version` must be larger than that of every earlier snapshot of the
     /// same file that shares `written`.
@@ -50,8 +51,7 @@ impl Snapshot {
     ) -> Self {
         let preview =
             draw_page(document, pdfs, 0, FILE_PREVIEW_WIDTH).map(|raster| raster.encode_png());
-        let document = Document::from_parts(document.pages().to_vec(), document.pdfs().to_vec())
-            .expect("a document's own pages and PDFs fit together");
+        let document = document.without_history();
         Self {
             document,
             preview,
