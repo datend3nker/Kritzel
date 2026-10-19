@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-19 09:34+0200\n"
+"POT-Creation-Date: 2026-10-19 18:23+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -635,6 +635,10 @@ msgstr "Farbe wählen"
 #: crates/app-gtk/src/toolbar.rs
 msgid "Pen"
 msgstr "Stift"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Fountain Pen"
+msgstr "Füller"
 
 #: crates/app-gtk/src/toolbar.rs
 msgid "Highlighter"

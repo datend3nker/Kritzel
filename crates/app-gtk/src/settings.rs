@@ -46,9 +46,11 @@ fn rgb(color: Color) -> [u8; 3] {
 pub struct Settings {
     pub pen: ToolStyle,
     pub highlighter: ToolStyle,
+    pub fountain: ToolStyle,
     /// The colors offered for the pen, newest custom color first.
     pub pen_palette: Vec<[u8; 3]>,
     pub highlighter_palette: Vec<[u8; 3]>,
+    pub fountain_palette: Vec<[u8; 3]>,
     /// Whether the library shows its folder tree.
     pub library_sidebar: bool,
     /// Where the library is, if the user chose a folder; else `Kritzel` in
@@ -161,6 +163,11 @@ impl Default for Settings {
                 color: [0xf8, 0xe4, 0x5c],
                 width: 14.0,
             },
+            // Royal blue, the ink of school fountain pens.
+            fountain: ToolStyle {
+                color: [0x1a, 0x5f, 0xb4],
+                width: 6.0,
+            },
             pen_palette: vec![
                 [0x00, 0x00, 0x00],
                 [0x1c, 0x71, 0xd8],
@@ -173,6 +180,13 @@ impl Default for Settings {
                 [0x8f, 0xf0, 0xa4],
                 [0x99, 0xc1, 0xf1],
                 [0xdc, 0x8a, 0xdd],
+            ],
+            fountain_palette: vec![
+                [0x1a, 0x5f, 0xb4],
+                [0x24, 0x1f, 0x31],
+                [0xa5, 0x1d, 0x2d],
+                [0x26, 0xa2, 0x69],
+                [0x61, 0x35, 0x83],
             ],
             library_sidebar: true,
             library_dir: None,

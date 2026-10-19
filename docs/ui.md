@@ -73,7 +73,11 @@ The page takes up as much space as possible. Around it:
   the two is chosen. *+* picks any color and adds it to the front of that
   palette. These choices are kept for the next notebook and the next start.
   Leaning the pen far over, like shading with the side of a pencil, makes
-  its line wider; a pen held for normal writing keeps its width.
+  its line wider; a pen held for normal writing keeps its width. The
+  *fountain pen*, next to the pen, has its own palette and nib width. Its
+  broad nib draws lines along the pen's lean wide and lines across it
+  thin, so turning the pen turns the nib; a pen without tilt keeps the
+  usual 45 degree nib of a right hand.
   The selected tool stays selected until you choose another.
   Buttons are at least 40 pixels, large enough for a finger or a pen tip.
 - **Bookmarks:** *Main Menu › Bookmark Page* bookmarks the page in the

@@ -97,6 +97,9 @@ pub struct Notebook {
     pub pen: Cell<Pen>,
     /// What the highlighter draws with.
     pub highlighter: Cell<Pen>,
+    /// What the fountain pen draws with: its color, and the width of its
+    /// nib.
+    pub fountain: Cell<Pen>,
     /// The layer new strokes and text boxes go on. Kept on a shown layer
     /// whenever there is one, so new ink does not vanish.
     pub layer: Cell<usize>,
@@ -539,6 +542,7 @@ pub fn new(
         shape: Cell::new(kritzel_ink::Shape::Line),
         pen: Cell::new(Pen::from(crate::settings::get().pen)),
         highlighter: Cell::new(Pen::from(crate::settings::get().highlighter)),
+        fountain: Cell::new(Pen::from(crate::settings::get().fountain)),
         layer: Cell::new(layer),
         text_size: Cell::new(kritzel_core::TextBox::DEFAULT_SIZE),
         zoom: Cell::new(1.0),

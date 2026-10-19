@@ -366,6 +366,10 @@ use pleasant and come before recognition, which needs larger decisions.
     pencil, draws up to 2.5 times wider. The thresholds are first guesses.
 - [x] **E15.6** Ship own icons for pen, highlighter, eraser, lasso and text · `task` `app-gtk`
   - Icon themes such as Breeze lack some of the icons used now.
+- [x] **E15.7** Add a fountain pen whose nib the pen's tilt turns · `feature` `ink` `app-gtk`
+  - Its own tool, palette and nib width. Whether the nib turns the right
+    way on a real tablet is still to be checked; nib and thresholds are
+    first guesses.
 
 ### E16: A tidy library
 

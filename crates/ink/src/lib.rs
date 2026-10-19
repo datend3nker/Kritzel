@@ -29,23 +29,98 @@ const TILT_FULL: f32 = 0.9;
 /// the side of a pencil lead.
 const MAX_TILT_FACTOR: f32 = 2.5;
 
-/// Width of `stroke` at `point`.
+/// Share of its width a fountain pen line keeps where it runs across the
+/// nib, see `nib_factor`. A first guess, like `MIN_WIDTH_FACTOR`.
+const THINNEST_NIB: f32 = 0.2;
+
+/// Least tilt that turns the nib of a fountain pen. Below, the direction
+/// of the lean is mostly noise, and the nib keeps `UPRIGHT_NIB`.
+const TILT_TURNING_NIB: f32 = 0.15;
+
+/// Where the pen leans when it does not report a clear tilt: to the lower
+/// right, towards a right hand, as y grows downwards. Its broad edge then
+/// rises at 45 degrees, the usual nib: lines down to the right are wide,
+/// lines up to the right thin.
+const UPRIGHT_NIB: (f32, f32) = (
+    std::f32::consts::FRAC_1_SQRT_2,
+    std::f32::consts::FRAC_1_SQRT_2,
+);
+
+/// Width of `stroke` at `point`, where the direction of the line is not
+/// known, as for a dot.
 ///
 /// A pen stroke grows linearly from `MIN_WIDTH_FACTOR * stroke.width` at no
 /// pressure to the full width at full pressure; pressure outside 0.0..=1.0
 /// is clamped. A strongly tilted pen draws wider, see `tilt_factor`. A
-/// highlighter, like a real marker, is always full width.
+/// fountain pen follows the pressure too, and has the full width of its
+/// nib here. A highlighter, like a real marker, is always full width.
 pub fn width_at(stroke: &Stroke, point: &StrokePoint) -> f32 {
-    if stroke.brush == Brush::Highlighter {
-        return stroke.width;
+    match stroke.brush {
+        Brush::Highlighter => stroke.width,
+        Brush::Pen => stroke.width * width_factor(point.pressure) * tilt_factor(point.tilt),
+        Brush::Fountain => stroke.width * width_factor(point.pressure),
     }
-    stroke.width * width_factor(point.pressure) * tilt_factor(point.tilt)
 }
 
-/// Width of `stroke` on the piece between two of its points: the mean of
-/// their widths.
+/// Width of `stroke` on the piece from `a` to `b`: the mean of their
+/// widths, and for a fountain pen as much as its nib leaves in that
+/// direction, see `nib_factor`.
 pub fn width_between(stroke: &Stroke, a: &StrokePoint, b: &StrokePoint) -> f32 {
-    (width_at(stroke, a) + width_at(stroke, b)) / 2.0
+    let mean = (width_at(stroke, a) + width_at(stroke, b)) / 2.0;
+    match stroke.brush {
+        Brush::Fountain => {
+            let lean = ((a.tilt.0 + b.tilt.0) / 2.0, (a.tilt.1 + b.tilt.1) / 2.0);
+            mean * nib_factor((b.x - a.x, b.y - a.y), lean)
+        }
+        _ => mean,
+    }
+}
+
+/// The width of each point of `stroke`, given as `points`, such as its
+/// smoothed curve: for a fountain pen the mean of the pieces next to it,
+/// else `width_at`. For formats that keep one width per point.
+pub fn point_widths(stroke: &Stroke, points: &[StrokePoint]) -> Vec<f32> {
+    if stroke.brush != Brush::Fountain || points.len() < 2 {
+        return points.iter().map(|point| width_at(stroke, point)).collect();
+    }
+    let pieces: Vec<f32> = points
+        .windows(2)
+        .map(|pair| width_between(stroke, &pair[0], &pair[1]))
+        .collect();
+    (0..points.len())
+        .map(|index| {
+            let before = index.checked_sub(1).map(|before| pieces[before]);
+            let after = pieces.get(index).copied();
+            match (before, after) {
+                (Some(before), Some(after)) => (before + after) / 2.0,
+                (Some(one), None) | (None, Some(one)) => one,
+                (None, None) => width_at(stroke, &points[index]),
+            }
+        })
+        .collect()
+}
+
+/// Share of its width a broad nib leaves on a line running in `direction`
+/// while the pen leans towards `lean` (its tilt along x and y): all of it
+/// along the lean, where the nib's broad edge sweeps across, and
+/// `THINNEST_NIB` across it. A pen standing nearly upright keeps the nib
+/// of `UPRIGHT_NIB`. Which way along the lean does not matter.
+///
+/// Assumes that the tilt grows towards x and y as the pen's top leans
+/// that way, as libinput reports it. Not verified on a tablet yet.
+pub fn nib_factor(direction: (f32, f32), lean: (f32, f32)) -> f32 {
+    let length = direction.0.hypot(direction.1);
+    let lean_length = lean.0.hypot(lean.1);
+    if !(length > 0.0 && length.is_finite()) {
+        return 1.0;
+    }
+    let lean = if lean_length >= TILT_TURNING_NIB && lean_length.is_finite() {
+        (lean.0 / lean_length, lean.1 / lean_length)
+    } else {
+        UPRIGHT_NIB
+    };
+    let along = ((direction.0 * lean.0 + direction.1 * lean.1) / length).abs();
+    THINNEST_NIB + (1.0 - THINNEST_NIB) * along.min(1.0)
 }
 
 /// How many times wider a pen line gets at `tilt`: one up to `TILT_START`,
@@ -694,6 +769,54 @@ mod tests {
         let mut highlighter = stroke.clone();
         highlighter.brush = Brush::Highlighter;
         assert_eq!(width_at(&highlighter, &flat), 4.0);
+    }
+
+    #[test]
+    fn a_fountain_pen_is_wide_along_its_lean_and_thin_across() {
+        let mut stroke = Stroke::new(10.0, Color::BLACK);
+        stroke.brush = Brush::Fountain;
+        // Leaning to the right, as far as for normal writing.
+        let leaning = |x: f32, y: f32| StrokePoint {
+            tilt: (0.5, 0.0),
+            ..at(x, y)
+        };
+        let along = width_between(&stroke, &leaning(0.0, 0.0), &leaning(5.0, 0.0));
+        let across = width_between(&stroke, &leaning(0.0, 0.0), &leaning(0.0, 5.0));
+        assert_eq!(along, width_at(&stroke, &leaning(0.0, 0.0)));
+        assert!((across - along * THINNEST_NIB).abs() < 1e-5);
+        // Its tilt does not widen it as it widens the pen.
+        let flat = StrokePoint {
+            tilt: (1.0, 0.0),
+            ..pressed(1.0)
+        };
+        assert_eq!(width_at(&stroke, &flat), 10.0);
+    }
+
+    #[test]
+    fn an_upright_fountain_pen_keeps_the_usual_nib() {
+        let upright = (0.0, 0.0);
+        let down_right = nib_factor((1.0, 1.0), upright);
+        let up_right = nib_factor((1.0, -1.0), upright);
+        assert!((down_right - 1.0).abs() < 1e-5);
+        assert!((up_right - THINNEST_NIB).abs() < 1e-5);
+        // Which way along the lean does not matter.
+        assert_eq!(nib_factor((-1.0, -1.0), upright), down_right);
+    }
+
+    #[test]
+    fn point_widths_follow_the_pieces_beside_each_point() {
+        let mut stroke = Stroke::new(10.0, Color::BLACK);
+        stroke.brush = Brush::Fountain;
+        let points = [at(0.0, 0.0), at(5.0, 5.0), at(10.0, 0.0)];
+        let widths = point_widths(&stroke, &points);
+        let first = width_between(&stroke, &points[0], &points[1]);
+        let second = width_between(&stroke, &points[1], &points[2]);
+        assert_eq!(widths, [first, (first + second) / 2.0, second]);
+        stroke.brush = Brush::Pen;
+        assert_eq!(
+            point_widths(&stroke, &points),
+            [width_at(&stroke, &points[0]); 3]
+        );
     }
 
     /// A point at (0, 0) with `pressure` and the pen upright.

@@ -71,7 +71,7 @@ pub fn export(document: &Document) -> Vec<u8> {
         let shown = |layer| document.layer_shown(layer);
         for stroke in page.strokes.iter().filter(|stroke| shown(stroke.layer)) {
             let layer = match stroke.brush {
-                Brush::Pen => json!({"user_layer": 0}),
+                Brush::Pen | Brush::Fountain => json!({"user_layer": 0}),
                 Brush::Highlighter => json!("highlighter"),
             };
             add(brush_stroke(stroke, to_canvas), layer);
@@ -118,37 +118,38 @@ pub fn export(document: &Document) -> Vec<u8> {
     encoder.finish().expect("writing to a Vec cannot fail")
 }
 
-/// A pen or highlighter stroke as an Rnote brush stroke.
+/// A pen, fountain pen or highlighter stroke as an Rnote brush stroke.
 fn brush_stroke(stroke: &Stroke, to_canvas: impl Fn(f32, f32) -> [f64; 2]) -> Value {
-    // Rnote multiplies the width by the pressure ("linear"); Kritzel's
-    // width factor as pressure keeps every point as wide as in Kritzel.
-    // Rnote has no tilt, and its pressure goes up to one only. A stroke
-    // that a tilted pen made wider is written wider, with the pressure
-    // scaled down to match.
-    let factor = |point: &StrokePoint| match stroke.brush {
-        Brush::Pen => {
-            kritzel_ink::width_factor(point.pressure) * kritzel_ink::tilt_factor(point.tilt)
-        }
-        Brush::Highlighter => 1.0,
-    };
+    // Rnote multiplies the width by the pressure ("linear"); the share of
+    // the full width each point has in Kritzel as pressure keeps it as wide
+    // as in Kritzel. Rnote has neither tilt nor nibs, and its pressure goes
+    // up to one only. A stroke that a tilted pen made wider is written
+    // wider, with the pressure scaled down to match.
     let smoothed = kritzel_ink::smoothed(&stroke.points);
-    let widest = smoothed.iter().map(factor).fold(1.0, f32::max);
-    let element = |point: &StrokePoint| {
+    let factors: Vec<f32> = match stroke.brush {
+        Brush::Highlighter => vec![1.0; smoothed.len()],
+        _ if stroke.width > 0.0 => kritzel_ink::point_widths(stroke, &smoothed)
+            .into_iter()
+            .map(|width| width / stroke.width)
+            .collect(),
+        _ => vec![1.0; smoothed.len()],
+    };
+    let widest = factors.iter().copied().fold(1.0, f32::max);
+    let element = |point: &StrokePoint, factor: f32| {
         json!({
             "pos": to_canvas(point.x, point.y),
-            "pressure": round(f64::from(factor(point) / widest)),
+            "pressure": round(f64::from(factor / widest)),
         })
     };
-    let (start, rest) = match smoothed.split_first() {
-        Some((start, rest)) => (element(start), rest),
-        None => (json!({"pos": [0.0, 0.0], "pressure": 1.0}), &[][..]),
+    let start = match smoothed.first() {
+        Some(start) => element(start, factors[0]),
+        None => json!({"pos": [0.0, 0.0], "pressure": 1.0}),
     };
-    let segments: Vec<Value> = rest
-        .iter()
-        .map(|point| json!({"lineto": {"end": element(point)}}))
+    let segments: Vec<Value> = (smoothed.iter().zip(&factors).skip(1))
+        .map(|(point, &factor)| json!({"lineto": {"end": element(point, factor)}}))
         .collect();
     let (alpha, curve) = match stroke.brush {
-        Brush::Pen => (1.0, "linear"),
+        Brush::Pen | Brush::Fountain => (1.0, "linear"),
         Brush::Highlighter => (HIGHLIGHTER_ALPHA, "const"),
     };
     json!({"brushstroke": {
@@ -260,6 +261,25 @@ mod tests {
         highlighter.push(point(100.0, 50.0, 1.0));
         second.strokes.push(highlighter);
         Document::from_pages(vec![first, second]).unwrap()
+    }
+
+    #[test]
+    fn a_fountain_pen_exports_as_a_pen_with_its_widths() {
+        let mut page = Page::new(PageSize::A4);
+        let mut nib = Stroke::new(6.0, Color::BLACK);
+        nib.brush = Brush::Fountain;
+        for (x, y) in [(10.0, 10.0), (40.0, 40.0), (70.0, 10.0)] {
+            nib.push(point(x, y, 1.0));
+        }
+        page.strokes.push(nib);
+        let document = Document::from_pages(vec![page]).unwrap();
+        let imported = import(&export(&document)).unwrap();
+        let back = &imported.document.pages()[0].strokes[0];
+        assert_eq!(back.brush, Brush::Pen);
+        // Down to the right is the nib's full width, up to the right thin.
+        let first = back.points.first().unwrap();
+        let last = back.points.last().unwrap();
+        assert!(kritzel_ink::width_at(back, first) > kritzel_ink::width_at(back, last));
     }
 
     #[test]

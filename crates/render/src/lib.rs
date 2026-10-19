@@ -295,10 +295,14 @@ impl Raster {
     /// While writing, this is called after every new point, so each frame
     /// only draws what changed instead of the whole stroke.
     ///
-    /// Only for pen strokes: a highlighter lies behind the ink, so the page
-    /// has to be drawn again with `draw_strokes`.
+    /// Only for pen and fountain pen strokes: a highlighter lies behind the
+    /// ink, so the page has to be drawn again with `draw_strokes`.
     pub fn draw_stroke_end(&mut self, stroke: &Stroke) {
-        debug_assert_eq!(stroke.brush, Brush::Pen, "highlighters are drawn whole");
+        debug_assert_ne!(
+            stroke.brush,
+            Brush::Highlighter,
+            "highlighters are drawn whole"
+        );
         match stroke.points.as_slice() {
             [] => {}
             [only] => self.draw_dot(stroke, *only),

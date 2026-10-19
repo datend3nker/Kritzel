@@ -986,15 +986,14 @@ mod imp {
                 self.lasso_down(sample);
                 return;
             }
-            let mut stroke = if tool == Tool::Highlighter {
-                let pen = self.notebook().highlighter.get();
-                let mut stroke = Stroke::new(pen.width, pen.color);
-                stroke.brush = Brush::Highlighter;
-                stroke
-            } else {
-                let pen = self.notebook().pen.get();
-                Stroke::new(pen.width, pen.color)
+            let notebook = self.notebook();
+            let (pen, brush) = match tool {
+                Tool::Highlighter => (notebook.highlighter.get(), Brush::Highlighter),
+                Tool::Fountain => (notebook.fountain.get(), Brush::Fountain),
+                _ => (notebook.pen.get(), Brush::Pen),
             };
+            let mut stroke = Stroke::new(pen.width, pen.color);
+            stroke.brush = brush;
             stroke.layer = self.notebook().layer.get();
             stroke.started_at_ms = now_ms();
             let covered = {
@@ -1200,6 +1199,7 @@ mod imp {
             let tool = notebook.tool.get();
             let pen = match tool {
                 Tool::Highlighter => notebook.highlighter.get(),
+                Tool::Fountain => notebook.fountain.get(),
                 _ => notebook.pen.get(),
             };
             let key = (tool, pen, notebook.zoom.get());
@@ -1208,7 +1208,7 @@ mod imp {
             }
             let (tool, pen, zoom) = key;
             let cursor = match tool {
-                Tool::Pen | Tool::Highlighter => {
+                Tool::Pen | Tool::Highlighter | Tool::Fountain => {
                     cursor::new(Shape::Dot(pen.color), f64::from(pen.width) * zoom)
                 }
                 Tool::Eraser => cursor::new(Shape::Ring, ERASER_RADIUS * 2.0),
@@ -1520,7 +1520,7 @@ mod imp {
                 };
                 stroke.push(point);
                 match (&mut state.raster, stroke.brush) {
-                    (Some(raster), Brush::Pen) if !state.current_covered => {
+                    (Some(raster), Brush::Pen | Brush::Fountain) if !state.current_covered => {
                         raster.draw_stroke_end(stroke);
                         state.texture = None;
                         true

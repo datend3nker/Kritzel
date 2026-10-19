@@ -220,6 +220,12 @@ pub(crate) struct FileStroke {
 pub(crate) enum FileBrush {
     Pen,
     Highlighter,
+    /// Missing before the fountain pen. Kritzel from before refuses files
+    /// with it, since it does not know `Unknown` yet.
+    Fountain,
+    /// A brush of a newer Kritzel, drawn as a pen so the notes still open.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Only the version, read first so that a newer file is refused with a
@@ -462,6 +468,7 @@ pub(crate) fn stroke_to_file(stroke: &Stroke) -> FileStroke {
         brush: match stroke.brush {
             Brush::Pen => FileBrush::Pen,
             Brush::Highlighter => FileBrush::Highlighter,
+            Brush::Fountain => FileBrush::Fountain,
         },
         color: [stroke.color.red, stroke.color.green, stroke.color.blue],
         width: stroke.width,
@@ -602,6 +609,8 @@ pub(crate) fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
     stroke.brush = match file.brush {
         FileBrush::Pen => Brush::Pen,
         FileBrush::Highlighter => Brush::Highlighter,
+        FileBrush::Fountain => Brush::Fountain,
+        FileBrush::Unknown => Brush::Pen,
     };
     stroke.started_at_ms = file.started_at_ms;
     stroke.layer = file.layer as usize;
@@ -750,6 +759,34 @@ mod tests {
             parse_document(&cbor(&file)),
             Err(LoadError::Damaged(_))
         ));
+    }
+
+    #[test]
+    fn fountain_pens_are_kept_and_brushes_of_newer_versions_drawn_as_pens() {
+        let mut document = sample_document();
+        let mut nib = Stroke::new(6.0, Color::BLACK);
+        nib.brush = Brush::Fountain;
+        nib.push(StrokePoint {
+            x: 1.0,
+            y: 2.0,
+            pressure: 0.5,
+            time_ms: 0,
+            tilt: (0.3, -0.2),
+        });
+        document.add_stroke(0, nib);
+        let loaded = parse_document(&cbor(&to_file(&document, 0))).unwrap();
+        assert_eq!(loaded.pages(), document.pages());
+
+        let mut bytes = cbor(&to_file(&document, 0));
+        // "fountain" and "unicorns" have the same length, so the CBOR stays
+        // valid.
+        let at = bytes
+            .windows(8)
+            .position(|window| window == b"fountain")
+            .unwrap();
+        bytes[at..at + 8].copy_from_slice(b"unicorns");
+        let loaded = parse_document(&bytes).unwrap();
+        assert_eq!(loaded.pages()[0].strokes.last().unwrap().brush, Brush::Pen);
     }
 
     #[test]

@@ -1,11 +1,12 @@
-//! The tools in the middle of the notebook's header bar: pen, highlighter,
-//! eraser, lasso or text, then the colors and the width of the pen or
-//! highlighter.
+//! The tools in the middle of the notebook's header bar: pen, fountain pen,
+//! highlighter, eraser, lasso or text, then the colors and the width of the
+//! pen, fountain pen or highlighter.
 //!
-//! Pen and highlighter each have their own color, width and palette. The
-//! palette and width buttons show those of the highlighter while it is
-//! chosen, else those of the pen. Every choice is kept in the settings
-//! (see `settings`), so the next notebook starts with it.
+//! Pen, fountain pen and highlighter each have their own color, width and
+//! palette. The palette and width buttons show those of the fountain pen or
+//! highlighter while it is chosen, else those of the pen. Every choice is
+//! kept in the settings (see `settings`), so the next notebook starts with
+//! it.
 
 use std::rc::Rc;
 
@@ -22,6 +23,8 @@ use crate::settings::{self, Settings, ToolStyle};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     Pen,
+    /// Draws with a broad nib that the pen's tilt turns.
+    Fountain,
     Highlighter,
     Eraser,
     /// Selects strokes to move or delete them.
@@ -50,10 +53,11 @@ impl From<ToolStyle> for Pen {
     }
 }
 
-/// The two tools that have a color and width.
+/// The tools that have a color and width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Inked {
     Pen,
+    Fountain,
     Highlighter,
 }
 
@@ -62,6 +66,7 @@ impl Inked {
     fn for_tool(tool: Tool) -> Self {
         match tool {
             Tool::Highlighter => Inked::Highlighter,
+            Tool::Fountain => Inked::Fountain,
             _ => Inked::Pen,
         }
     }
@@ -70,6 +75,8 @@ impl Inked {
     fn width_range(self) -> (f64, f64) {
         match self {
             Inked::Pen => (0.5, 20.0),
+            // The width of the nib, which only lines along the lean get.
+            Inked::Fountain => (1.0, 30.0),
             Inked::Highlighter => (4.0, 40.0),
         }
     }
@@ -77,6 +84,7 @@ impl Inked {
     fn get(self, notebook: &Notebook) -> Pen {
         match self {
             Inked::Pen => notebook.pen.get(),
+            Inked::Fountain => notebook.fountain.get(),
             Inked::Highlighter => notebook.highlighter.get(),
         }
     }
@@ -92,6 +100,10 @@ impl Inked {
                 notebook.pen.set(pen);
                 settings::update(|settings| settings.pen = style);
             }
+            Inked::Fountain => {
+                notebook.fountain.set(pen);
+                settings::update(|settings| settings.fountain = style);
+            }
             Inked::Highlighter => {
                 notebook.highlighter.set(pen);
                 settings::update(|settings| settings.highlighter = style);
@@ -102,6 +114,7 @@ impl Inked {
     fn palette(self, settings: &Settings) -> Vec<Color> {
         let palette = match self {
             Inked::Pen => &settings.pen_palette,
+            Inked::Fountain => &settings.fountain_palette,
             Inked::Highlighter => &settings.highlighter_palette,
         };
         palette
@@ -114,6 +127,7 @@ impl Inked {
         settings::update(|settings| {
             let palette = match self {
                 Inked::Pen => &mut settings.pen_palette,
+                Inked::Fountain => &mut settings.fountain_palette,
                 Inked::Highlighter => &mut settings.highlighter_palette,
             };
             Settings::remember_color(palette, color);
@@ -145,7 +159,7 @@ impl InkControls {
     fn activate_inked_tool(&self) {
         if !matches!(
             self.notebook.tool.get(),
-            Tool::Pen | Tool::Highlighter | Tool::Shape
+            Tool::Pen | Tool::Fountain | Tool::Highlighter | Tool::Shape
         ) {
             self.pen_tool.set_active(true);
         }
@@ -243,7 +257,7 @@ impl InkControls {
 }
 
 /// Builds the tool bar. Choosing a button changes `notebook.tool`,
-/// `notebook.pen` or `notebook.highlighter`.
+/// `notebook.pen`, `notebook.fountain` or `notebook.highlighter`.
 pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
     let pen_tool = tool_button(
         notebook,
@@ -251,6 +265,13 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         &drawn_icon(draw_pen_icon),
         &gettext("Pen"),
         None,
+    );
+    let fountain_tool = tool_button(
+        notebook,
+        Tool::Fountain,
+        &drawn_icon(draw_fountain_icon),
+        &gettext("Fountain Pen"),
+        Some(&pen_tool),
     );
     // Adwaita has no highlighter icon, so the button shows a stripe in the
     // highlighter's color.
@@ -299,6 +320,7 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
     let (shape_tool, shape_menu) = shape_controls(notebook, &pen_tool);
     let tool_buttons = [
         &pen_tool,
+        &fountain_tool,
         &highlighter_tool,
         &eraser_tool,
         &lasso_tool,
@@ -333,8 +355,8 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
             }
         }
     });
-    // Every tool shows the colors and width it changes: the highlighter
-    // its own, the others the pen's.
+    // Every tool shows the colors and width it changes: the fountain pen
+    // and the highlighter their own, the others the pen's.
     for button in tool_buttons {
         let controls = controls.clone();
         button.connect_toggled(move |button| {
@@ -446,6 +468,23 @@ fn draw_pen_icon(cr: &gtk::cairo::Context) {
     cr.move_to(4.0, 11.0);
     cr.line_to(7.0, 14.0);
     let _ = cr.stroke();
+}
+
+/// The nib of a fountain pen, tip at the bottom left, with its slit and
+/// the breather hole.
+fn draw_fountain_icon(cr: &gtk::cairo::Context) {
+    cr.move_to(2.5, 15.5);
+    cr.line_to(4.0, 9.5);
+    cr.line_to(11.0, 3.0);
+    cr.line_to(15.0, 7.0);
+    cr.line_to(8.5, 14.0);
+    cr.close_path();
+    let _ = cr.stroke();
+    cr.move_to(2.5, 15.5);
+    cr.line_to(8.0, 10.0);
+    let _ = cr.stroke();
+    cr.arc(9.3, 8.7, 1.2, 0.0, std::f64::consts::TAU);
+    let _ = cr.fill();
 }
 
 /// An eraser block, tilted, with its rubber end filled.
