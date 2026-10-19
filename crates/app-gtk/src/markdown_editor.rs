@@ -237,9 +237,17 @@ struct Preview {
     /// Pictures on the field that show no formula now, hidden, to be used
     /// again.
     unused: Vec<gtk::Picture>,
-    /// Formulas typeset so far, by formula, color and font size.
+    /// Formulas typeset so far, by formula, color and font size, up to
+    /// `MAX_TYPESET`.
     made: HashMap<(Formula, [u8; 3], u32, i32), Option<Typeset>>,
+    /// The tags that make room for a picture, by letter spacing and extra
+    /// line height. They stay in the tag table and are used again, so
+    /// styling anew does not fill the table on every key press.
+    room_tags: HashMap<(i32, i32), gtk::TextTag>,
 }
+
+/// How many typeset formulas `Preview::made` keeps before it starts over.
+const MAX_TYPESET: usize = 256;
 
 /// A formula in the text: its source between the dollar signs, and whether
 /// it is a display formula (`$$…$$`).
@@ -259,13 +267,12 @@ struct Typeset {
 }
 
 /// A formula shown typeset over its source. The source is hidden except
-/// for its first character, which a tag of its own makes see-through and
-/// as wide as the picture, so the text makes room for it. The picture lies
+/// for its first character, which a tag makes see-through and as wide
+/// as the picture, so the text makes room for it. The picture lies
 /// over that character, found by a mark that follows edits. The text
 /// itself stays unchanged, so undo and spell checking work as usual.
 struct ShownFormula {
     picture: gtk::Picture,
-    tag: gtk::TextTag,
     mark: gtk::TextMark,
     size: (f64, f64),
 }
@@ -361,13 +368,21 @@ fn show_formula(
     let extra = ((typeset.height - f64::from(line_height)) / 2.0)
         .max(0.0)
         .ceil() as i32;
-    let tag = gtk::TextTag::builder()
-        .foreground_rgba(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))
-        .letter_spacing(spacing as i32)
-        .pixels_above_lines(extra)
-        .pixels_below_lines(extra)
-        .build();
-    buffer.tag_table().add(&tag);
+    let tag = preview
+        .borrow_mut()
+        .room_tags
+        .entry((spacing as i32, extra))
+        .or_insert_with(|| {
+            let tag = gtk::TextTag::builder()
+                .foreground_rgba(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))
+                .letter_spacing(spacing as i32)
+                .pixels_above_lines(extra)
+                .pixels_below_lines(extra)
+                .build();
+            buffer.tag_table().add(&tag);
+            tag
+        })
+        .clone();
     buffer.apply_tag(&tag, start, &first_end);
 
     let unused = preview.borrow_mut().unused.pop();
@@ -384,7 +399,6 @@ fn show_formula(
     picture.set_visible(true);
     preview.borrow_mut().shown.push(ShownFormula {
         picture,
-        tag,
         mark: buffer.create_mark(None, start, true),
         size: (typeset.width, typeset.height),
     });
@@ -412,8 +426,11 @@ fn clear_formulas(view: &gtk::TextView, preview: &RefCell<Preview>) {
     for shown in preview.shown.drain(..) {
         shown.picture.set_visible(false);
         preview.unused.push(shown.picture);
-        buffer.tag_table().remove(&shown.tag);
         buffer.delete_mark(&shown.mark);
+    }
+    let (start, end) = buffer.bounds();
+    for tag in preview.room_tags.values() {
+        buffer.remove_tag(tag, &start, &end);
     }
 }
 
@@ -447,7 +464,11 @@ fn typeset(view: &gtk::TextView, formula: &Formula, preview: &RefCell<Preview>) 
                 height: f64::from(typeset.ascent + typeset.descent),
             })
         });
-    preview.borrow_mut().made.insert(key, made.clone());
+    let made_so_far = &mut preview.borrow_mut().made;
+    if made_so_far.len() >= MAX_TYPESET {
+        made_so_far.clear();
+    }
+    made_so_far.insert(key, made.clone());
     made
 }
 
