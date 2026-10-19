@@ -126,13 +126,15 @@ fn brush_stroke(stroke: &Stroke, to_canvas: impl Fn(f32, f32) -> [f64; 2]) -> Va
     // up to one only. A stroke that a tilted pen made wider is written
     // wider, with the pressure scaled down to match.
     let smoothed = kritzel_ink::smoothed(&stroke.points);
-    let factors: Vec<f32> = match stroke.brush {
-        Brush::Highlighter => vec![1.0; smoothed.len()],
-        _ if stroke.width > 0.0 => kritzel_ink::point_widths(stroke, &smoothed)
+    // A highlighter has the same width everywhere, as has a line without
+    // width, which cannot be divided by.
+    let factors: Vec<f32> = if stroke.brush == Brush::Highlighter || stroke.width <= 0.0 {
+        vec![1.0; smoothed.len()]
+    } else {
+        kritzel_ink::point_widths(stroke, &smoothed)
             .into_iter()
             .map(|width| width / stroke.width)
-            .collect(),
-        _ => vec![1.0; smoothed.len()],
+            .collect()
     };
     let widest = factors.iter().copied().fold(1.0, f32::max);
     let element = |point: &StrokePoint, factor: f32| {
