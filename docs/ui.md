@@ -75,10 +75,13 @@ The page takes up as much space as possible. Around it:
 - **Bookmarks:** *Main Menu › Bookmark Page* bookmarks the page in the
   middle of the view, or removes its bookmark. Bookmarked pages show a star
   in the page sidebar, whose *Bookmarks Only* switch lists only them.
-- **Lasso:** circling strokes selects them. Dragging the round handle above
-  the dashed frame moves them; a lasso drawn anywhere else, even inside the
-  frame, selects anew. A floating *Delete* button below the pages (or the
-  Delete key) removes them.
+- **Lasso:** circling strokes selects them, and text boxes whose middle
+  lies inside the loop. Dragging the round handle above the dashed frame
+  moves them; dragging the square handle at its lower right corner resizes
+  them, keeping their proportions, with lines and text growing along. A
+  lasso drawn anywhere else, even inside the frame, selects anew. A
+  floating *Delete* button below the pages (or the Delete key) removes
+  them.
 - **Text:** tapping the page with the text tool opens a small text field
   for Markdown below it; tapping a text box edits it. The field previews
   like Obsidian: headings, emphasis, code, links and highlights look

@@ -112,7 +112,7 @@ pub struct Notebook {
     /// enabled while there is something to undo or redo.
     undo_action: gio::SimpleAction,
     redo_action: gio::SimpleAction,
-    /// The action `notebook.delete-selection`, enabled while strokes are
+    /// The action `notebook.delete-selection`, enabled while something is
     /// selected.
     delete_action: gio::SimpleAction,
     /// The action `notebook.delete-page`, enabled while there is more than
@@ -394,13 +394,14 @@ impl Notebook {
         self.delete_action.set_enabled(has_selection);
     }
 
-    /// Whether a stroke lies on the layer new ink goes on, while it is
-    /// shown. Only those strokes can be erased or selected, so the eraser
-    /// and the lasso never touch other layers.
-    pub fn on_current_layer(&self, document: &Document) -> impl Fn(&kritzel_core::Stroke) -> bool {
-        let layer = self.layer.get();
-        let shown = document.layer_shown(layer);
-        move |stroke| shown && stroke.layer == layer
+    /// Whether something on the layer with this index lies on the layer
+    /// new ink goes on, while it is shown. Only such strokes and text boxes
+    /// can be erased or selected, so the eraser and the lasso never touch
+    /// other layers.
+    pub fn on_current_layer(&self, document: &Document) -> impl Fn(usize) -> bool {
+        let current = self.layer.get();
+        let shown = document.layer_shown(current);
+        move |layer| shown && layer == current
     }
 
     /// Calls `listener` after every change to the document.

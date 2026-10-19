@@ -5,7 +5,7 @@
 //! platform. Coordinates are plain numbers; which unit they use is up to the
 //! caller.
 
-use kritzel_core::{Brush, Layer, Page, PageSize, Stroke, StrokePoint, TextBox};
+use kritzel_core::{Brush, Layer, Page, PageSize, Stroke, StrokePoint, TextBox, Transform};
 
 /// Share of the full stroke width that is left at zero pressure.
 ///
@@ -230,6 +230,14 @@ pub fn lasso_captures(stroke: &Stroke, lasso: &[(f32, f32)]) -> bool {
     !stroke.points.is_empty() && inside * 2 > stroke.points.len()
 }
 
+/// Whether a lasso drawn as the closed loop `lasso` captures a text box
+/// with `bounds`: its middle lies inside the loop.
+pub fn lasso_captures_area(bounds: Bounds, lasso: &[(f32, f32)]) -> bool {
+    let middle_x = (bounds.min_x + bounds.max_x) / 2.0;
+    let middle_y = (bounds.min_y + bounds.max_y) / 2.0;
+    contains(lasso, middle_x, middle_y)
+}
+
 /// Whether (`x`, `y`) lies inside the closed loop `polygon`.
 ///
 /// Counts how often a ray from the point to the right crosses the loop;
@@ -260,6 +268,18 @@ pub struct Bounds {
 }
 
 impl Bounds {
+    /// The rectangle moved and scaled by `transform`.
+    pub fn transformed(&self, transform: &Transform) -> Bounds {
+        let (min_x, min_y) = transform.point(self.min_x, self.min_y);
+        let (max_x, max_y) = transform.point(self.max_x, self.max_y);
+        Bounds {
+            min_x,
+            min_y,
+            max_x,
+            max_y,
+        }
+    }
+
     pub fn contains(&self, x: f32, y: f32) -> bool {
         (self.min_x..=self.max_x).contains(&x) && (self.min_y..=self.max_y).contains(&y)
     }

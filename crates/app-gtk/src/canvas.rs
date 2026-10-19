@@ -99,7 +99,8 @@ impl Canvas {
         self.imp().clear_selection();
     }
 
-    /// Removes the selected strokes from the page, as one undoable change.
+    /// Removes the selected strokes and text boxes from the page, as one
+    /// undoable change.
     pub fn delete_selection(&self) {
         self.imp().delete_selection();
     }
@@ -119,9 +120,18 @@ const HANDLE_RADIUS: f64 = 9.0;
 /// How far above the selection frame the handle sits, in logical pixels.
 const HANDLE_GAP: f64 = 14.0;
 
-/// How close to the handle the pen must come to grab it, in logical
+/// How close to a handle the pen must come to grab it, in logical
 /// pixels. More than the radius: a pen tip is hard to place exactly.
 const HANDLE_REACH: f64 = 20.0;
+
+/// Half the side of the square handle at the frame's lower right corner
+/// that resizes the selection, in logical pixels.
+const CORNER_HANDLE_SIZE: f64 = 7.0;
+
+/// Smallest and largest scale one drag of the corner handle gives, so
+/// strokes cannot shrink to nothing or grow without end by accident.
+const MIN_SCALE: f32 = 0.1;
+const MAX_SCALE: f32 = 10.0;
 
 /// How far the pen must move on a text box with the text tool before it
 /// moves the box instead of opening it for editing, in points.
@@ -137,7 +147,7 @@ const TEXT_RESIZE_STRIP: f32 = 10.0;
 mod imp {
     use std::cell::{Cell, OnceCell, RefCell};
 
-    use kritzel_core::{Brush, Document, PageSize, Stroke, StrokePoint, TextBox};
+    use kritzel_core::{Brush, Document, PageSize, Stroke, StrokePoint, TextBox, Transform};
     use kritzel_ink::Bounds;
 
     use super::*;
@@ -173,10 +183,9 @@ mod imp {
         cursor_for: Option<(Tool, Pen, f64)>,
         /// While the lasso is drawn: its points, in points on the page.
         pub(super) lasso: Option<Vec<(f32, f32)>>,
-        /// Indices of the strokes the lasso selected.
-        pub(super) selection: Vec<usize>,
-        /// While the selection is dragged: where the drag started and how
-        /// far it has moved, in points on the page.
+        /// What the lasso selected.
+        pub(super) selection: Selection,
+        /// While the selection is moved or resized by a handle.
         drag: Option<Drag>,
         /// The text box being edited, if any.
         editor: Option<TextEditor>,
@@ -283,10 +292,60 @@ mod imp {
         }
     }
 
+    /// What the lasso selected on the page.
+    #[derive(Debug, Clone, Default)]
+    pub(super) struct Selection {
+        /// Indices of the selected strokes.
+        strokes: Vec<usize>,
+        /// Indices of the selected text boxes.
+        texts: Vec<usize>,
+    }
+
+    impl Selection {
+        fn is_empty(&self) -> bool {
+            self.strokes.is_empty() && self.texts.is_empty()
+        }
+    }
+
+    /// The selection, held by one of its handles.
     #[derive(Debug, Clone, Copy)]
     struct Drag {
+        /// Where the pen came down, in points on the page.
         start: (f32, f32),
-        offset: (f32, f32),
+        /// The frame around the selection when the pen came down, without
+        /// padding, in points on the page.
+        frame: Bounds,
+        /// Whether the corner handle was taken, which resizes the
+        /// selection; the other handle moves it.
+        resize: bool,
+        /// What the drag does to the selection so far.
+        transform: Transform,
+    }
+
+    impl Drag {
+        /// Follows the pen to `point`. Resizing keeps the frame's
+        /// proportions: the corner follows the pen along the frame's
+        /// diagonal, while the opposite corner stays in place.
+        fn follow(&mut self, point: (f32, f32)) {
+            let (dx, dy) = (point.0 - self.start.0, point.1 - self.start.1);
+            if !self.resize {
+                self.transform = Transform::moving((dx, dy));
+                return;
+            }
+            let width = self.frame.max_x - self.frame.min_x;
+            let height = self.frame.max_y - self.frame.min_y;
+            let diagonal = width * width + height * height;
+            let scale = if diagonal > 0.0 {
+                1.0 + (dx * width + dy * height) / diagonal
+            } else {
+                1.0
+            };
+            self.transform = Transform {
+                about: (self.frame.min_x, self.frame.min_y),
+                scale: scale.clamp(MIN_SCALE, MAX_SCALE),
+                offset: (0.0, 0.0),
+            };
+        }
     }
 
     #[glib::object_subclass]
@@ -447,19 +506,26 @@ mod imp {
             let (Some(raster), Some(area)) = (&state.raster, state.area) else {
                 return;
             };
-            let offset = Self::lifted_offset(state);
+            let transform = Self::lifted_transform(state);
             let texture = state.texture.get_or_insert_with(|| texture_from(raster));
             let obj = self.obj();
             let bounds = graphene::Rect::new(0.0, 0.0, obj.width() as f32, obj.height() as f32);
             let zoom = self.notebook().zoom.get();
+            // Scales the lifted textures about the transform's point, then
+            // moves them, all in logical pixels of the widget.
+            let place = |snapshot: &gtk::Snapshot| {
+                let (about_x, about_y) = self.widget_point(transform.about);
+                let (dx, dy) = transform.offset;
+                snapshot.translate(&graphene::Point::new(
+                    (about_x + f64::from(dx) * zoom) as f32,
+                    (about_y + f64::from(dy) * zoom) as f32,
+                ));
+                snapshot.scale(transform.scale, transform.scale);
+                snapshot.translate(&graphene::Point::new(-about_x as f32, -about_y as f32));
+            };
             match &state.lifted {
                 None => snapshot.append_texture(texture, &area),
                 Some(lifted) => {
-                    let (dx, dy) = offset;
-                    let offset = graphene::Point::new(
-                        (f64::from(dx) * zoom) as f32,
-                        (f64::from(dy) * zoom) as f32,
-                    );
                     // Dragged beyond the edge, it does not cover the
                     // neighboring pages.
                     snapshot.push_clip(&bounds);
@@ -470,14 +536,14 @@ mod imp {
                             snapshot.append_texture(texture, &area);
                             snapshot.pop();
                             snapshot.save();
-                            snapshot.translate(&offset);
+                            place(snapshot);
                             snapshot.append_texture(highlights, &area);
                             snapshot.restore();
                             snapshot.pop();
                         }
                     }
                     snapshot.save();
-                    snapshot.translate(&offset);
+                    place(snapshot);
                     snapshot.append_texture(&lifted.ink, &area);
                     snapshot.restore();
                     snapshot.pop();
@@ -513,12 +579,21 @@ mod imp {
             }
             // Drawing into a snapshot cannot fail in a way we could handle.
             let _ = cr.stroke();
-            if let Some((x, y)) = frame.map(|frame| self.handle_center(frame)) {
+            if let Some(frame) = frame {
                 cr.set_dash(&[], 0.0);
+                cr.set_line_width(2.0);
+                let (x, y) = self.handle_center(frame);
                 cr.arc(x, y, HANDLE_RADIUS, 0.0, std::f64::consts::TAU);
+                let (x, y) = self.corner_handle_center(frame);
+                cr.new_sub_path();
+                cr.rectangle(
+                    x - CORNER_HANDLE_SIZE,
+                    y - CORNER_HANDLE_SIZE,
+                    2.0 * CORNER_HANDLE_SIZE,
+                    2.0 * CORNER_HANDLE_SIZE,
+                );
                 let _ = cr.fill_preserve();
                 cr.set_source_rgb(1.0, 1.0, 1.0);
-                cr.set_line_width(2.0);
                 let _ = cr.stroke();
             }
         }
@@ -560,7 +635,7 @@ mod imp {
                 // What is dragged is left out here and drawn by `lift`;
                 // the document changes only when the drag ends.
                 let dragged =
-                    |index: &usize| state.drag.is_some() && state.selection.contains(index);
+                    |index: &usize| state.drag.is_some() && state.selection.strokes.contains(index);
                 let kept = page
                     .strokes
                     .iter()
@@ -569,6 +644,12 @@ mod imp {
                     .map(|(_, stroke)| stroke);
                 let mut texts = page.texts.clone();
                 match (&state.text_drag, &state.editor) {
+                    _ if state.drag.is_some() => {
+                        texts = (page.texts.iter().enumerate())
+                            .filter(|(index, _)| !state.selection.texts.contains(index))
+                            .map(|(_, text)| text.clone())
+                            .collect();
+                    }
                     (Some(drag), _) if drag.moved() => {
                         texts.remove(drag.index);
                     }
@@ -601,13 +682,16 @@ mod imp {
             };
             let document = self.document().borrow();
             let page = &document.pages()[self.page_index.get()];
-            let strokes: Vec<&Stroke> = match state.drag {
-                Some(_) => state
-                    .selection
-                    .iter()
-                    .map(|&index| &page.strokes[index])
-                    .collect(),
-                None => Vec::new(),
+            let (strokes, mut texts): (Vec<&Stroke>, Vec<TextBox>) = match state.drag {
+                Some(_) => (
+                    (state.selection.strokes.iter())
+                        .map(|&index| &page.strokes[index])
+                        .collect(),
+                    (state.selection.texts.iter())
+                        .map(|&index| page.texts[index].clone())
+                        .collect(),
+                ),
+                None => (Vec::new(), Vec::new()),
             };
             // A box that changes its width is laid out anew for every
             // motion, at its place; a moved box keeps its layout.
@@ -619,7 +703,8 @@ mod imp {
                     true => drag.result(),
                     false => drag.text.clone(),
                 });
-            if strokes.is_empty() && text.is_none() {
+            texts.extend(text);
+            if strokes.is_empty() && texts.is_empty() {
                 return;
             }
             let (highlights, ink): (Vec<&Stroke>, Vec<&Stroke>) = strokes
@@ -631,22 +716,22 @@ mod imp {
                 texture_from(&highlight_raster)
             });
             let mut ink_raster = raster.blank_like();
-            ink_raster.draw_layers(document.layers(), ink, &text);
+            ink_raster.draw_layers(document.layers(), ink, &texts);
             state.lifted = Some(Lifted {
                 highlights,
                 ink: texture_from(&ink_raster),
             });
         }
 
-        /// How far what is lifted has moved since the drag started, in
-        /// points on the page.
-        fn lifted_offset(state: &State) -> (f32, f32) {
+        /// How what is lifted has been moved or resized since the drag
+        /// started, in points on the page.
+        fn lifted_transform(state: &State) -> Transform {
             if let Some(drag) = &state.drag {
-                return drag.offset;
+                return drag.transform;
             }
             match &state.text_drag {
-                Some(drag) if !drag.resize => drag.offset,
-                _ => (0.0, 0.0),
+                Some(drag) if !drag.resize => Transform::moving(drag.offset),
+                _ => Transform::moving((0.0, 0.0)),
             }
         }
 
@@ -795,25 +880,21 @@ mod imp {
         }
 
         /// The frame around the selection, in points on the page, moved
-        /// along while it is dragged. `None` without a selection.
+        /// and resized along while it is dragged. `None` without a
+        /// selection.
         fn selection_bounds_in(&self, state: &State) -> Option<Bounds> {
-            if state.selection.is_empty() {
-                return None;
+            if let Some(drag) = &state.drag {
+                return Some(drag.frame.transformed(&drag.transform));
             }
             let document = self.document().borrow();
             let page = &document.pages()[self.page_index.get()];
-            let mut bounds =
-                kritzel_ink::bounds(state.selection.iter().map(|&index| &page.strokes[index]))?;
-            if let Some(Drag {
-                offset: (dx, dy), ..
-            }) = state.drag
-            {
-                bounds.min_x += dx;
-                bounds.max_x += dx;
-                bounds.min_y += dy;
-                bounds.max_y += dy;
-            }
-            Some(bounds)
+            kritzel_ink::content_bounds(
+                (state.selection.strokes.iter()).map(|&index| &page.strokes[index]),
+                (state.selection.texts.iter()).map(|&index| {
+                    let text = &page.texts[index];
+                    (text, text_height(text))
+                }),
+            )
         }
 
         /// See `Canvas::is_laid_out`.
@@ -858,6 +939,14 @@ mod imp {
                 bottom + SELECTION_PADDING + HANDLE_GAP
             };
             (x, y)
+        }
+
+        /// Where the handle that resizes a selection with `bounds` (in
+        /// points) sits, in logical pixels: on the lower right corner of
+        /// its frame.
+        fn corner_handle_center(&self, bounds: Bounds) -> (f64, f64) {
+            let (right, bottom) = self.widget_point((bounds.max_x, bounds.max_y));
+            (right + SELECTION_PADDING, bottom + SELECTION_PADDING)
         }
 
         fn page_size(&self) -> PageSize {
@@ -930,7 +1019,7 @@ mod imp {
             {
                 let mut state = self.state.borrow_mut();
                 if let Some(drag) = &mut state.drag {
-                    drag.offset = (point.0 - drag.start.0, point.1 - drag.start.1);
+                    drag.follow(point);
                     drop(state);
                     self.obj().queue_draw();
                     return;
@@ -974,7 +1063,7 @@ mod imp {
             if let Some(erased) = erased {
                 self.document()
                     .borrow_mut()
-                    .remove_strokes(self.page_index.get(), &erased);
+                    .remove_items(self.page_index.get(), &erased, &[]);
                 self.notebook()
                     .changed(Changed::Page(self.page_index.get()));
                 self.redraw();
@@ -1147,7 +1236,7 @@ mod imp {
             let page = self.page_index.get();
             self.document()
                 .borrow_mut()
-                .remove_strokes(page, &selection);
+                .remove_items(page, &selection.strokes, &selection.texts);
             self.notebook().selection_changed(false);
             self.notebook().changed(Changed::Page(page));
             self.redraw();
@@ -1167,9 +1256,7 @@ mod imp {
                     if !document.layer_shown(text.layer) {
                         return false;
                     }
-                    let height = kritzel_text::box_height(&text.markdown, text.width, text.size);
-                    (text.x..=text.x + text.width).contains(&x)
-                        && (text.y..=text.y + height).contains(&y)
+                    text_bounds(text).contains(x, y)
                 });
                 let hit = hit.max_by_key(|(index, text)| (text.layer, *index));
                 if let Some((index, text)) = hit {
@@ -1291,21 +1378,27 @@ mod imp {
             self.redraw();
         }
 
-        /// With the lasso tool: a touch on the selection's handle starts
-        /// dragging it, anywhere else starts a new lasso.
+        /// With the lasso tool: a touch on one of the selection's handles
+        /// starts moving or resizing it, anywhere else starts a new lasso.
         fn lasso_down(&self, sample: &PenSample) {
             let point = self.page_point(sample);
-            let on_handle = {
+            let drag = {
                 let state = self.state.borrow();
-                self.selection_bounds_in(&state)
-                    .map(|bounds| self.handle_center(bounds))
-                    .is_some_and(|(x, y)| (sample.x - x).hypot(sample.y - y) <= HANDLE_REACH)
+                self.selection_bounds_in(&state).and_then(|frame| {
+                    let distance = |(x, y): (f64, f64)| (sample.x - x).hypot(sample.y - y);
+                    let to_move = distance(self.handle_center(frame));
+                    let to_resize = distance(self.corner_handle_center(frame));
+                    // The nearer handle wins where both are in reach.
+                    (to_move.min(to_resize) <= HANDLE_REACH).then_some(Drag {
+                        start: point,
+                        frame,
+                        resize: to_resize < to_move,
+                        transform: Transform::moving((0.0, 0.0)),
+                    })
+                })
             };
-            if on_handle {
-                self.state.borrow_mut().drag = Some(Drag {
-                    start: point,
-                    offset: (0.0, 0.0),
-                });
+            if drag.is_some() {
+                self.state.borrow_mut().drag = drag;
                 self.redraw();
                 return;
             }
@@ -1322,14 +1415,17 @@ mod imp {
                 (state.drag.take(), state.lasso.take())
             };
             let page = self.page_index.get();
-            if let Some(Drag {
-                offset: (dx, dy), ..
-            }) = drag
-            {
+            if let Some(drag) = drag {
                 let selection = self.state.borrow().selection.clone();
-                self.document()
-                    .borrow_mut()
-                    .move_strokes(page, &selection, dx, dy);
+                let (strokes, texts) = (&selection.strokes, &selection.texts);
+                let mut document = self.document().borrow_mut();
+                if drag.resize {
+                    document.scale_items(page, strokes, texts, drag.transform);
+                } else {
+                    let (dx, dy) = drag.transform.offset;
+                    document.move_items(page, strokes, texts, dx, dy);
+                }
+                drop(document);
                 self.notebook().changed(Changed::Page(page));
                 self.redraw();
                 return true;
@@ -1337,18 +1433,26 @@ mod imp {
             let Some(lasso) = lasso else {
                 return false;
             };
-            let selection: Vec<usize> = {
+            let selection = {
                 let document = self.document().borrow();
                 let on_current_layer = self.notebook().on_current_layer(&document);
-                document.pages()[page]
-                    .strokes
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, stroke)| {
-                        on_current_layer(stroke) && kritzel_ink::lasso_captures(stroke, &lasso)
-                    })
-                    .map(|(index, _)| index)
-                    .collect()
+                let page = &document.pages()[page];
+                Selection {
+                    strokes: (page.strokes.iter().enumerate())
+                        .filter(|(_, stroke)| {
+                            on_current_layer(stroke.layer)
+                                && kritzel_ink::lasso_captures(stroke, &lasso)
+                        })
+                        .map(|(index, _)| index)
+                        .collect(),
+                    texts: (page.texts.iter().enumerate())
+                        .filter(|(_, text)| {
+                            on_current_layer(text.layer)
+                                && kritzel_ink::lasso_captures_area(text_bounds(text), &lasso)
+                        })
+                        .map(|(index, _)| index)
+                        .collect(),
+                }
             };
             let selected = !selection.is_empty();
             self.state.borrow_mut().selection = selection;
@@ -1372,7 +1476,7 @@ mod imp {
                 let page = &document.pages()[self.page_index.get()];
                 let before = erased.len();
                 for (index, stroke) in page.strokes.iter().enumerate() {
-                    if on_current_layer(stroke)
+                    if on_current_layer(stroke.layer)
                         && !erased.contains(&index)
                         && kritzel_ink::hits(stroke, x, y, radius)
                     {
@@ -1442,6 +1546,21 @@ fn covers(document: &kritzel_core::Document, page: usize, layer: usize) -> bool 
     strokes
         .chain(page.texts.iter().map(|text| text.layer))
         .any(|other| other > layer && document.layer_shown(other))
+}
+
+/// How tall the text box is laid out, in points.
+fn text_height(text: &kritzel_core::TextBox) -> f32 {
+    kritzel_text::box_height(&text.markdown, text.width, text.size)
+}
+
+/// The rectangle the text box covers, in points on the page.
+fn text_bounds(text: &kritzel_core::TextBox) -> kritzel_ink::Bounds {
+    kritzel_ink::Bounds {
+        min_x: text.x,
+        min_y: text.y,
+        max_x: text.x + text.width,
+        max_y: text.y + text_height(text),
+    }
 }
 
 /// Copies the raster into a texture GTK can show.
