@@ -70,10 +70,23 @@ impl PdfFile {
     }
 
     /// The size of the page at `index` in points, as it is shown (with its
-    /// rotation applied). `None` if there is no such page.
+    /// rotation applied). A page longer than `PageSize::MAX_SIDE` is shrunk
+    /// to fit, keeping its shape. `None` if there is no such page, or its
+    /// size is not usable, such as a side of zero.
     pub fn page_size(&self, index: usize) -> Option<PageSize> {
         let (width, height) = self.pdf.pages().get(index)?.render_dimensions();
-        Some(PageSize { width, height })
+        let longest = width.max(height);
+        // The longest side becomes exactly the largest, so rounding cannot
+        // take it past.
+        let fit = |side: f32| match side == longest {
+            true => side.min(PageSize::MAX_SIDE),
+            false => side * (PageSize::MAX_SIDE / longest).min(1.0),
+        };
+        let size = PageSize {
+            width: fit(width),
+            height: fit(height),
+        };
+        size.is_valid().then_some(size)
     }
 
     /// Renders the page at `index` into `width` × `height` pixels on white.
@@ -157,6 +170,22 @@ pub(crate) mod tests {
             })
         );
         assert_eq!(pdf.page_size(2), None);
+    }
+
+    #[test]
+    fn pages_longer_than_kritzel_allows_are_shrunk() {
+        let mut document = krilla::Document::new();
+        document
+            .start_page_with(PageSettings::from_wh(28_800.0, 100.0).unwrap())
+            .finish();
+        let pdf = PdfFile::open(&document.finish().unwrap()).unwrap();
+        assert_eq!(
+            pdf.page_size(0),
+            Some(PageSize {
+                width: PageSize::MAX_SIDE,
+                height: 50.0
+            })
+        );
     }
 
     #[test]

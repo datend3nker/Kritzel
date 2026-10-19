@@ -1255,7 +1255,15 @@ mod imp {
             };
             // A size typed into the field counts even without Enter.
             editor.size.update();
-            let typed = editor.typed();
+            let mut typed = editor.typed();
+            // Longer text would make the notebook impossible to open again.
+            if typed.markdown.len() > TextBox::MAX_LENGTH {
+                let end = typed.markdown.floor_char_boundary(TextBox::MAX_LENGTH);
+                typed.markdown.truncate(end);
+                // Translators: shown when a text box holds more than 1 MiB.
+                let message = gettextrs::gettext("The text was too long and was shortened");
+                self.notebook().toast(&message);
+            }
             if typed.size != editor.text.size {
                 // New boxes take the size chosen last.
                 self.notebook().text_size.set(typed.size);
@@ -1468,8 +1476,8 @@ mod tests {
     #[test]
     fn only_shown_content_above_covers_new_ink() {
         let mut document = Document::new(PageSize::A4);
-        document.add_layer();
-        document.add_layer();
+        document.add_layer().unwrap();
+        document.add_layer().unwrap();
         let mut stroke = Stroke::new(2.0, Color::BLACK);
         stroke.layer = 1;
         document.add_stroke(0, stroke);

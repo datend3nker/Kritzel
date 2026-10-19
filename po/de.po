@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-17 02:40+0200\n"
+"POT-Creation-Date: 2026-10-19 09:34+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -16,6 +16,11 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. Translators: shown when a text box holds more than 1 MiB.
+#: crates/app-gtk/src/canvas.rs
+msgid "The text was too long and was shortened"
+msgstr "Der Text war zu lang und wurde gekürzt"
 
 #. Translators: the top folder of the library, shown as its title.
 #: crates/app-gtk/src/folder_tree.rs crates/app-gtk/src/library.rs
@@ -201,6 +206,13 @@ msgstr "PDF importieren"
 #: crates/app-gtk/src/library.rs
 msgid "Could not read “{name}”"
 msgstr "„{name}“ konnte nicht gelesen werden"
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "Some pages of “{name}” have no usable size and were left out"
+msgstr ""
+"Einige Seiten von „{name}“ haben keine verwendbare Größe und wurden "
+"weggelassen"
 
 #: crates/app-gtk/src/library.rs
 msgid "Rnote Files"
@@ -443,6 +455,7 @@ msgstr "Textgröße"
 msgid "Size"
 msgstr "Größe"
 
+#. Translators: {name} is the name of a notebook.
 #: crates/app-gtk/src/notebook.rs
 msgid "Could not save “{name}”"
 msgstr "„{name}“ konnte nicht gespeichert werden"

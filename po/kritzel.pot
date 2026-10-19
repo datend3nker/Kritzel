@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-17 02:40+0200\n"
+"POT-Creation-Date: 2026-10-19 09:34+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,6 +16,11 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+
+#. Translators: shown when a text box holds more than 1 MiB.
+#: crates/app-gtk/src/canvas.rs
+msgid "The text was too long and was shortened"
+msgstr ""
 
 #. Translators: the top folder of the library, shown as its title.
 #: crates/app-gtk/src/folder_tree.rs crates/app-gtk/src/library.rs
@@ -200,6 +205,11 @@ msgstr ""
 #. Translators: {name} is the name of an Rnote file.
 #: crates/app-gtk/src/library.rs
 msgid "Could not read “{name}”"
+msgstr ""
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "Some pages of “{name}” have no usable size and were left out"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs
@@ -440,6 +450,7 @@ msgstr ""
 msgid "Size"
 msgstr ""
 
+#. Translators: {name} is the name of a notebook.
 #: crates/app-gtk/src/notebook.rs
 msgid "Could not save “{name}”"
 msgstr ""

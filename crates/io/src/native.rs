@@ -43,9 +43,6 @@ const MAX_PDF_SIZE: u64 = 1024 * 1024 * 1024;
 /// Most attached PDFs a notebook may have.
 const MAX_PDFS: u32 = 256;
 
-/// Longest text of a text box that is read, in bytes.
-const MAX_TEXT_LENGTH: usize = 1024 * 1024;
-
 /// Why a file could not be opened.
 #[derive(Debug)]
 pub enum LoadError {
@@ -111,9 +108,6 @@ pub(crate) struct FileLayer {
     visible: bool,
 }
 
-/// Most layers a notebook may have; more mean a broken file.
-const MAX_LAYERS: usize = 1024;
-
 pub(crate) fn layer_to_file(layer: &Layer) -> FileLayer {
     FileLayer {
         name: layer.name.clone(),
@@ -123,7 +117,11 @@ pub(crate) fn layer_to_file(layer: &Layer) -> FileLayer {
 
 /// The layer, or `None` if its name is too long.
 pub(crate) fn layer_from_file(file: FileLayer) -> Option<Layer> {
-    if file.name.as_ref().is_some_and(|name| name.len() > 1024) {
+    if file
+        .name
+        .as_ref()
+        .is_some_and(|name| name.len() > Layer::MAX_NAME_LENGTH)
+    {
         return None;
     }
     Some(Layer {
@@ -486,7 +484,7 @@ fn from_file(file: FileDocument, pdfs: Vec<Arc<[u8]>>) -> Result<Document, LoadE
     if file.layers.is_empty() {
         return Ok(document);
     }
-    if file.layers.len() > MAX_LAYERS {
+    if file.layers.len() > Document::MAX_LAYERS {
         return Err(damaged("too many layers"));
     }
     let layers = file
@@ -508,7 +506,7 @@ pub(crate) fn page_from_file(file_page: FilePage) -> Option<Page> {
         height: file_page.height,
     };
     let (x, y) = file_page.origin;
-    if !is_valid_page_size(size) || !x.is_finite() || !y.is_finite() {
+    if !size.is_valid() || !x.is_finite() || !y.is_finite() {
         return None;
     }
     let mut page = Page::new(size);
@@ -534,11 +532,6 @@ pub(crate) fn page_from_file(file_page: FilePage) -> Option<Page> {
 }
 
 /// Whether both sides are positive numbers up to the largest page side.
-pub(crate) fn is_valid_page_size(size: PageSize) -> bool {
-    let valid_side = |side: f32| side.is_finite() && side > 0.0 && side <= PageSize::MAX_SIDE;
-    valid_side(size.width) && valid_side(size.height)
-}
-
 pub(crate) fn paper_from_file(paper: FilePaper) -> Paper {
     match paper {
         FilePaper::Blank => Paper::Blank,
@@ -553,28 +546,42 @@ pub(crate) fn paper_from_file(paper: FilePaper) -> Paper {
 
 /// The text box, or `None` if a number is not usable or the text too long.
 pub(crate) fn text_from_file(file: FileText) -> Option<TextBox> {
-    let valid = file.x.is_finite()
-        && file.y.is_finite()
-        && file.width.is_finite()
-        && file.width > 0.0
-        && TextBox::SIZES.contains(&file.size)
-        && file.markdown.len() <= MAX_TEXT_LENGTH
-        && (file.layer as usize) < MAX_LAYERS;
-    valid.then_some(TextBox {
+    let text = TextBox {
         x: file.x,
         y: file.y,
         width: file.width,
         size: file.size,
         markdown: file.markdown,
         layer: file.layer as usize,
-    })
+    };
+    is_valid_text(&text).then_some(text)
+}
+
+/// Whether loading would keep `text`. Imports check with it, so they never
+/// make a file that cannot be opened again.
+pub(crate) fn is_valid_text(text: &TextBox) -> bool {
+    text.x.is_finite()
+        && text.y.is_finite()
+        && text.width.is_finite()
+        && text.width > 0.0
+        && TextBox::SIZES.contains(&text.size)
+        && text.markdown.len() <= TextBox::MAX_LENGTH
+        && text.layer < Document::MAX_LAYERS
+}
+
+/// Whether loading would keep `stroke`, like `is_valid_text`.
+pub(crate) fn is_valid_stroke(stroke: &Stroke) -> bool {
+    stroke.width.is_finite()
+        && stroke.width >= 0.0
+        && stroke.layer < Document::MAX_LAYERS
+        && stroke
+            .points
+            .iter()
+            .all(|point| point.x.is_finite() && point.y.is_finite() && point.pressure.is_finite())
 }
 
 /// The stroke, or `None` if a number is not finite or out of range.
 pub(crate) fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
-    if !file.width.is_finite() || file.width < 0.0 || file.layer as usize >= MAX_LAYERS {
-        return None;
-    }
     let [red, green, blue] = file.color;
     let mut stroke = Stroke::new(file.width, Color::rgb(red, green, blue));
     stroke.brush = match file.brush {
@@ -584,17 +591,15 @@ pub(crate) fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
     stroke.started_at_ms = file.started_at_ms;
     stroke.layer = file.layer as usize;
     for (x, y, pressure, time_ms) in file.points {
-        if !(x.is_finite() && y.is_finite() && pressure.is_finite()) {
-            return None;
-        }
         stroke.push(StrokePoint {
             x,
             y,
+            // NaN stays NaN, which `is_valid_stroke` turns away.
             pressure: pressure.clamp(0.0, 1.0),
             time_ms,
         });
     }
-    Some(stroke)
+    is_valid_stroke(&stroke).then_some(stroke)
 }
 
 #[cfg(test)]
@@ -849,7 +854,7 @@ mod tests {
         let dir = TestDir::new("layers");
         let path = dir.0.join("layers.kritzel");
         let mut document = sample_document();
-        let top = document.add_layer();
+        let top = document.add_layer().unwrap();
         document.set_layer(
             top,
             Layer {

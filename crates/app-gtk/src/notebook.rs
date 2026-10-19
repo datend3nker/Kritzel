@@ -349,17 +349,21 @@ impl Notebook {
         }
     }
 
+    /// Shows `message` to the user for a moment.
+    pub fn toast(&self, message: &str) {
+        if let Some(toasts) = self.toasts.upgrade() {
+            toasts.add_toast(adw::Toast::new(message));
+        }
+    }
+
     /// Tells the user that saving failed, and keeps the changes marked as
     /// unsaved so the next change tries again.
     fn save_failed(&self, error: &std::io::Error) {
         glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
         self.unsaved.set(true);
-        if let Some(toasts) = self.toasts.upgrade() {
-            // Translators: {name} is the name of a notebook.
-            let message =
-                gettext("Could not save “{name}”").replace("{name}", &file_title(&self.path));
-            toasts.add_toast(adw::Toast::new(&message));
-        }
+        // Translators: {name} is the name of a notebook.
+        let message = gettext("Could not save “{name}”").replace("{name}", &file_title(&self.path));
+        self.toast(&message);
     }
 
     /// Makes `canvas` the page with the selection, and clears the selection
@@ -1208,8 +1212,8 @@ mod tests {
             width: 100.0,
             height: 100.0,
         });
-        document.add_layer();
-        document.add_layer();
+        document.add_layer().unwrap();
+        document.add_layer().unwrap();
         let hidden = Layer {
             visible: false,
             ..Layer::default()
@@ -1232,8 +1236,8 @@ mod tests {
             width: 100.0,
             height: 100.0,
         });
-        document.add_layer();
-        document.add_layer();
+        document.add_layer().unwrap();
+        document.add_layer().unwrap();
         // Ink goes on layer 2. Removing layer 0 moves it to 1, and undo
         // moves it back.
         assert!(document.remove_layer(0));
@@ -1241,7 +1245,7 @@ mod tests {
         assert_eq!(document.undo(), Some(Changed::LayerAdded(0)));
         assert_eq!(layer_after(&document, 1, Changed::LayerAdded(0)), Some(2));
         // Undoing the layer the ink goes on picks the topmost one left.
-        document.add_layer();
+        document.add_layer().unwrap();
         assert_eq!(document.undo(), Some(Changed::LayerRemoved(3)));
         assert_eq!(layer_after(&document, 3, Changed::LayerRemoved(3)), Some(2));
         // Swapped, it moves along.

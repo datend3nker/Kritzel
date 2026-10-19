@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn hidden_layers_are_left_out() {
         let mut document = sample_document();
-        let hidden = document.add_layer();
+        let hidden = document.add_layer().unwrap();
         document.set_layer(
             hidden,
             kritzel_core::Layer {

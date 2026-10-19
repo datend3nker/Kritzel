@@ -400,7 +400,7 @@ fn step_from_file(file: FileStep) -> Option<Step> {
             endless,
         } => {
             let size = PageSize { width, height };
-            if !native::is_valid_page_size(size) {
+            if !size.is_valid() {
                 return None;
             }
             Change::AddPage {
@@ -541,7 +541,7 @@ mod tests {
         document.remove_page(1);
         document.remove_text(0, 0);
         document.set_bookmark(0, true);
-        let layer = document.add_layer();
+        let layer = document.add_layer().unwrap();
         document.set_layer(
             layer,
             kritzel_core::Layer {

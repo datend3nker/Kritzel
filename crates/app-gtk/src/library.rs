@@ -700,7 +700,7 @@ impl Place {
                 return;
             }
         };
-        let pages = (0..pdf.page_count())
+        let pages: Vec<Page> = (0..pdf.page_count())
             .filter_map(|index| {
                 let mut page = Page::new(pdf.page_size(index)?);
                 page.background = Some(Background {
@@ -710,11 +710,18 @@ impl Place {
                 Some(page)
             })
             .collect();
+        // Pages without a usable size, such as one of zero width.
+        let left_out = pdf.page_count() - pages.len();
         let Some(document) = Document::from_parts(pages, vec![Arc::from(bytes)]) else {
             self.toast(&pdf_error_message(kritzel_pdf::OpenError::Empty, &name));
             return;
         };
         self.create_notebook_file(&name, document, vec![Some(pdf)]);
+        if left_out > 0 {
+            // Translators: {name} is the name of a PDF file.
+            let message = gettext("Some pages of “{name}” have no usable size and were left out");
+            self.toast(&message.replace("{name}", &name));
+        }
     }
 
     /// Asks for an Rnote file and imports it, see `import_rnote`.

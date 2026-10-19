@@ -31,6 +31,14 @@ impl PageSize {
     /// Longest side a page may have: the largest a PDF page may be (about
     /// 5 m). Endless pages stop growing there.
     pub const MAX_SIDE: f32 = 14_400.0;
+
+    /// Whether a page may have this size: both sides positive and at most
+    /// `MAX_SIDE`. Documents and files hold no other sizes.
+    pub fn is_valid(&self) -> bool {
+        [self.width, self.height]
+            .iter()
+            .all(|side| side.is_finite() && *side > 0.0 && *side <= Self::MAX_SIDE)
+    }
 }
 
 /// A page of a PDF file attached to the document, shown under everything on
@@ -67,6 +75,10 @@ impl TextBox {
 
     /// Smallest and largest text a text box may have, in points.
     pub const SIZES: std::ops::RangeInclusive<f32> = 4.0..=144.0;
+
+    /// Longest Markdown a text box may hold, in bytes. Files with longer
+    /// text are not loaded, so the app keeps text within it.
+    pub const MAX_LENGTH: usize = 1024 * 1024;
 }
 
 /// A layer of a document: a sheet across all pages that strokes and text
@@ -77,6 +89,18 @@ pub struct Layer {
     /// The name the user gave it; without one, the app numbers layers.
     pub name: Option<String>,
     pub visible: bool,
+}
+
+impl Layer {
+    /// Longest name a layer may have, in bytes. Files with longer names
+    /// are not loaded, so the app keeps names within it.
+    pub const MAX_NAME_LENGTH: usize = 1024;
+
+    fn is_valid(&self) -> bool {
+        self.name
+            .as_ref()
+            .is_none_or(|name| name.len() <= Self::MAX_NAME_LENGTH)
+    }
 }
 
 impl Default for Layer {
@@ -123,14 +147,6 @@ impl Page {
             bookmarked: false,
         }
     }
-}
-
-/// Whether a page may have this size: both sides positive and at most
-/// `PageSize::MAX_SIDE`.
-fn valid_size(size: &PageSize) -> bool {
-    [size.width, size.height]
-        .iter()
-        .all(|side| side.is_finite() && *side > 0.0 && *side <= PageSize::MAX_SIDE)
 }
 
 /// A notebook: a list of pages, and the history of changes to undo and redo.
@@ -291,14 +307,16 @@ impl Document {
     }
 
     /// Creates a document from pages and the PDF files their backgrounds
-    /// come from, with an empty history. Returns `None` without pages, or if
-    /// a background refers to a PDF that is not there.
+    /// come from, with an empty history. Returns `None` without pages, if
+    /// a page has a size that is not valid, or if a background refers to a
+    /// PDF that is not there.
     pub fn from_parts(pages: Vec<Page>, pdfs: Vec<Arc<[u8]>>) -> Option<Self> {
         let backgrounds_exist = pages
             .iter()
             .filter_map(|page| page.background)
             .all(|background| background.pdf < pdfs.len());
-        if pages.is_empty() || !backgrounds_exist {
+        let sizes_valid = pages.iter().all(|page| page.size.is_valid());
+        if pages.is_empty() || !backgrounds_exist || !sizes_valid {
             return None;
         }
         // Enough layers for what lies on the pages.
@@ -354,12 +372,19 @@ impl Document {
         shown(&self.layers, index)
     }
 
-    /// Adds an empty, visible layer on top and returns its index.
-    pub fn add_layer(&mut self) -> usize {
+    /// Most layers a document may have. Files with more are not loaded.
+    pub const MAX_LAYERS: usize = 1024;
+
+    /// Adds an empty, visible layer on top and returns its index, or
+    /// `None` if there are `MAX_LAYERS` already.
+    pub fn add_layer(&mut self) -> Option<usize> {
+        if self.layers.len() >= Self::MAX_LAYERS {
+            return None;
+        }
         self.record(Change::AddLayer {
             layer: Layer::default(),
         });
-        self.layers.len() - 1
+        Some(self.layers.len() - 1)
     }
 
     /// Whether nothing lies on the layer at `index`, on any page.
@@ -386,8 +411,10 @@ impl Document {
     /// Replaces the layer at `index` with `layer`: renames it, or shows or
     /// hides it. Does nothing if they are the same.
     ///
-    /// Panics if there is no such layer.
+    /// Panics if there is no such layer, or the name is longer than
+    /// `Layer::MAX_NAME_LENGTH`.
     pub fn set_layer(&mut self, index: usize, layer: Layer) {
+        assert!(layer.is_valid(), "layer name too long");
         let before = self.layers[index].clone();
         if before != layer {
             self.record(Change::SetLayer {
@@ -535,9 +562,11 @@ impl Document {
 
     /// Adds `text` to the page at `page` and returns its index.
     ///
-    /// Panics if there is no such page.
+    /// Panics if there is no such page, or the text is longer than
+    /// `TextBox::MAX_LENGTH`.
     pub fn add_text(&mut self, page: usize, text: TextBox) -> usize {
         assert!(page < self.pages.len(), "no page {page}");
+        assert!(text.markdown.len() <= TextBox::MAX_LENGTH, "text too long");
         self.record(Change::AddText { page, text });
         self.pages[page].texts.len() - 1
     }
@@ -545,8 +574,10 @@ impl Document {
     /// Replaces the text box at `index` on the page at `page` with `text`,
     /// as one change. Does nothing if they are the same.
     ///
-    /// Panics if there is no such page or text box.
+    /// Panics if there is no such page or text box, or the text is longer
+    /// than `TextBox::MAX_LENGTH`.
     pub fn set_text(&mut self, page: usize, index: usize, text: TextBox) {
+        assert!(text.markdown.len() <= TextBox::MAX_LENGTH, "text too long");
         let before = self.pages[page].texts[index].clone();
         if before != text {
             self.record(Change::EditText {
@@ -566,7 +597,7 @@ impl Document {
     /// Panics if there is no such page.
     pub fn set_extent(&mut self, page: usize, origin: (f32, f32), size: PageSize) -> bool {
         let page = &mut self.pages[page];
-        let valid = origin.0.is_finite() && origin.1.is_finite() && valid_size(&size);
+        let valid = origin.0.is_finite() && origin.1.is_finite() && size.is_valid();
         if !page.endless || !valid || (page.origin, page.size) == (origin, size) {
             return false;
         }
@@ -658,11 +689,11 @@ impl Document {
         let stroke_count = |index: usize| page(index).map_or(0, |page| page.strokes.len());
         let text_count = |index: usize| page(index).map_or(0, |page| page.texts.len());
         match change {
-            Change::AddPage { size, .. } => valid_size(size),
+            Change::AddPage { size, .. } => size.is_valid(),
             Change::RemovePage { index, page } => {
                 *index < page_count
                     && page_count > 1
-                    && valid_size(&page.size)
+                    && page.size.is_valid()
                     && page.origin.0.is_finite()
                     && page.origin.1.is_finite()
                     && page
@@ -682,11 +713,11 @@ impl Document {
                 *index < page_count && text.layer < self.layers.len()
             }
             Change::SetBookmark { page: index, .. } => *index < page_count,
-            Change::AddLayer { .. } => true,
+            Change::AddLayer { layer } => self.layers.len() < Self::MAX_LAYERS && layer.is_valid(),
             Change::RemoveLayer { index, .. } => {
                 self.layers.len() > 1 && *index < self.layers.len() && self.layer_is_empty(*index)
             }
-            Change::SetLayer { index, .. } => *index < self.layers.len(),
+            Change::SetLayer { index, after, .. } => *index < self.layers.len() && after.is_valid(),
             Change::SwapLayers { lower } => lower + 1 < self.layers.len(),
             Change::RemoveStrokes { page, removed } => {
                 // Removed back to front, each index in the document before.
@@ -979,7 +1010,7 @@ mod tests {
     #[test]
     fn layers_can_be_added_changed_and_removed() {
         let mut document = Document::new(PageSize::A4);
-        let top = document.add_layer();
+        let top = document.add_layer().unwrap();
         assert_eq!(top, 1);
         let mut stroke = stroke_down_to(100.0);
         stroke.layer = 1;
@@ -1002,7 +1033,7 @@ mod tests {
 
         // Removing an empty layer below moves the ink down with its layer.
         let mut document = Document::new(PageSize::A4);
-        document.add_layer();
+        document.add_layer().unwrap();
         let mut stroke = stroke_down_to(100.0);
         stroke.layer = 1;
         document.add_stroke(0, stroke);
@@ -1017,7 +1048,7 @@ mod tests {
     #[test]
     fn swapping_layers_takes_along_what_lies_on_them() {
         let mut document = Document::new(PageSize::A4);
-        document.add_layer();
+        document.add_layer().unwrap();
         document.set_layer(
             1,
             Layer {
@@ -1038,7 +1069,7 @@ mod tests {
     #[test]
     fn undo_and_redo_a_layer() {
         let mut document = Document::new(PageSize::A4);
-        document.add_layer();
+        document.add_layer().unwrap();
         assert_eq!(document.undo(), Some(Changed::LayerRemoved(1)));
         assert_eq!(document.redo(), Some(Changed::LayerAdded(1)));
     }
@@ -1288,7 +1319,7 @@ mod tests {
     #[test]
     fn a_copy_without_history_keeps_the_layers() {
         let mut document = Document::new(PageSize::A4);
-        let layer = document.add_layer();
+        let layer = document.add_layer().unwrap();
         let hidden = Layer {
             name: Some("Sketch".to_owned()),
             visible: false,
@@ -1298,6 +1329,46 @@ mod tests {
         assert_eq!(copy.layers(), [Layer::default(), hidden]);
         assert_eq!(copy.pages(), document.pages());
         assert!(!copy.can_undo());
+    }
+
+    #[test]
+    fn pages_of_a_size_that_is_not_valid_make_no_document() {
+        for size in [
+            PageSize {
+                width: 0.0,
+                height: 100.0,
+            },
+            PageSize {
+                width: PageSize::MAX_SIDE * 2.0,
+                height: 100.0,
+            },
+        ] {
+            assert!(Document::from_pages(vec![Page::new(size)]).is_none());
+        }
+    }
+
+    #[test]
+    fn layers_stop_at_the_most_a_file_may_hold() {
+        let mut document = Document::new(PageSize::A4);
+        while document.layers().len() < Document::MAX_LAYERS {
+            document.add_layer().unwrap();
+        }
+        assert_eq!(document.add_layer(), None);
+    }
+
+    #[test]
+    fn a_step_with_a_layer_name_too_long_does_not_fit() {
+        let mut document = Document::new(PageSize::A4);
+        let long = Layer {
+            name: Some("x".repeat(Layer::MAX_NAME_LENGTH + 1)),
+            visible: true,
+        };
+        let step = Step::Change(Change::SetLayer {
+            index: 0,
+            before: Layer::default(),
+            after: long,
+        });
+        assert!(document.replay(step).is_err());
     }
 
     #[test]
