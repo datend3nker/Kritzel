@@ -1150,7 +1150,7 @@ mod imp {
         fn text_down(&self, sample: &PenSample) {
             self.close_editor();
             let (x, y) = self.page_point(sample);
-            let (index, text) = {
+            let new = {
                 let document = self.document().borrow();
                 let page = &document.pages()[self.page_index.get()];
                 // The box on top: on the highest layer, and of those the
@@ -1176,23 +1176,17 @@ mod imp {
                     });
                     return;
                 }
-                match hit {
-                    Some((index, text)) => (Some(index), text.clone()),
-                    None => {
-                        let room = page.origin.0 + page.size.width - x - TEXT_BOX_MARGIN;
-                        let new = TextBox {
-                            x,
-                            y,
-                            width: room.clamp(MIN_TEXT_BOX_WIDTH, TEXT_BOX_WIDTH),
-                            size: self.notebook().text_size.get(),
-                            markdown: String::new(),
-                            layer: self.notebook().layer.get(),
-                        };
-                        (None, new)
-                    }
+                let room = page.origin.0 + page.size.width - x - TEXT_BOX_MARGIN;
+                TextBox {
+                    x,
+                    y,
+                    width: room.clamp(MIN_TEXT_BOX_WIDTH, TEXT_BOX_WIDTH),
+                    size: self.notebook().text_size.get(),
+                    markdown: String::new(),
+                    layer: self.notebook().layer.get(),
                 }
             };
-            self.open_editor(index, text);
+            self.open_editor(None, new);
         }
 
         fn open_editor(&self, index: Option<usize>, text: TextBox) {
