@@ -33,7 +33,12 @@ fn main() -> glib::ExitCode {
     init_translations();
 
     let app = adw::Application::builder().application_id(APP_ID).build();
-    app.connect_startup(|_| install_css());
+    app.connect_startup(|_| {
+        install_css();
+        // Installed by packages, see `data/`; without it GTK falls back to
+        // a generic icon.
+        gtk::Window::set_default_icon_name(APP_ID);
+    });
     app.connect_activate(build_window);
     app.run()
 }

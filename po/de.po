@@ -1,0 +1,359 @@
+# German translation of Kritzel.
+# Copyright (C) 2026 The Kritzel contributors
+# This file is distributed under the same license as the Kritzel package.
+# Translated with AI assistance; to be reviewed by a native speaker.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Kritzel\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-10-13 23:30+0200\n"
+"PO-Revision-Date: 2026-10-13 23:25+0200\n"
+"Last-Translator: Automatically generated\n"
+"Language-Team: none\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: crates/app-gtk/src/library.rs
+msgid "New Notebook"
+msgstr "Neues Notizbuch"
+
+#. Translators: the name of a new folder in the library.
+#: crates/app-gtk/src/library.rs
+msgid "New Folder"
+msgstr "Neuer Ordner"
+
+#: crates/app-gtk/src/library.rs
+msgid "Import PDF…"
+msgstr "PDF importieren …"
+
+#: crates/app-gtk/src/library.rs
+msgid "New"
+msgstr "Neu"
+
+#: crates/app-gtk/src/library.rs
+msgid "Could Not Open Folder"
+msgstr "Ordner konnte nicht geöffnet werden"
+
+#: crates/app-gtk/src/library.rs
+msgid "No Notebooks Yet"
+msgstr "Noch keine Notizbücher"
+
+#: crates/app-gtk/src/library.rs
+msgid "Create a new notebook to start writing."
+msgstr "Erstellen Sie ein neues Notizbuch, um mit dem Schreiben zu beginnen."
+
+#. Translators: the name of a new notebook, also its file name.
+#: crates/app-gtk/src/library.rs
+msgid "Untitled Notebook"
+msgstr "Unbenanntes Notizbuch"
+
+#: crates/app-gtk/src/library.rs
+msgid "Name"
+msgstr "Name"
+
+#: crates/app-gtk/src/library.rs
+msgid "Blank"
+msgstr "Blanko"
+
+#: crates/app-gtk/src/library.rs
+msgid "Lined"
+msgstr "Liniert"
+
+#: crates/app-gtk/src/library.rs
+msgid "Squared"
+msgstr "Kariert"
+
+#: crates/app-gtk/src/library.rs
+msgid "Dotted"
+msgstr "Gepunktet"
+
+#: crates/app-gtk/src/library.rs
+msgid "Paper"
+msgstr "Papier"
+
+#. Translators: the US paper size.
+#: crates/app-gtk/src/library.rs
+msgid "Letter"
+msgstr "US-Letter"
+
+#: crates/app-gtk/src/library.rs
+msgid "Page Size"
+msgstr "Seitengröße"
+
+#: crates/app-gtk/src/library.rs
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#: crates/app-gtk/src/library.rs
+msgid "Create"
+msgstr "Erstellen"
+
+#: crates/app-gtk/src/library.rs
+msgid "PDF Files"
+msgstr "PDF-Dateien"
+
+#: crates/app-gtk/src/library.rs
+msgid "Import PDF"
+msgstr "PDF importieren"
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "Could not read “{name}”"
+msgstr "„{name}“ konnte nicht gelesen werden"
+
+#: crates/app-gtk/src/library.rs
+msgid "Could not create a notebook"
+msgstr "Notizbuch konnte nicht erstellt werden"
+
+#: crates/app-gtk/src/library.rs
+msgid "Could not create a folder"
+msgstr "Ordner konnte nicht erstellt werden"
+
+#: crates/app-gtk/src/library.rs
+msgid "Rename"
+msgstr "Umbenennen"
+
+#: crates/app-gtk/src/library.rs
+msgid "Move To"
+msgstr "Verschieben nach"
+
+#: crates/app-gtk/src/library.rs
+msgid "Move Here"
+msgstr "Hierher verschieben"
+
+#. Translators: {name} is the name of a folder or notebook.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” moved to the trash"
+msgstr "„{name}“ wurde in den Papierkorb verschoben"
+
+#. Translators: {name} is the name of a folder or notebook.
+#: crates/app-gtk/src/library.rs
+msgid "Could not move “{name}” to the trash"
+msgstr "„{name}“ konnte nicht in den Papierkorb verschoben werden"
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is not a Kritzel notebook"
+msgstr "„{name}“ ist kein Kritzel-Notizbuch"
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” needs a newer version of Kritzel"
+msgstr "„{name}“ benötigt eine neuere Version von Kritzel"
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is damaged and cannot be opened"
+msgstr "„{name}“ ist beschädigt und kann nicht geöffnet werden"
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "Could not open “{name}”"
+msgstr "„{name}“ konnte nicht geöffnet werden"
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is not a PDF file or is damaged"
+msgstr "„{name}“ ist keine PDF-Datei oder beschädigt"
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is protected and cannot be opened"
+msgstr "„{name}“ ist geschützt und kann nicht geöffnet werden"
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” has no pages"
+msgstr "„{name}“ hat keine Seiten"
+
+#. Translators: {name} is the name of a folder or notebook.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” already exists here"
+msgstr "„{name}“ existiert hier bereits"
+
+#. Translators: {name} is what the user typed as a new name.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” cannot be used here"
+msgstr "„{name}“ kann hier nicht verwendet werden"
+
+#. Translators: {name} is the name of a folder or notebook.
+#: crates/app-gtk/src/library.rs
+msgid "Could not change “{name}”"
+msgstr "„{name}“ konnte nicht geändert werden"
+
+#: crates/app-gtk/src/library.rs
+msgid "Rename…"
+msgstr "Umbenennen …"
+
+#: crates/app-gtk/src/library.rs
+msgid "Move To…"
+msgstr "Verschieben nach …"
+
+#: crates/app-gtk/src/library.rs
+msgid "Move to Trash"
+msgstr "In den Papierkorb verschieben"
+
+#: crates/app-gtk/src/library.rs
+msgid "More"
+msgstr "Mehr"
+
+#. Translators: the top folder of the library, shown as its title.
+#: crates/app-gtk/src/main.rs
+msgid "Library"
+msgstr "Bibliothek"
+
+#. Translators: the name of the app, usually left untranslated.
+#: crates/app-gtk/src/main.rs data/io.github.datend3nker.Kritzel.desktop
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Kritzel"
+msgstr "Kritzel"
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/notebook.rs
+msgid "Could not save “{name}”"
+msgstr "„{name}“ konnte nicht gespeichert werden"
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Add Page"
+msgstr "Seite hinzufügen"
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Undo"
+msgstr "Rückgängig"
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Redo"
+msgstr "Wiederholen"
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Export as PDF…"
+msgstr "Als PDF exportieren …"
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Main Menu"
+msgstr "Hauptmenü"
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Show Pages"
+msgstr "Seiten anzeigen"
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Delete"
+msgstr "Löschen"
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Export as PDF"
+msgstr "Als PDF exportieren"
+
+#. Translators: {name} is the name of the exported PDF file.
+#: crates/app-gtk/src/notebook.rs
+msgid "Exported “{name}”"
+msgstr "„{name}“ wurde exportiert"
+
+#. Translators: {name} is the name of the PDF file to export to.
+#: crates/app-gtk/src/notebook.rs
+msgid "Could not export “{name}”"
+msgstr "„{name}“ konnte nicht exportiert werden"
+
+#. Translators: below the preview of a page; {number} is the page number.
+#: crates/app-gtk/src/sidebar.rs
+msgid "Page {number}"
+msgstr "Seite {number}"
+
+#. Translators: a pen color.
+#: crates/app-gtk/src/toolbar.rs
+msgid "Black"
+msgstr "Schwarz"
+
+#. Translators: a pen color.
+#: crates/app-gtk/src/toolbar.rs
+msgid "Blue"
+msgstr "Blau"
+
+#. Translators: a pen color.
+#: crates/app-gtk/src/toolbar.rs
+msgid "Red"
+msgstr "Rot"
+
+#. Translators: a pen width.
+#: crates/app-gtk/src/toolbar.rs
+msgid "Fine"
+msgstr "Fein"
+
+#. Translators: a pen width.
+#: crates/app-gtk/src/toolbar.rs
+msgid "Medium"
+msgstr "Mittel"
+
+#. Translators: a pen width.
+#: crates/app-gtk/src/toolbar.rs
+msgid "Thick"
+msgstr "Dick"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Pen"
+msgstr "Stift"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Highlighter"
+msgstr "Textmarker"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Eraser"
+msgstr "Radierer"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Lasso"
+msgstr "Lasso"
+
+#: data/io.github.datend3nker.Kritzel.desktop
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Write notes by hand with a pen"
+msgstr "Notizen von Hand mit einem Stift schreiben"
+
+#. Translators: search terms, separated and ended by semicolons. Do not translate or localize the semicolons.
+#: data/io.github.datend3nker.Kritzel.desktop
+msgid "notes;handwriting;notebook;pen;stylus;tablet;drawing;PDF;annotate;"
+msgstr "Notizen;Handschrift;Notizbuch;Stift;Eingabestift;Tablet;Zeichnen;PDF;Anmerkungen;notes;handwriting;notebook;pen;stylus;annotate;"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid ""
+"Kritzel is a notebook for pen tablets and pen displays. Write and draw by "
+"hand, with lines that follow the pressure of the pen."
+msgstr ""
+"Kritzel ist ein Notizbuch für Grafiktabletts und Stift-Displays. Schreiben "
+"und zeichnen Sie von Hand, mit Linien, die dem Druck des Stifts folgen."
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Keep notebooks in folders, as normal files you can back up and sync"
+msgstr ""
+"Notizbücher in Ordnern ablegen, als normale Dateien, die Sie sichern und "
+"synchronisieren können"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Write on blank, lined, squared or dotted paper"
+msgstr "Auf blankem, liniertem, kariertem oder gepunktetem Papier schreiben"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Highlight, erase, and move strokes with the lasso"
+msgstr "Markieren, radieren und Striche mit dem Lasso verschieben"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Import PDF files to write on them, and export notebooks as PDF"
+msgstr ""
+"PDF-Dateien importieren, um darauf zu schreiben, und Notizbücher als PDF "
+"exportieren"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Scroll and zoom with your fingers while the pen writes"
+msgstr "Mit den Fingern blättern und zoomen, während der Stift schreibt"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Kritzel is in early development. Its file format may still change."
+msgstr ""
+"Kritzel befindet sich in einer frühen Entwicklungsphase. Das Dateiformat "
+"kann sich noch ändern."

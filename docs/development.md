@@ -68,6 +68,22 @@ For frame times, use the GTK Inspector instead of a tool of our own: start
 Kritzel with `GTK_DEBUG=interactive` and turn on the frame rate display in
 the Inspector's *Visual* tab.
 
+## Flatpak
+
+To build and install Kritzel as a Flatpak, as users will get it:
+
+```sh
+sudo apt install flatpak-builder
+flatpak install --user flathub org.gnome.Sdk//50 org.freedesktop.Sdk.Extension.rust-stable//25.08
+flatpak-builder --user --install --force-clean build-flatpak \
+    build-aux/flatpak/io.github.datend3nker.Kritzel.yml
+flatpak run io.github.datend3nker.Kritzel
+```
+
+The manifest has not been tried yet, and the SDK versions above are
+assumptions to check against Flathub. It downloads crates while building;
+publishing on Flathub needs an offline build.
+
 ## Everyday commands
 
 ```sh

@@ -2,8 +2,9 @@
 
 Kritzel uses gettext, see
 [ADR 0004](../docs/decisions/0004-translations-with-gettext.md). This folder
-holds the template `kritzel.pot` with all English source strings, and one
-`<language>.po` file per translation, for example `de.po` for German.
+holds the template `kritzel.pot` with all English strings of the app, its
+desktop file and its AppStream metadata, and one `<language>.po` file per
+translation, for example `de.po` for German.
 
 You need the gettext tools (`sudo apt install gettext`). Run all commands from
 the repository root.
@@ -15,6 +16,9 @@ Start a new language from the template (here German):
 ```sh
 msginit --locale=de --input=po/kritzel.pot --output=po/de.po
 ```
+
+Then add the language code to `po/LINGUAS`, so the desktop file and the
+AppStream metadata in `data/` get the translation too.
 
 Edit the `.po` file with a text editor or a tool like Poedit. When the
 template has changed, bring an existing translation up to date:

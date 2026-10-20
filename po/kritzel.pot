@@ -1,14 +1,14 @@
 # SOME DESCRIPTIVE TITLE.
 # Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
-# This file is distributed under the same license as the Kritzel package.
+# This file is distributed under the same license as the PACKAGE package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: Kritzel\n"
-"Report-Msgid-Bugs-To: https://github.com/datend3nker/Kritzel/issues\n"
-"POT-Creation-Date: 2026-10-13 23:25+0200\n"
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-10-13 23:30+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -207,7 +207,8 @@ msgid "Library"
 msgstr ""
 
 #. Translators: the name of the app, usually left untranslated.
-#: crates/app-gtk/src/main.rs
+#: crates/app-gtk/src/main.rs data/io.github.datend3nker.Kritzel.desktop
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
 msgid "Kritzel"
 msgstr ""
 
@@ -307,4 +308,44 @@ msgstr ""
 
 #: crates/app-gtk/src/toolbar.rs
 msgid "Lasso"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.desktop
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Write notes by hand with a pen"
+msgstr ""
+
+#. Translators: search terms, separated and ended by semicolons. Do not translate or localize the semicolons.
+#: data/io.github.datend3nker.Kritzel.desktop
+msgid "notes;handwriting;notebook;pen;stylus;tablet;drawing;PDF;annotate;"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid ""
+"Kritzel is a notebook for pen tablets and pen displays. Write and draw by "
+"hand, with lines that follow the pressure of the pen."
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Keep notebooks in folders, as normal files you can back up and sync"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Write on blank, lined, squared or dotted paper"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Highlight, erase, and move strokes with the lasso"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Import PDF files to write on them, and export notebooks as PDF"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Scroll and zoom with your fingers while the pen writes"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Kritzel is in early development. Its file format may still change."
 msgstr ""
