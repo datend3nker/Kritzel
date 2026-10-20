@@ -8,13 +8,14 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use adw::gtk;
 use adw::gtk::{gdk, gio, glib};
 use adw::prelude::*;
 use gettextrs::gettext;
-use kritzel_core::{Document, PageSize, Paper};
+use kritzel_core::{Background, Document, Page, PageSize, Paper};
 use kritzel_io::native::LoadError;
 
 use crate::notebook;
@@ -68,6 +69,7 @@ pub fn page(
     let new_menu = gio::Menu::new();
     new_menu.append(Some(&gettext("New Notebook")), Some("library.new-notebook"));
     new_menu.append(Some(&gettext("New Folder")), Some("library.new-folder"));
+    new_menu.append(Some(&gettext("Import PDF…")), Some("library.import-pdf"));
     let new_button = gtk::MenuButton::builder()
         .icon_name("list-add-symbolic")
         .tooltip_text(gettext("New"))
@@ -177,6 +179,7 @@ impl Place {
         };
         add("new-notebook", false, |place, _| place.create_notebook());
         add("new-folder", false, |place, _| place.create_folder());
+        add("import-pdf", false, |place, _| place.ask_pdf_to_import());
         add("rename", true, |place, path| place.ask_new_name(path));
         add("move", true, |place, path| place.ask_target_folder(path));
         add("trash", true, |place, path| place.trash(path));
@@ -335,17 +338,88 @@ impl Place {
             }
             let paper = papers[paper.selected() as usize].1;
             let size = sizes[size.selected() as usize].1;
-            place.create_notebook_file(name.text().trim(), Document::with_paper(size, paper));
+            place.create_notebook_file(
+                name.text().trim(),
+                Document::with_paper(size, paper),
+                Vec::new(),
+            );
         });
         dialog.present();
     }
 
+    /// Asks for a PDF file and imports it, see `import_pdf`.
+    fn ask_pdf_to_import(self: &Rc<Self>) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some(&gettext("PDF Files")));
+        filter.add_mime_type("application/pdf");
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&filter);
+        let dialog = gtk::FileDialog::builder()
+            .title(gettext("Import PDF"))
+            .filters(&filters)
+            .modal(true)
+            .build();
+        let place = self.clone();
+        dialog.open(Some(&window), None::<&gio::Cancellable>, move |result| {
+            // Cancelling the dialog is an error too; there is nothing to do.
+            if let Some(path) = result.ok().and_then(|file| file.path()) {
+                place.import_pdf(&path);
+            }
+        });
+    }
+
+    /// Creates a notebook in this folder with one page for every page of the
+    /// PDF at `path`, each showing that page underneath, and opens it. The
+    /// notebook is named after the PDF and keeps a copy of it.
+    fn import_pdf(&self, path: &Path) {
+        let name = notebook::file_title(path);
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                glib::g_warning!("kritzel", "Could not read {}: {error}", path.display());
+                // Translators: {name} is the name of a PDF file.
+                self.toast(&gettext("Could not read “{name}”").replace("{name}", &name));
+                return;
+            }
+        };
+        let pdf = match kritzel_pdf::PdfFile::open(&bytes) {
+            Ok(pdf) => pdf,
+            Err(error) => {
+                self.toast(&pdf_error_message(error, &name));
+                return;
+            }
+        };
+        let pages = (0..pdf.page_count())
+            .filter_map(|index| {
+                let mut page = Page::new(pdf.page_size(index)?);
+                page.background = Some(Background {
+                    pdf: 0,
+                    page: index,
+                });
+                Some(page)
+            })
+            .collect();
+        let Some(document) = Document::from_parts(pages, vec![Arc::from(bytes)]) else {
+            self.toast(&pdf_error_message(kritzel_pdf::OpenError::Empty, &name));
+            return;
+        };
+        self.create_notebook_file(&name, document, vec![Some(pdf)]);
+    }
+
     /// Saves `document` as a new notebook named `name` in this folder, so it
-    /// exists as a file, and opens it.
-    fn create_notebook_file(&self, name: &str, document: Document) {
+    /// exists as a file, and opens it. `pdfs` are its attached PDFs, read.
+    fn create_notebook_file(
+        &self,
+        name: &str,
+        document: Document,
+        pdfs: Vec<Option<kritzel_pdf::PdfFile>>,
+    ) {
         let path = kritzel_io::new_notebook_path(&self.dir, name);
         let created = std::fs::create_dir_all(&self.dir)
-            .and_then(|()| notebook::save_with_preview(&document, &path));
+            .and_then(|()| notebook::save_with_preview(&document, &pdfs, &path));
         match created {
             Ok(()) => self.show_notebook(document, path),
             Err(error) => {
@@ -523,6 +597,19 @@ fn prefers_letter() -> bool {
         .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
         .unwrap_or_default();
     locale.contains("_US") || locale.contains("_CA")
+}
+
+/// What to tell the user when the PDF file `name` cannot be imported.
+fn pdf_error_message(error: kritzel_pdf::OpenError, name: &str) -> String {
+    let message = match error {
+        // Translators: {name} is the name of a PDF file.
+        kritzel_pdf::OpenError::Invalid => gettext("“{name}” is not a PDF file or is damaged"),
+        // Translators: {name} is the name of a PDF file.
+        kritzel_pdf::OpenError::Encrypted => gettext("“{name}” is protected and cannot be opened"),
+        // Translators: {name} is the name of a PDF file.
+        kritzel_pdf::OpenError::Empty => gettext("“{name}” has no pages"),
+    };
+    message.replace("{name}", name)
 }
 
 /// What to tell the user when renaming or moving to `name` failed.

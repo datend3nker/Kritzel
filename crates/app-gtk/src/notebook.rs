@@ -78,6 +78,9 @@ pub struct Notebook {
     selection_owner: RefCell<Option<glib::WeakRef<Canvas>>>,
     /// Called after every change to the document, see `connect_changed`.
     listeners: RefCell<Vec<Listener>>,
+    /// The attached PDF files of the document, read once when the notebook
+    /// opens; `None` for a file that could not be read.
+    pdfs: Vec<Option<kritzel_pdf::PdfFile>>,
     /// The notebook's file.
     path: PathBuf,
     /// Whether there are changes that are not saved yet.
@@ -102,7 +105,7 @@ impl Drop for Notebook {
             timer.remove();
         }
         if self.unsaved.get()
-            && let Err(error) = save_with_preview(&self.document.borrow(), &self.path)
+            && let Err(error) = save_with_preview(&self.document.borrow(), &self.pdfs, &self.path)
         {
             glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
         }
@@ -123,6 +126,16 @@ impl Notebook {
         }
         self.unsaved.set(true);
         self.schedule_save();
+    }
+
+    /// The attached PDF at `index`, if it could be read.
+    pub fn pdf(&self, index: usize) -> Option<&kritzel_pdf::PdfFile> {
+        self.pdfs.get(index)?.as_ref()
+    }
+
+    /// The attached PDFs, as for `draw_page`.
+    pub fn pdfs(&self) -> &[Option<kritzel_pdf::PdfFile>] {
+        &self.pdfs
     }
 
     /// Saves after `SAVE_DELAY`, unless a save is already scheduled.
@@ -151,7 +164,7 @@ impl Notebook {
         if !self.unsaved.get() {
             return;
         }
-        match save_with_preview(&self.document.borrow(), &self.path) {
+        match save_with_preview(&self.document.borrow(), &self.pdfs, &self.path) {
             Ok(()) => self.unsaved.set(false),
             Err(error) => {
                 glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
@@ -204,11 +217,42 @@ impl Notebook {
 }
 
 /// Saves `document` to `path`, with a preview of its first page for the
-/// library.
-pub fn save_with_preview(document: &Document, path: &std::path::Path) -> std::io::Result<()> {
-    let preview = kritzel_render::Raster::for_page(&document.pages()[0], FILE_PREVIEW_WIDTH)
-        .map(|raster| raster.encode_png());
+/// library. `pdfs` are the document's attached PDFs, as read by the
+/// notebook, for a first page with a PDF background.
+pub fn save_with_preview(
+    document: &Document,
+    pdfs: &[Option<kritzel_pdf::PdfFile>],
+    path: &std::path::Path,
+) -> std::io::Result<()> {
+    let preview =
+        draw_page(document, pdfs, 0, FILE_PREVIEW_WIDTH).map(|raster| raster.encode_png());
     kritzel_io::native::save(document, preview.as_deref(), path)
+}
+
+/// The page at `index` drawn `width` pixels wide, including its PDF
+/// background, for previews.
+pub fn draw_page(
+    document: &Document,
+    pdfs: &[Option<kritzel_pdf::PdfFile>],
+    index: usize,
+    width: u32,
+) -> Option<kritzel_render::Raster> {
+    let page = document.pages().get(index)?;
+    let background = page.background.and_then(|background| {
+        let pdf = pdfs.get(background.pdf)?.as_ref()?;
+        pdf.render_page(
+            background.page,
+            width,
+            kritzel_render::height_for(page.size, width),
+        )
+    });
+    kritzel_render::Raster::for_page(
+        page,
+        width,
+        background
+            .as_ref()
+            .map(|image| (image.pixels.as_slice(), image.width, image.height)),
+    )
 }
 
 /// The name of a notebook as shown to the user: its file name without the
@@ -223,6 +267,21 @@ pub fn file_title(path: &std::path::Path) -> String {
 /// Builds the view for `document`, which is saved to `path`. Problems with
 /// saving are shown in `toasts`.
 pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw::ToolbarView {
+    let pdfs = document
+        .pdfs()
+        .iter()
+        .map(|bytes| {
+            kritzel_pdf::PdfFile::open(bytes)
+                .inspect_err(|error| {
+                    glib::g_warning!(
+                        "kritzel",
+                        "Could not read a PDF in {}: {error:?}",
+                        path.display()
+                    );
+                })
+                .ok()
+        })
+        .collect();
     let notebook = Rc::new_cyclic(|weak_self| Notebook {
         document: RefCell::new(document),
         tool: Cell::new(Tool::Pen),
@@ -234,6 +293,7 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
         delete_action: gio::SimpleAction::new("delete-selection", None),
         selection_owner: RefCell::default(),
         listeners: RefCell::default(),
+        pdfs,
         path,
         unsaved: Cell::new(false),
         save_timer: RefCell::default(),
@@ -289,16 +349,41 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
         &gettext("Redo"),
         "notebook.redo",
     ));
+    let main_menu = gio::Menu::new();
+    main_menu.append(
+        Some(&gettext("Export as PDF…")),
+        Some("notebook.export-pdf"),
+    );
+    header_bar.pack_end(
+        &gtk::MenuButton::builder()
+            .icon_name("open-menu-symbolic")
+            .tooltip_text(gettext("Main Menu"))
+            .menu_model(&main_menu)
+            .build(),
+    );
     header_bar.pack_end(&add_page);
 
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header_bar);
-    add_history_actions(&notebook, &pages, &view);
+    add_actions(&notebook, &pages, &view);
     let scrolled = gtk::ScrolledWindow::builder()
         .child(&pages)
         .css_classes(["notebook-desk"])
         .build();
     add_zoom_controllers(&notebook, &pages, &scrolled);
+    // Pages with a PDF background render it when they come into view.
+    scrolled.vadjustment().connect_value_changed({
+        let pages = pages.clone();
+        move |_| {
+            let mut child = pages.first_child();
+            while let Some(widget) = child {
+                if let Some(canvas) = widget.downcast_ref::<Canvas>() {
+                    canvas.refresh_background();
+                }
+                child = widget.next_sibling();
+            }
+        }
+    });
     let content = gtk::Overlay::builder().child(&scrolled).build();
     content.add_overlay(&selection_bar(&notebook));
     if let Some(label) = &notebook.debug_overlay {
@@ -373,9 +458,9 @@ fn history_button(icon_name: &str, label: &str, action: &str) -> gtk::Button {
     button
 }
 
-/// Connects the undo and redo actions to the document and the pages, and
-/// adds their keyboard shortcuts to `view`.
-fn add_history_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::ToolbarView) {
+/// Connects the notebook's actions (undo, redo, delete, export) to the
+/// document and the pages, and adds their keyboard shortcuts to `view`.
+fn add_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::ToolbarView) {
     notebook.delete_action.connect_activate({
         let notebook = notebook.clone();
         move |_, _| {
@@ -412,6 +497,12 @@ fn add_history_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::To
     actions.add_action(&notebook.undo_action);
     actions.add_action(&notebook.redo_action);
     actions.add_action(&notebook.delete_action);
+    let export = gio::SimpleAction::new("export-pdf", None);
+    export.connect_activate({
+        let notebook = notebook.clone();
+        move |_, _| ask_where_to_export(&notebook)
+    });
+    actions.add_action(&export);
     view.insert_action_group("notebook", Some(&actions));
 
     // Global scope: the shortcuts work wherever the focus is in the window,
@@ -431,6 +522,46 @@ fn add_history_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::To
         ));
     }
     view.add_controller(shortcuts);
+}
+
+/// Asks where to save the notebook as PDF, then exports it there.
+fn ask_where_to_export(notebook: &Rc<Notebook>) {
+    let Some(toasts) = notebook.toasts.upgrade() else {
+        return;
+    };
+    let window = toasts.root().and_downcast::<gtk::Window>();
+    let dialog = gtk::FileDialog::builder()
+        .title(gettext("Export as PDF"))
+        .initial_name(format!("{}.pdf", file_title(&notebook.path)))
+        .modal(true)
+        .build();
+    let notebook = notebook.clone();
+    dialog.save(window.as_ref(), None::<&gio::Cancellable>, move |result| {
+        // Cancelling the dialog is an error too; there is nothing to do.
+        if let Some(target) = result.ok().and_then(|file| file.path()) {
+            export_to(&notebook, &target);
+        }
+    });
+}
+
+/// Exports the notebook as PDF to `target` and tells the user how it went.
+fn export_to(notebook: &Notebook, target: &std::path::Path) {
+    let name = file_title(target);
+    let result = kritzel_pdf::export(&notebook.document.borrow())
+        .map_err(|error| error.0)
+        .and_then(|bytes| std::fs::write(target, bytes).map_err(|error| error.to_string()));
+    let message = match result {
+        // Translators: {name} is the name of the exported PDF file.
+        Ok(()) => gettext("Exported “{name}”"),
+        Err(error) => {
+            glib::g_warning!("kritzel", "Could not export {}: {error}", target.display());
+            // Translators: {name} is the name of the PDF file to export to.
+            gettext("Could not export “{name}”")
+        }
+    };
+    if let Some(toasts) = notebook.toasts.upgrade() {
+        toasts.add_toast(adw::Toast::new(&message.replace("{name}", &name)));
+    }
 }
 
 /// Updates the pages after undo or redo changed the document.

@@ -23,4 +23,5 @@ gettext-rs = { version = "0.8", features = ["gettext-system"] }
 kritzel-core = { path = "../core" }
 kritzel-ink = { path = "../ink" }
 kritzel-io = { path = "../io" }
+kritzel-pdf = { path = "../pdf" }
 kritzel-render = { path = "../render" }
