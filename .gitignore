@@ -11,3 +11,7 @@
 .claude/settings.local.json
 build-flatpak/
 .flatpak-builder/
+
+# Windows bundle and installer, see build-aux/windows/.
+/dist/
+/dist-installer/

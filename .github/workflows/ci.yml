@@ -51,3 +51,63 @@ jobs:
         run: |
           desktop-file-validate data/io.github.datend3nker.Kritzel.desktop
           appstreamcli validate --no-net data/io.github.datend3nker.Kritzel.metainfo.xml
+
+  # One codebase for Linux and Windows: this job builds and tests the same
+  # code with GTK from MSYS2 and the GNU Rust toolchain. Formatting, lints
+  # and metadata are checked on Linux only; they do not depend on the
+  # platform.
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v5
+
+      # UCRT64, because MSYS2 builds libadwaita, GtkSourceView and
+      # libspelling only for UCRT64 and CLANG64, not for MINGW64.
+      # `gettext-tools` holds `msgfmt`, which `build.rs` runs. `inherit`
+      # keeps rustup and cargo of the runner on the PATH.
+      - name: Install GTK, libadwaita, spell checking and gettext
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-gtksourceview5
+            mingw-w64-ucrt-x86_64-libspelling
+            mingw-w64-ucrt-x86_64-gettext-tools
+
+      # The GNU host links against the MSYS2 libraries; the version comes
+      # from rust-toolchain.toml as on Linux.
+      - name: Install Rust
+        run: |
+          rustup set default-host x86_64-pc-windows-gnu
+          rustup toolchain install
+
+      - name: Test
+        run: cargo test
+
+      # A release build in the layout GTK expects, see the script.
+      - name: Bundle
+        run: build-aux/windows/bundle.sh
+
+      # Inno Setup builds the installer; installed with Chocolatey, which
+      # the runner has. Assumption: the default install path below.
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q build-aux/windows/kritzel.iss
+
+      # For trying the build on a Windows machine without building it.
+      - name: Keep the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: kritzel-windows-setup
+          path: dist-installer/*.exe
+          retention-days: 14
