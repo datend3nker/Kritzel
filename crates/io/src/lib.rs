@@ -196,7 +196,9 @@ fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     if from == to {
         return Ok(());
     }
-    if to.exists() {
+    // On a file system that ignores case, as on Windows, `to` exists when
+    // only the case of the name changes; it is then `from` itself.
+    if to.exists() && !is_same_file(from, to) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
             format!("{} exists", to.display()),
@@ -205,10 +207,39 @@ fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
-/// Whether `name` can be used as the name of a folder or notebook: not
-/// empty, not hidden and without a slash.
+/// Characters Windows does not allow in file names. They are refused on
+/// every system, so a library can move between Linux and Windows.
+const FORBIDDEN_CHARACTERS: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
+
+/// Names Windows reserves for devices, with or without an extension and in
+/// any case: `con.kritzel` is the console, not a notebook.
+const RESERVED_NAMES: &[&str] = &[
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+/// Whether `a` and `b` name the same file or folder.
+fn is_same_file(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Whether `name` can be used as the name of a folder or notebook on Linux
+/// and Windows alike: not empty, not hidden, without path separators or
+/// other characters Windows forbids, not a reserved device name and not
+/// ending in a dot or space, which Windows drops.
 pub fn is_valid_name(name: &str) -> bool {
-    !name.trim().is_empty() && !name.starts_with('.') && !name.contains('/') && !name.contains('\0')
+    let stem = name.split('.').next().unwrap_or_default();
+    !name.trim().is_empty()
+        && !name.starts_with('.')
+        && !name.ends_with(['.', ' '])
+        && !name.contains(FORBIDDEN_CHARACTERS)
+        && !name.contains(char::is_control)
+        && !RESERVED_NAMES
+            .iter()
+            .any(|reserved| stem.trim_end().eq_ignore_ascii_case(reserved))
 }
 
 /// Fails with `InvalidInput` unless `is_valid_name(name)`.
@@ -354,9 +385,25 @@ mod tests {
     fn invalid_names_are_refused() {
         let dir = TestDir::new("rename-invalid");
         fs::create_dir(dir.0.join("A")).unwrap();
-        for name in ["", "  ", ".hidden", "a/b"] {
+        for name in [
+            "", "  ", ".hidden", "a/b", "a\\b", "..\\up", "C:x", "a?b", "a*b", "a|b", "a\"b",
+            "a<b", "a>b", "a\tb", "ends.", "ends ", "CON", "con", "Nul.txt", "lpt1",
+        ] {
             let error = rename(&dir.0.join("A"), name).unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn names_close_to_reserved_ones_are_allowed() {
+        for name in [
+            "Console",
+            "Conference notes",
+            "COM10",
+            "Math - Analysis 1",
+            "v1.2",
+        ] {
+            assert!(is_valid_name(name), "{name:?}");
         }
     }
 
