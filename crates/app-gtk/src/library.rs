@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use adw::gtk;
-use adw::gtk::{gio, glib};
+use adw::gtk::{gdk, gio, glib};
 use adw::prelude::*;
 use gettextrs::gettext;
 use kritzel_core::{Document, PageSize};
@@ -25,6 +25,9 @@ const TILE_ICON_SIZE: i32 = 64;
 
 /// Width of a tile, in logical pixels. Large enough to tap with a finger.
 const TILE_WIDTH: i32 = 140;
+
+/// Width of a notebook's page preview on its tile, in logical pixels.
+pub const PREVIEW_WIDTH: i32 = 100;
 
 /// Where the library lives: `Kritzel` in the user's documents folder, or in
 /// the home folder if there is no documents folder.
@@ -79,7 +82,14 @@ pub fn page(
     view.insert_action_group("library", Some(&place.actions()));
 
     let page = adw::NavigationPage::new(&view, &title);
-    page.connect_showing(move |_| place.refresh());
+    // Listed when the page starts to appear and again when it is fully
+    // shown, in case a notebook being left was saved in between and has a
+    // new preview.
+    page.connect_showing({
+        let place = place.clone();
+        move |_| place.refresh()
+    });
+    page.connect_shown(move |_| place.refresh());
     page
 }
 
@@ -166,16 +176,20 @@ impl Place {
             .build();
         for folder in listing.folders {
             let place = self.clone();
-            let tile = tile("folder-symbolic", &folder, move |folder| {
-                place.open_folder(folder)
-            });
+            let icon = gtk::Image::builder()
+                .icon_name("folder-symbolic")
+                .pixel_size(TILE_ICON_SIZE)
+                .build();
+            let tile = tile(&icon, &folder, move |folder| place.open_folder(folder));
             grid.append(&tile);
         }
         for notebook in listing.notebooks {
             let place = self.clone();
-            let tile = tile("x-office-document-symbolic", &notebook, move |notebook| {
-                place.open_notebook(&notebook.path)
-            });
+            let tile = tile(
+                &notebook_preview(&notebook.path),
+                &notebook,
+                move |notebook| place.open_notebook(&notebook.path),
+            );
             grid.append(&tile);
         }
         gtk::ScrolledWindow::builder().child(&grid).build().upcast()
@@ -208,7 +222,7 @@ impl Place {
         let path = kritzel_io::new_notebook_path(&self.dir, &gettext("Untitled Notebook"));
         let document = Document::new(PageSize::A4);
         let created = std::fs::create_dir_all(&self.dir)
-            .and_then(|()| kritzel_io::native::save(&document, &path));
+            .and_then(|()| notebook::save_with_preview(&document, &path));
         match created {
             Ok(()) => self.show_notebook(document, path),
             Err(error) => {
@@ -343,7 +357,7 @@ impl Place {
         let page = adw::NavigationPage::new(&view, &title);
         // Leaving the notebook saves it right away, so the library and
         // other apps see the latest state.
-        page.connect_hidden(|_| notebook::save_all());
+        page.connect_hiding(|_| notebook::save_all());
         navigation.push(&page);
     }
 
@@ -382,15 +396,36 @@ fn file_error_message(error: &std::io::Error, name: &str) -> String {
     message.replace("{name}", name)
 }
 
-/// A tile for `entry`: a card with a large icon and the name below, which
-/// calls `open` when tapped, and a menu button in its corner with rename,
-/// move and trash.
+/// The preview of the notebook's first page stored in its file, or an icon
+/// if there is none.
+fn notebook_preview(path: &Path) -> gtk::Widget {
+    let texture = kritzel_io::native::read_preview(path)
+        .and_then(|png| gdk::Texture::from_bytes(&glib::Bytes::from_owned(png)).ok());
+    let Some(texture) = texture else {
+        return gtk::Image::builder()
+            .icon_name("x-office-document-symbolic")
+            .pixel_size(TILE_ICON_SIZE)
+            .build()
+            .upcast();
+    };
+    let height = PREVIEW_WIDTH * texture.height() / texture.width().max(1);
+    let picture = gtk::Picture::for_paintable(&texture);
+    picture.set_size_request(PREVIEW_WIDTH, height);
+    picture.set_can_shrink(true);
+    picture.set_halign(gtk::Align::Center);
+    picture.add_css_class("page");
+    picture.upcast()
+}
+
+/// A tile for `entry`: a card with `image` and the name below, which calls
+/// `open` when tapped, and a menu button in its corner with rename, move and
+/// trash.
 fn tile(
-    icon_name: &str,
+    image: &impl IsA<gtk::Widget>,
     entry: &kritzel_io::Entry,
     open: impl Fn(&kritzel_io::Entry) + 'static,
 ) -> gtk::Overlay {
-    let card = card(icon_name, &entry.name);
+    let card = card(image, &entry.name);
     let opened = entry.clone();
     card.connect_clicked(move |_| open(&opened));
 
@@ -423,8 +458,8 @@ fn tile(
     tile
 }
 
-/// The card of a tile: a large icon with the name below.
-fn card(icon_name: &str, name: &str) -> gtk::Button {
+/// The card of a tile: `image` with the name below.
+fn card(image: &impl IsA<gtk::Widget>, name: &str) -> gtk::Button {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(6)
@@ -433,12 +468,7 @@ fn card(icon_name: &str, name: &str) -> gtk::Button {
         .margin_start(12)
         .margin_end(12)
         .build();
-    content.append(
-        &gtk::Image::builder()
-            .icon_name(icon_name)
-            .pixel_size(TILE_ICON_SIZE)
-            .build(),
-    );
+    content.append(image);
     content.append(
         &gtk::Label::builder()
             .label(name)

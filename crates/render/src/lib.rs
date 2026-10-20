@@ -6,7 +6,7 @@
 //! (roadmap E2.3); the backend is decided in ADR 0006
 //! (`docs/decisions/0006-platforms-and-portable-rendering.md`).
 
-use kritzel_core::{Brush, Stroke, StrokePoint};
+use kritzel_core::{Brush, Page, Stroke, StrokePoint};
 use tiny_skia::{
     BlendMode, Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Transform,
 };
@@ -37,6 +37,16 @@ impl Raster {
         Some(raster)
     }
 
+    /// `page` with everything on it, drawn `width` pixels wide and as high
+    /// as its proportions ask. For previews of a page.
+    pub fn for_page(page: &Page, width: u32) -> Option<Self> {
+        let scale = width as f32 / page.size.width;
+        let height = (page.size.height * scale).round() as u32;
+        let mut raster = Self::new(width, height, scale)?;
+        raster.draw_strokes(&page.strokes);
+        Some(raster)
+    }
+
     /// Width in device pixels.
     pub fn width(&self) -> u32 {
         self.pixmap.width()
@@ -51,6 +61,13 @@ impl Raster {
     /// pixel and no padding between rows.
     pub fn data(&self) -> &[u8] {
         self.pixmap.data()
+    }
+
+    /// The pixels as a PNG image, for example to store a page preview.
+    pub fn encode_png(&self) -> Vec<u8> {
+        self.pixmap
+            .encode_png()
+            .expect("encoding an in-memory pixmap as PNG does not fail")
     }
 
     /// Erases everything drawn so far.
@@ -327,5 +344,27 @@ mod tests {
         );
         let marked = raster.pixmap.pixel(4, 10).unwrap();
         assert_eq!((marked.red(), marked.green(), marked.blue()), (255, 255, 0));
+    }
+
+    #[test]
+    fn encodes_as_png() {
+        let raster = Raster::new(4, 4, 1.0).unwrap();
+        let png = raster.encode_png();
+        assert_eq!(&png[1..4], b"PNG");
+    }
+
+    #[test]
+    fn page_is_drawn_to_the_given_width() {
+        let mut page = Page::new(kritzel_core::PageSize {
+            width: 100.0,
+            height: 200.0,
+        });
+        let mut stroke = Stroke::new(10.0, kritzel_core::Color::BLACK);
+        stroke.push(point(50.0, 100.0, 1.0));
+        page.strokes.push(stroke);
+
+        let raster = Raster::for_page(&page, 50).unwrap();
+        assert_eq!((raster.width(), raster.height()), (50, 100));
+        assert!(has_ink(&raster, 25, 50));
     }
 }

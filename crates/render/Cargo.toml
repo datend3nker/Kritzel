@@ -10,6 +10,7 @@ publish.workspace = true
 kritzel-core = { path = "../core" }
 kritzel-ink = { path = "../ink" }
 # CPU renderer, pure Rust, BSD-3-Clause. First of the two prototypes in the
-# pen spike (roadmap E2.3); the other one is vello. PNG support is left out,
-# Kritzel does not read or write images here.
-tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
+# pen spike (roadmap E2.3); the other one is vello. `png-format` encodes the
+# page previews stored in notebook files; it pulls in `png` (MIT or
+# Apache-2.0).
+tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd", "png-format"] }

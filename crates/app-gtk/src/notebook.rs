@@ -24,6 +24,10 @@ use crate::toolbar::{self, Pen, Tool};
 /// Space around and between the pages, in logical pixels.
 const PAGE_GAP: i32 = 24;
 
+/// Width of the preview stored in the notebook file, in pixels. Twice the
+/// size shown in the library, so it stays sharp on HiDPI screens.
+const FILE_PREVIEW_WIDTH: u32 = 2 * crate::library::PREVIEW_WIDTH as u32;
+
 /// How long after a change the notebook is saved. Changes in between are
 /// saved together, so writing does not save after every stroke.
 const SAVE_DELAY: Duration = Duration::from_secs(1);
@@ -98,7 +102,7 @@ impl Drop for Notebook {
             timer.remove();
         }
         if self.unsaved.get()
-            && let Err(error) = kritzel_io::native::save(&self.document.borrow(), &self.path)
+            && let Err(error) = save_with_preview(&self.document.borrow(), &self.path)
         {
             glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
         }
@@ -147,7 +151,7 @@ impl Notebook {
         if !self.unsaved.get() {
             return;
         }
-        match kritzel_io::native::save(&self.document.borrow(), &self.path) {
+        match save_with_preview(&self.document.borrow(), &self.path) {
             Ok(()) => self.unsaved.set(false),
             Err(error) => {
                 glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
@@ -197,6 +201,14 @@ impl Notebook {
     pub fn connect_changed(&self, listener: impl Fn(Changed) + 'static) {
         self.listeners.borrow_mut().push(Box::new(listener));
     }
+}
+
+/// Saves `document` to `path`, with a preview of its first page for the
+/// library.
+pub fn save_with_preview(document: &Document, path: &std::path::Path) -> std::io::Result<()> {
+    let preview = kritzel_render::Raster::for_page(&document.pages()[0], FILE_PREVIEW_WIDTH)
+        .map(|raster| raster.encode_png());
+    kritzel_io::native::save(document, preview.as_deref(), path)
 }
 
 /// The name of a notebook as shown to the user: its file name without the
