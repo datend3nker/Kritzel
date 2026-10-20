@@ -14,14 +14,15 @@ env:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # The same Ubuntu release as in docs/development.md.
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v5
 
-      - name: Install GTK and libadwaita
+      - name: Install GTK, libadwaita and gettext
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev gettext
 
       # Installs the version pinned in rust-toolchain.toml, with rustfmt and
       # clippy.
@@ -36,3 +37,16 @@ jobs:
 
       - name: Test
         run: cargo test
+
+      # Ignores the creation date, which changes on every run.
+      - name: Translation template is up to date
+        run: |
+          po/update-pot.sh
+          git diff --exit-code -I '^"POT-Creation-Date:' po/kritzel.pot
+
+      - name: Translations compile
+        run: |
+          for po in po/*.po; do
+            [ -e "$po" ] || continue
+            msgfmt --check --output-file=/dev/null "$po"
+          done
