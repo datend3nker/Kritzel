@@ -14,6 +14,7 @@ use adw::gtk;
 use adw::gtk::{gdk, glib, graphene};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use kritzel_core::Changed;
 use kritzel_render::Raster;
 
 use crate::cursor::{self, Shape};
@@ -58,7 +59,23 @@ impl Canvas {
     pub fn redraw(&self) {
         self.imp().redraw();
     }
+
+    /// Forgets the lasso selection on this page.
+    pub fn clear_selection(&self) {
+        self.imp().clear_selection();
+    }
+
+    /// Removes the selected strokes from the page, as one undoable change.
+    pub fn delete_selection(&self) {
+        self.imp().delete_selection();
+    }
 }
+
+/// Color of the lasso and the selection frame: the GNOME accent blue.
+const SELECTION_COLOR: (f64, f64, f64) = (0.21, 0.52, 0.89);
+
+/// Space between the selected strokes and their frame, in logical pixels.
+const SELECTION_PADDING: f64 = 6.0;
 
 /// The widget's internals. GTK splits a custom widget into this part, which
 /// holds the state and implements the virtual methods, and the public
@@ -66,7 +83,8 @@ impl Canvas {
 mod imp {
     use std::cell::{Cell, OnceCell, RefCell};
 
-    use kritzel_core::{Brush, Changed, Document, PageSize, Stroke, StrokePoint};
+    use kritzel_core::{Brush, Document, PageSize, Stroke, StrokePoint};
+    use kritzel_ink::Bounds;
 
     use super::*;
 
@@ -91,12 +109,25 @@ mod imp {
         /// Tool, pen and zoom the current cursor was made for, so it is only
         /// made again when one of them changes.
         cursor_for: Option<(Tool, Pen, f64)>,
+        /// While the lasso is drawn: its points, in points on the page.
+        pub(super) lasso: Option<Vec<(f32, f32)>>,
+        /// Indices of the strokes the lasso selected.
+        pub(super) selection: Vec<usize>,
+        /// While the selection is dragged: where the drag started and how
+        /// far it has moved, in points on the page.
+        drag: Option<Drag>,
         /// Pixels of the page with everything drawn on it. `None` until the
         /// widget has a size.
         raster: Option<Raster>,
         /// The raster as a texture GTK can show. Reset whenever the raster
         /// changes and rebuilt on the next frame.
         texture: Option<gdk::Texture>,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    struct Drag {
+        start: (f32, f32),
+        offset: (f32, f32),
     }
 
     #[glib::object_subclass]
@@ -215,6 +246,35 @@ mod imp {
             let obj = self.obj();
             let bounds = graphene::Rect::new(0.0, 0.0, obj.width() as f32, obj.height() as f32);
             snapshot.append_texture(texture, &bounds);
+
+            // The lasso and the selection frame are part of the interface,
+            // not of the page, so they are drawn by GTK on top.
+            let zoom = self.notebook().zoom.get();
+            let frame = self.selection_bounds_in(state);
+            if state.lasso.is_none() && frame.is_none() {
+                return;
+            }
+            let cr = snapshot.append_cairo(&bounds);
+            let (red, green, blue) = SELECTION_COLOR;
+            cr.set_source_rgb(red, green, blue);
+            cr.set_line_width(1.5);
+            cr.set_dash(&[6.0, 4.0], 0.0);
+            if let Some(lasso) = &state.lasso {
+                for &(x, y) in lasso {
+                    cr.line_to(f64::from(x) * zoom, f64::from(y) * zoom);
+                }
+                cr.close_path();
+            }
+            if let Some(frame) = frame {
+                cr.rectangle(
+                    f64::from(frame.min_x) * zoom - SELECTION_PADDING,
+                    f64::from(frame.min_y) * zoom - SELECTION_PADDING,
+                    f64::from(frame.max_x - frame.min_x) * zoom + 2.0 * SELECTION_PADDING,
+                    f64::from(frame.max_y - frame.min_y) * zoom + 2.0 * SELECTION_PADDING,
+                );
+            }
+            // Drawing into a snapshot cannot fail in a way we could handle.
+            let _ = cr.stroke();
         }
     }
 
@@ -237,16 +297,58 @@ mod imp {
                 let document = self.document().borrow();
                 let page = &document.pages()[self.page_index.get()];
                 let erased = state.erased.as_deref().unwrap_or_default();
+                // While the selection is dragged, it is drawn at its new
+                // place; the document changes only when the drag ends.
+                let dragged =
+                    |index: &usize| state.drag.is_some() && state.selection.contains(index);
                 let kept = page
                     .strokes
                     .iter()
                     .enumerate()
-                    .filter(|(index, _)| !erased.contains(index))
+                    .filter(|(index, _)| !erased.contains(index) && !dragged(index))
                     .map(|(_, stroke)| stroke);
-                raster.draw_strokes(kept.chain(&state.current));
+                let moved: Vec<Stroke> = match state.drag {
+                    Some(Drag {
+                        offset: (dx, dy), ..
+                    }) => state
+                        .selection
+                        .iter()
+                        .map(|&index| moved(&page.strokes[index], dx, dy))
+                        .collect(),
+                    None => Vec::new(),
+                };
+                raster.draw_strokes(kept.chain(&moved).chain(&state.current));
             }
             state.texture = None;
             self.obj().queue_draw();
+        }
+
+        /// The frame around the selection, in points on the page, moved
+        /// along while it is dragged. `None` without a selection.
+        fn selection_bounds_in(&self, state: &State) -> Option<Bounds> {
+            if state.selection.is_empty() {
+                return None;
+            }
+            let document = self.document().borrow();
+            let page = &document.pages()[self.page_index.get()];
+            let mut bounds =
+                kritzel_ink::bounds(state.selection.iter().map(|&index| &page.strokes[index]))?;
+            if let Some(Drag {
+                offset: (dx, dy), ..
+            }) = state.drag
+            {
+                bounds.min_x += dx;
+                bounds.max_x += dx;
+                bounds.min_y += dy;
+                bounds.max_y += dy;
+            }
+            Some(bounds)
+        }
+
+        /// The sample's position in points on the page.
+        fn page_point(&self, sample: &PenSample) -> (f32, f32) {
+            let zoom = self.notebook().zoom.get();
+            ((sample.x / zoom) as f32, (sample.y / zoom) as f32)
         }
 
         fn page_size(&self) -> PageSize {
@@ -266,8 +368,15 @@ mod imp {
             self.report("down", sample);
             let tool = self.notebook().tool.get();
             if sample.eraser || tool == Tool::Eraser {
+                // Erasing changes the strokes, so a selection would point at
+                // the wrong ones.
+                self.obj().clear_selection();
                 self.state.borrow_mut().erased = Some(Vec::new());
                 self.erase_at(sample);
+                return;
+            }
+            if tool == Tool::Lasso {
+                self.lasso_down(sample);
                 return;
             }
             let stroke = if tool == Tool::Highlighter {
@@ -289,6 +398,22 @@ mod imp {
                 self.erase_at(sample);
                 return;
             }
+            let point = self.page_point(sample);
+            {
+                let mut state = self.state.borrow_mut();
+                if let Some(drag) = &mut state.drag {
+                    drag.offset = (point.0 - drag.start.0, point.1 - drag.start.1);
+                    drop(state);
+                    self.redraw();
+                    return;
+                }
+                if let Some(lasso) = &mut state.lasso {
+                    lasso.push(point);
+                    drop(state);
+                    self.obj().queue_draw();
+                    return;
+                }
+            }
             // Motion is also reported while the pen hovers; only draw while
             // a stroke is in progress.
             if self.state.borrow().current.is_some() {
@@ -306,6 +431,9 @@ mod imp {
                 self.notebook()
                     .changed(Changed::Page(self.page_index.get()));
                 self.redraw();
+                return;
+            }
+            if self.lasso_up() {
                 return;
             }
             if self.state.borrow().current.is_none() {
@@ -342,9 +470,94 @@ mod imp {
                     )
                 }
                 Tool::Eraser => cursor::new(Shape::Ring, ERASER_RADIUS * 2.0),
+                Tool::Lasso => gdk::Cursor::from_name("crosshair", None)
+                    .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
             };
             self.obj().set_cursor(Some(&cursor));
             self.state.borrow_mut().cursor_for = Some(key);
+        }
+
+        pub(super) fn clear_selection(&self) {
+            let had_selection = !std::mem::take(&mut self.state.borrow_mut().selection).is_empty();
+            if had_selection {
+                self.notebook().selection_changed(false);
+                self.obj().queue_draw();
+            }
+        }
+
+        pub(super) fn delete_selection(&self) {
+            let selection = std::mem::take(&mut self.state.borrow_mut().selection);
+            if selection.is_empty() {
+                return;
+            }
+            let page = self.page_index.get();
+            self.document()
+                .borrow_mut()
+                .remove_strokes(page, &selection);
+            self.notebook().selection_changed(false);
+            self.notebook().changed(Changed::Page(page));
+            self.redraw();
+        }
+
+        /// With the lasso tool: a touch inside the selection starts dragging
+        /// it, anywhere else starts a new lasso.
+        fn lasso_down(&self, sample: &PenSample) {
+            let point = self.page_point(sample);
+            let inside_selection = {
+                let state = self.state.borrow();
+                self.selection_bounds_in(&state)
+                    .is_some_and(|bounds| bounds.contains(point.0, point.1))
+            };
+            if inside_selection {
+                self.state.borrow_mut().drag = Some(Drag {
+                    start: point,
+                    offset: (0.0, 0.0),
+                });
+                return;
+            }
+            self.obj().clear_selection();
+            self.notebook().take_selection(&self.obj());
+            self.state.borrow_mut().lasso = Some(vec![point]);
+            self.obj().queue_draw();
+        }
+
+        /// Ends a drag or a lasso. Returns whether one was in progress.
+        fn lasso_up(&self) -> bool {
+            let (drag, lasso) = {
+                let mut state = self.state.borrow_mut();
+                (state.drag.take(), state.lasso.take())
+            };
+            let page = self.page_index.get();
+            if let Some(Drag {
+                offset: (dx, dy), ..
+            }) = drag
+            {
+                let selection = self.state.borrow().selection.clone();
+                self.document()
+                    .borrow_mut()
+                    .move_strokes(page, &selection, dx, dy);
+                self.notebook().changed(Changed::Page(page));
+                self.redraw();
+                return true;
+            }
+            let Some(lasso) = lasso else {
+                return false;
+            };
+            let selection: Vec<usize> = {
+                let document = self.document().borrow();
+                document.pages()[page]
+                    .strokes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, stroke)| kritzel_ink::lasso_captures(stroke, &lasso))
+                    .map(|(index, _)| index)
+                    .collect()
+            };
+            let selected = !selection.is_empty();
+            self.state.borrow_mut().selection = selection;
+            self.notebook().selection_changed(selected);
+            self.obj().queue_draw();
+            true
         }
 
         /// Hides every stroke the eraser touches at the sample's position.
@@ -430,4 +643,14 @@ pub fn texture_from(raster: &Raster) -> gdk::Texture {
         raster.width() as usize * 4,
     )
     .upcast()
+}
+
+/// A copy of `stroke` moved by (`dx`, `dy`) points.
+fn moved(stroke: &kritzel_core::Stroke, dx: f32, dy: f32) -> kritzel_core::Stroke {
+    let mut stroke = stroke.clone();
+    for point in &mut stroke.points {
+        point.x += dx;
+        point.y += dy;
+    }
+    stroke
 }

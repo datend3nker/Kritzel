@@ -1,7 +1,5 @@
-//! The tools in the middle of the notebook's header bar: pen, highlighter or
-//! eraser, and color and width of the pen.
-//!
-//! The lasso joins them once it exists (roadmap E3.5).
+//! The tools in the middle of the notebook's header bar: pen, highlighter,
+//! eraser or lasso, and color and width of the pen.
 
 use std::rc::Rc;
 
@@ -19,6 +17,8 @@ pub enum Tool {
     Pen,
     Highlighter,
     Eraser,
+    /// Selects strokes to move or delete them.
+    Lasso,
 }
 
 /// What the pen draws with.
@@ -160,10 +160,18 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         &gettext("Eraser"),
         Some(&pen_tool),
     );
+    let lasso_tool = tool_button(
+        notebook,
+        Tool::Lasso,
+        &gtk::Image::from_icon_name("edit-select-symbolic"),
+        &gettext("Lasso"),
+        Some(&pen_tool),
+    );
     let tools = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     tools.append(&pen_tool);
     tools.append(&highlighter_tool);
     tools.append(&eraser_tool);
+    tools.append(&lasso_tool);
 
     let colors = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let mut group: Option<gtk::ToggleButton> = None;
@@ -242,6 +250,9 @@ fn tool_button(
     button.connect_toggled(move |button| {
         if button.is_active() {
             notebook.tool.set(tool);
+            // A selection belongs to the lasso; other tools would change
+            // the strokes under it.
+            notebook.clear_selection();
         }
     });
     button

@@ -104,6 +104,81 @@ fn distance_to_segment(x: f32, y: f32, a: StrokePoint, b: StrokePoint) -> f32 {
     ((x - closest_x).powi(2) + (y - closest_y).powi(2)).sqrt()
 }
 
+/// Whether a lasso drawn as the closed loop `lasso` captures `stroke`:
+/// more than half of the stroke's points lie inside the loop. A loosely
+/// drawn lasso then still catches a word, while a stroke that only crosses
+/// the loop stays out.
+pub fn lasso_captures(stroke: &Stroke, lasso: &[(f32, f32)]) -> bool {
+    let inside = stroke
+        .points
+        .iter()
+        .filter(|point| contains(lasso, point.x, point.y))
+        .count();
+    !stroke.points.is_empty() && inside * 2 > stroke.points.len()
+}
+
+/// Whether (`x`, `y`) lies inside the closed loop `polygon`.
+///
+/// Counts how often a ray from the point to the right crosses the loop;
+/// an odd count means inside. Works for loops that cross themselves too.
+fn contains(polygon: &[(f32, f32)], x: f32, y: f32) -> bool {
+    let mut inside = false;
+    let mut previous = match polygon.last() {
+        Some(&point) => point,
+        None => return false,
+    };
+    for &(px, py) in polygon {
+        let (qx, qy) = previous;
+        if (py > y) != (qy > y) && x < (qx - px) * (y - py) / (qy - py) + px {
+            inside = !inside;
+        }
+        previous = (px, py);
+    }
+    inside
+}
+
+/// A rectangle on the page, in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bounds {
+    pub min_x: f32,
+    pub min_y: f32,
+    pub max_x: f32,
+    pub max_y: f32,
+}
+
+impl Bounds {
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        (self.min_x..=self.max_x).contains(&x) && (self.min_y..=self.max_y).contains(&y)
+    }
+}
+
+/// The smallest rectangle around the lines of `strokes`, including their
+/// width, or `None` if there are no points.
+pub fn bounds<'a>(strokes: impl IntoIterator<Item = &'a Stroke>) -> Option<Bounds> {
+    let mut result: Option<Bounds> = None;
+    for stroke in strokes {
+        let half_width = stroke.width / 2.0;
+        for point in &stroke.points {
+            let around = Bounds {
+                min_x: point.x - half_width,
+                min_y: point.y - half_width,
+                max_x: point.x + half_width,
+                max_y: point.y + half_width,
+            };
+            result = Some(match result {
+                None => around,
+                Some(bounds) => Bounds {
+                    min_x: bounds.min_x.min(around.min_x),
+                    min_y: bounds.min_y.min(around.min_y),
+                    max_x: bounds.max_x.max(around.max_x),
+                    max_y: bounds.max_y.max(around.max_y),
+                },
+            });
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,5 +308,56 @@ mod tests {
         from.pressure = 0.0;
         let points = curve(from, from, to, to);
         assert_eq!(points[1].pressure, 0.5);
+    }
+
+    /// A square lasso from (0, 0) to (10, 10).
+    const SQUARE: [(f32, f32); 4] = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+
+    fn stroke_through(points: &[(f32, f32)]) -> Stroke {
+        let mut stroke = Stroke::new(2.0, Color::BLACK);
+        for &(x, y) in points {
+            stroke.push(at(x, y));
+        }
+        stroke
+    }
+
+    #[test]
+    fn lasso_captures_a_stroke_inside() {
+        let stroke = stroke_through(&[(2.0, 2.0), (5.0, 5.0), (8.0, 3.0)]);
+        assert!(lasso_captures(&stroke, &SQUARE));
+    }
+
+    #[test]
+    fn lasso_captures_a_stroke_mostly_inside() {
+        let stroke = stroke_through(&[(2.0, 2.0), (5.0, 5.0), (12.0, 5.0)]);
+        assert!(lasso_captures(&stroke, &SQUARE));
+    }
+
+    #[test]
+    fn lasso_leaves_a_stroke_mostly_outside() {
+        let stroke = stroke_through(&[(5.0, 5.0), (15.0, 5.0), (20.0, 5.0)]);
+        assert!(!lasso_captures(&stroke, &SQUARE));
+    }
+
+    #[test]
+    fn bounds_include_the_line_width() {
+        let stroke = stroke_through(&[(2.0, 3.0), (8.0, 5.0)]);
+        let bounds = bounds([&stroke]).unwrap();
+        assert_eq!(
+            bounds,
+            Bounds {
+                min_x: 1.0,
+                min_y: 2.0,
+                max_x: 9.0,
+                max_y: 6.0
+            }
+        );
+        assert!(bounds.contains(5.0, 4.0));
+        assert!(!bounds.contains(10.0, 4.0));
+    }
+
+    #[test]
+    fn no_strokes_have_no_bounds() {
+        assert_eq!(bounds([]), None);
     }
 }

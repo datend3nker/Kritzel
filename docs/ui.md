@@ -50,6 +50,9 @@ The page takes up as much space as possible. Around it:
   above the page: pen, highlighter, eraser and lasso, plus a few presets for
   color and width. The selected tool stays selected until you choose another.
   Buttons are at least 40 pixels, large enough for a finger or a pen tip.
+- **Lasso:** circling strokes selects them. Dragging inside the dashed frame
+  moves them; a floating *Delete* button below the pages (or the Delete key)
+  removes them.
 - **Page sidebar:** thumbnails of all pages. Clicking one scrolls there; new
   pages are added at the end or after the current page.
 - **Pages** scroll vertically and continuously.
