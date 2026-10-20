@@ -4,6 +4,9 @@
 //! and the only one that produces user-visible text.
 
 mod canvas;
+mod library;
+mod notebook;
+mod toolbar;
 
 use adw::gtk::glib;
 use adw::prelude::*;
@@ -26,6 +29,7 @@ fn main() -> glib::ExitCode {
     init_translations();
 
     let app = adw::Application::builder().application_id(APP_ID).build();
+    app.connect_startup(|_| toolbar::install_css());
     app.connect_activate(build_window);
     app.run()
 }
@@ -54,11 +58,17 @@ fn init_translations() {
 }
 
 fn build_window(app: &adw::Application) {
-    // An `adw::ApplicationWindow` has no title bar of its own; the header bar
-    // in the toolbar view provides it, including the window controls.
-    let toolbar_view = adw::ToolbarView::new();
-    toolbar_view.add_top_bar(&adw::HeaderBar::new());
-    toolbar_view.set_content(Some(&canvas::Canvas::new()));
+    // An `adw::ApplicationWindow` has no title bar of its own; each page of
+    // the navigation view brings a header bar, including the window
+    // controls and the back button.
+    let navigation = adw::NavigationView::new();
+    // Translators: the top folder of the library, shown as its title.
+    let library_title = gettext("Library");
+    navigation.add(&library::page(
+        &navigation,
+        &library::library_dir(),
+        vec![library_title],
+    ));
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -66,7 +76,7 @@ fn build_window(app: &adw::Application) {
         .title(gettext("Kritzel"))
         .default_width(800)
         .default_height(600)
-        .content(&toolbar_view)
+        .content(&navigation)
         .build();
     window.present();
 }

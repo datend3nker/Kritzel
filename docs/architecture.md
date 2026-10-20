@@ -38,12 +38,12 @@ prefix: `crates/core` is the package `kritzel-core`. Without the prefix,
 
 | Crate | Responsibility | Exists |
 |---|---|---|
-| `core` | Document model (pages, layers, objects), undo/redo | yes |
-| `ink` | Stroke model, smoothing, pressure and tilt, hit testing, eraser | yes |
+| `core` | Document model (pages, layers, objects such as strokes), undo/redo | yes |
+| `ink` | Stroke behavior: pressure and tilt, smoothing, hit testing, eraser | yes |
 | `render` | Portable vector rendering, tile cache | yes |
 | `pdf` | Load PDFs, render pages, export with annotations | |
 | `text` | Markdown parsing, portable text layout, text objects | |
-| `io` | File formats: native, Rnote, PDF, SVG; the library folder ([ADR 0007](decisions/0007-library-as-folders-and-files.md)) | |
+| `io` | File formats: native, Rnote, PDF, SVG; the library folder ([ADR 0007](decisions/0007-library-as-folders-and-files.md)) | yes |
 | `recognition` | Handwriting and formula recognition via ONNX models | |
 | `math` | Formula AST, step-by-step solutions | |
 | `app-gtk` | User interface (GTK4 + libadwaita), input handling, translations | yes |

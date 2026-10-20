@@ -7,8 +7,9 @@ text boxes, PDF annotation and compatibility with
 [Rnote](https://github.com/flxzt/rnote). Handwriting and formula recognition
 are planned for later.
 
-> **Status:** early development. The pen prototype is in progress: you can
-> draw pressure-sensitive strokes, but nothing is saved yet. See the
+> **Status:** early development. Kritzel opens a library of folders; a new
+> notebook has pages you can write on with pressure-sensitive strokes in
+> three colors and widths. Nothing is saved yet. See the
 > [roadmap](docs/roadmap.md).
 
 To build and run Kritzel, follow [docs/development.md](docs/development.md),

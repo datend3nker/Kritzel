@@ -3,3 +3,9 @@
 //!
 //! This crate depends on no other workspace crate and on no platform library,
 //! so every frontend can use it and it can be tested without a UI.
+
+mod document;
+mod stroke;
+
+pub use document::{Document, Page, PageSize};
+pub use stroke::{Color, Stroke, StrokePoint};

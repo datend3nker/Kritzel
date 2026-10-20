@@ -1,21 +1,25 @@
-//! The surface the user writes on.
+//! One page of a notebook: the surface the user writes on.
 //!
-//! Part of the pen spike (roadmap E2): it turns pen input into strokes,
+//! The canvas turns pen input into strokes on its page of the notebook,
 //! draws them with the portable renderer (`kritzel-render`) and shows the
 //! result as a texture. Every pen event is also logged, so we can see which
 //! values a device actually delivers.
+//!
+//! The canvas is as large as its page: one point on the page is one logical
+//! pixel on screen. Zooming comes with roadmap E3.7.
+
+use std::rc::Rc;
 
 use adw::gtk;
 use adw::gtk::{gdk, glib, graphene};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
+use crate::notebook::Notebook;
+
 /// GLib log domain for pen events. Show the messages with
 /// `G_MESSAGES_DEBUG=kritzel cargo run`.
 const LOG_DOMAIN: &str = "kritzel";
-
-/// Stroke width at full pressure, in logical pixels.
-const STROKE_WIDTH: f32 = 4.0;
 
 /// Pressure used for input without a pressure axis, such as a mouse. Full
 /// pressure gives these devices a clearly visible line.
@@ -25,12 +29,19 @@ glib::wrapper! {
     /// The canvas widget. See the module comment.
     pub struct Canvas(ObjectSubclass<imp::Canvas>)
         @extends gtk::Widget,
-        @implements gtk::Buildable, gtk::ConstraintTarget;
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
 impl Canvas {
-    pub fn new() -> Self {
-        glib::Object::new()
+    /// Creates the canvas for the page at `page_index` of `notebook`.
+    pub fn new(notebook: Rc<Notebook>, page_index: usize) -> Self {
+        let canvas: Self = glib::Object::new();
+        let imp = canvas.imp();
+        imp.notebook
+            .set(notebook)
+            .expect("the notebook is only set once");
+        imp.page_index.set(page_index);
+        canvas
     }
 }
 
@@ -38,26 +49,29 @@ impl Canvas {
 /// holds the state and implements the virtual methods, and the public
 /// wrapper type above.
 mod imp {
-    use std::cell::RefCell;
+    use std::cell::{Cell, OnceCell, RefCell};
 
-    use kritzel_ink::{Stroke, StrokePoint};
+    use kritzel_core::{Document, PageSize, Stroke, StrokePoint};
     use kritzel_render::Raster;
 
     use super::*;
 
     #[derive(Default)]
     pub struct Canvas {
+        /// The notebook the page belongs to, shared with the other pages.
+        /// Set once in `Canvas::new`.
+        pub(super) notebook: OnceCell<Rc<Notebook>>,
+        /// Which page of the document this canvas shows.
+        pub(super) page_index: Cell<usize>,
         state: RefCell<State>,
     }
 
     #[derive(Default)]
     struct State {
-        /// Strokes that are finished.
-        strokes: Vec<Stroke>,
         /// The stroke being written right now, if the pen is down.
         current: Option<Stroke>,
-        /// Pixels of everything drawn so far. `None` until the widget has a
-        /// size.
+        /// Pixels of the page with everything drawn on it. `None` until the
+        /// widget has a size.
         raster: Option<Raster>,
         /// The raster as a texture GTK can show. Reset whenever the raster
         /// changes and rebuilt on the next frame.
@@ -75,15 +89,13 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             let canvas = self.obj();
-            canvas.set_hexpand(true);
-            canvas.set_vexpand(true);
+            canvas.set_halign(gtk::Align::Center);
 
             // GestureStylus gives access to pressure and tilt. By default it
             // only reacts to tablet tools; turning that off lets a mouse draw
-            // as well, which helps when no pen is at hand. The property is
-            // set by name because the typed setter needs GTK 4.10 bindings.
+            // as well, which helps when no pen is at hand.
             let stylus = gtk::GestureStylus::new();
-            stylus.set_property("stylus-only", false);
+            stylus.set_stylus_only(false);
             stylus.connect_proximity(|gesture, x, y| log_pen_event(gesture, "proximity", x, y));
             stylus.connect_down(glib::clone!(
                 #[weak]
@@ -105,6 +117,17 @@ mod imp {
     }
 
     impl WidgetImpl for Canvas {
+        /// Asks for exactly the size of the page.
+        fn measure(&self, orientation: gtk::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
+            let size = self.page_size();
+            let length = match orientation {
+                gtk::Orientation::Horizontal => size.width,
+                _ => size.height,
+            };
+            let length = length.ceil() as i32;
+            (length, length, -1, -1)
+        }
+
         /// Called when the widget gets a new size. The raster must match the
         /// size in device pixels, so it is rebuilt and everything redrawn.
         fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
@@ -119,7 +142,9 @@ mod imp {
                 scale as f32,
             );
             if let Some(raster) = &mut state.raster {
-                for stroke in state.strokes.iter().chain(&state.current) {
+                let document = self.document().borrow();
+                let page = &document.pages()[self.page_index.get()];
+                for stroke in page.strokes.iter().chain(&state.current) {
                     raster.draw_stroke(stroke);
                 }
             }
@@ -141,13 +166,28 @@ mod imp {
     }
 
     impl Canvas {
+        fn notebook(&self) -> &Rc<Notebook> {
+            self.notebook.get().expect("set in Canvas::new")
+        }
+
+        fn document(&self) -> &RefCell<Document> {
+            &self.notebook().document
+        }
+
+        fn page_size(&self) -> PageSize {
+            self.document().borrow().pages()[self.page_index.get()].size
+        }
+
         fn pen_down(&self, gesture: &gtk::GestureStylus, x: f64, y: f64) {
             log_pen_event(gesture, "down", x, y);
             // The eraser is not implemented yet; it must not draw.
             if is_eraser(gesture) {
                 return;
             }
-            self.state.borrow_mut().current = Some(Stroke::new(STROKE_WIDTH));
+            self.state.borrow_mut().current = {
+                let pen = self.notebook().pen.get();
+                Some(Stroke::new(pen.width, pen.color))
+            };
             self.add_point(gesture, x, y);
         }
 
@@ -167,9 +207,12 @@ mod imp {
             }
             self.add_point(gesture, x, y);
 
-            let mut state = self.state.borrow_mut();
-            if let Some(stroke) = state.current.take() {
-                state.strokes.push(stroke);
+            if let Some(stroke) = self.state.borrow_mut().current.take() {
+                let mut document = self.document().borrow_mut();
+                let page = document
+                    .page_mut(self.page_index.get())
+                    .expect("the page of a canvas exists");
+                page.strokes.push(stroke);
             }
         }
 
