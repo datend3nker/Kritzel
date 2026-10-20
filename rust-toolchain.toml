@@ -1,0 +1,6 @@
+# Everyone, including CI, builds with the same Rust version, so formatting,
+# lints and compiler behavior match. rustup installs it on first use.
+[toolchain]
+channel = "1.96.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

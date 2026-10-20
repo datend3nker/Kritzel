@@ -1,0 +1,15 @@
+//! The document model of Kritzel: pages, layers, the objects on them, and
+//! undo/redo.
+//!
+//! This crate depends on no other workspace crate and on no platform library,
+//! so every frontend can use it and it can be tested without a UI.
+
+mod document;
+mod paper;
+mod stroke;
+
+pub use document::{
+    Background, Change, Changed, Document, Page, PageSize, Step, StepDoesNotFit, TextBox,
+};
+pub use paper::{PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Paper, PaperPattern};
+pub use stroke::{Brush, Color, Stroke, StrokePoint};

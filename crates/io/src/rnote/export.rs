@@ -1,0 +1,305 @@
+//! Export of documents as `.rnote` files, the counterpart of the import in
+//! the parent module (ADR 0011).
+//!
+//! The pages are stacked into one canvas with Rnote's "continuous vertical"
+//! layout. Strokes are written as the smoothed curve Kritzel draws, so they
+//! look the same in Rnote.
+
+use std::io::Write;
+
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use kritzel_core::{Brush, Color, Document, Paper, Stroke, StrokePoint, TextBox};
+use serde_json::{Value, json};
+
+/// The Rnote version written into the file. Rnote picks how to read a
+/// file by its version; the format written here is the one of 0.13 and
+/// newer.
+const WRITTEN_VERSION: &str = "0.13.0";
+
+/// Pixels per inch of Rnote's canvas.
+const DPI: f64 = 96.0;
+
+/// Rnote pixels per Kritzel point.
+const SCALE: f64 = DPI / 72.0;
+
+/// Opacity of highlighter strokes. Kritzel multiplies them with what is
+/// below, Rnote draws them see-through.
+const HIGHLIGHTER_ALPHA: f64 = 0.5;
+
+/// The document as an `.rnote` file. PDF backgrounds are left out.
+pub fn export(document: &Document) -> Vec<u8> {
+    let pages = document.pages();
+    // Rnote has one page size. The largest keeps every page's content on
+    // its own page; smaller pages get a margin.
+    let page_width = pages.iter().map(|page| page.size.width).fold(0.0, f32::max);
+    let page_height = pages
+        .iter()
+        .map(|page| page.size.height)
+        .fold(0.0, f32::max);
+    let page_width = f64::from(page_width) * SCALE;
+    let page_height = f64::from(page_height) * SCALE;
+
+    // Rnote keeps the strokes in a list and, at the same positions, when
+    // each was made and its layer. The first entry is empty, like in files
+    // Rnote writes.
+    let mut strokes = vec![json!({"value": null, "version": 0})];
+    let mut chronos = vec![json!({"value": null, "version": 0})];
+    let mut add = |stroke: Value, layer: Value| {
+        let time = chronos.len();
+        strokes.push(json!({"value": stroke, "version": 1}));
+        chronos.push(json!({"value": {"t": time, "layer": layer}, "version": 1}));
+    };
+    for (index, page) in pages.iter().enumerate() {
+        let top = index as f64 * page_height;
+        let to_canvas = |x: f32, y: f32| {
+            [
+                round(f64::from(x) * SCALE),
+                round(f64::from(y) * SCALE + top),
+            ]
+        };
+        for stroke in &page.strokes {
+            let layer = match stroke.brush {
+                Brush::Pen => json!({"user_layer": 0}),
+                Brush::Highlighter => json!("highlighter"),
+            };
+            add(brush_stroke(stroke, to_canvas), layer);
+        }
+        for text in &page.texts {
+            add(text_stroke(text, to_canvas), json!({"user_layer": 0}));
+        }
+    }
+
+    let chrono_counter = chronos.len() - 1;
+    let file = json!({
+        "version": WRITTEN_VERSION,
+        "data": {"engine_snapshot": {
+            "document": {
+                "config": {
+                    "format": {
+                        "width": round(page_width),
+                        "height": round(page_height),
+                        "dpi": DPI,
+                        "orientation": if page_width > page_height { "landscape" } else { "portrait" },
+                        "border_color": {"r": 0.871, "g": 0.867, "b": 0.855, "a": 1.0},
+                        "show_borders": true,
+                        "show_origin_indicator": true,
+                    },
+                    "background": background(pages.first().map_or(Paper::Blank, |page| page.paper)),
+                    "layout": "continuous_vertical",
+                },
+                "x": 0.0,
+                "y": 0.0,
+                "width": round(page_width),
+                "height": round(pages.len() as f64 * page_height),
+            },
+            "camera": {"offset": [0.0, 0.0], "size": [800.0, 600.0], "zoom": 1.0},
+            "stroke_components": strokes,
+            "chrono_components": chronos,
+            "chrono_counter": chrono_counter,
+        }},
+    });
+
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder
+        .write_all(&serde_json::to_vec(&file).expect("JSON values always serialize"))
+        .expect("writing to a Vec cannot fail");
+    encoder.finish().expect("writing to a Vec cannot fail")
+}
+
+/// A pen or highlighter stroke as an Rnote brush stroke.
+fn brush_stroke(stroke: &Stroke, to_canvas: impl Fn(f32, f32) -> [f64; 2]) -> Value {
+    // Rnote multiplies the width by the pressure ("linear"); Kritzel's
+    // width factor as pressure keeps every point as wide as in Kritzel.
+    let element = |point: &StrokePoint| {
+        json!({
+            "pos": to_canvas(point.x, point.y),
+            "pressure": round(f64::from(kritzel_ink::width_factor(point.pressure))),
+        })
+    };
+    let smoothed = kritzel_ink::smoothed(&stroke.points);
+    let (start, rest) = match smoothed.split_first() {
+        Some((start, rest)) => (element(start), rest),
+        None => (json!({"pos": [0.0, 0.0], "pressure": 1.0}), &[][..]),
+    };
+    let segments: Vec<Value> = rest
+        .iter()
+        .map(|point| json!({"lineto": {"end": element(point)}}))
+        .collect();
+    let (alpha, curve) = match stroke.brush {
+        Brush::Pen => (1.0, "linear"),
+        Brush::Highlighter => (HIGHLIGHTER_ALPHA, "const"),
+    };
+    json!({"brushstroke": {
+        "path": {"start": start, "segments": segments},
+        "style": {"smooth": {
+            "stroke_width": round(f64::from(stroke.width) * SCALE),
+            "stroke_color": color(stroke.color, alpha),
+            "fill_color": null,
+            "pressure_curve": curve,
+        }},
+    }})
+}
+
+/// A text box as an Rnote text stroke. Rnote has no Markdown, so the text
+/// is written as it reads, without Markdown syntax.
+fn text_stroke(text: &TextBox, to_canvas: impl Fn(f32, f32) -> [f64; 2]) -> Value {
+    let [x, y] = to_canvas(text.x, text.y);
+    json!({"textstroke": {
+        "text": kritzel_text::plain_text(&text.markdown),
+        // A 3×3 matrix, column by column: a move to (x, y).
+        "transform": {"affine": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, 1.0]},
+        "text_style": {
+            "font_family": "sans-serif",
+            "font_size": round(f64::from(kritzel_text::BODY_SIZE) * SCALE),
+            "font_weight": 400,
+            "font_style": "regular",
+            "color": color(Color::BLACK, 1.0),
+            "max_width": round(f64::from(text.width) * SCALE),
+            "alignment": "start",
+            "ranged_text_attributes": [],
+        },
+    }})
+}
+
+/// The paper as Rnote's page background. Rnote has one for all pages.
+fn background(paper: Paper) -> Value {
+    let pattern = match paper {
+        Paper::Blank => "none",
+        Paper::Lined => "lines",
+        Paper::Squared => "grid",
+        Paper::Dotted => "dots",
+        // Rnote has no templates; their lines come closest.
+        Paper::Cornell => "lines",
+        Paper::Planner => "none",
+    };
+    let spacing = round(f64::from(paper.spacing().unwrap_or(24.0)) * SCALE);
+    json!({
+        "color": color(Color::rgb(255, 255, 255), 1.0),
+        "pattern": pattern,
+        "pattern_size": [spacing, spacing],
+        "pattern_color": color(kritzel_core::PAPER_PATTERN_COLOR, 1.0),
+    })
+}
+
+fn color(color: Color, alpha: f64) -> Value {
+    let channel = |value: u8| round(f64::from(value) / 255.0);
+    json!({
+        "r": channel(color.red),
+        "g": channel(color.green),
+        "b": channel(color.blue),
+        "a": alpha,
+    })
+}
+
+/// Rounds to three decimals, like Rnote does, to keep files small.
+fn round(value: f64) -> f64 {
+    (value * 1000.0).round() / 1000.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rnote::import;
+    use kritzel_core::{Page, PageSize};
+
+    fn point(x: f32, y: f32, pressure: f32) -> StrokePoint {
+        StrokePoint {
+            x,
+            y,
+            pressure,
+            time_ms: 0,
+        }
+    }
+
+    /// Two pages: a pen stroke and a text box on the first, a highlighter
+    /// on the second.
+    fn sample_document() -> Document {
+        let mut first = Page::new(PageSize::A4);
+        first.paper = Paper::Squared;
+        let mut pen = Stroke::new(2.0, Color::rgb(200, 20, 20));
+        for (x, y, pressure) in [(10.0, 10.0, 0.2), (40.0, 30.0, 0.6), (80.0, 15.0, 1.0)] {
+            pen.push(point(x, y, pressure));
+        }
+        first.strokes.push(pen);
+        first.texts.push(TextBox {
+            x: 50.0,
+            y: 100.0,
+            width: 200.0,
+            markdown: "Hello".to_owned(),
+        });
+        let mut second = Page::new(PageSize::A4);
+        second.paper = Paper::Squared;
+        let mut highlighter = Stroke::new(12.0, Color::rgb(255, 230, 0));
+        highlighter.brush = Brush::Highlighter;
+        highlighter.push(point(10.0, 50.0, 1.0));
+        highlighter.push(point(100.0, 50.0, 1.0));
+        second.strokes.push(highlighter);
+        Document::from_pages(vec![first, second]).unwrap()
+    }
+
+    #[test]
+    fn exported_file_imports_again() {
+        let document = sample_document();
+        let imported = import(&export(&document)).unwrap();
+        assert_eq!(imported.left_out, Default::default());
+        let pages = imported.document.pages();
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].paper, Paper::Squared);
+        let size = pages[0].size;
+        assert!((size.width - PageSize::A4.width).abs() < 0.01);
+        assert!((size.height - PageSize::A4.height).abs() < 0.01);
+
+        let original = &document.pages()[0].strokes[0];
+        let pen = &pages[0].strokes[0];
+        assert_eq!((pen.color, pen.brush), (original.color, Brush::Pen));
+        assert!((pen.width - original.width).abs() < 0.01);
+        // The curve passes through every sample, with the same width.
+        for sample in &original.points {
+            let found = pen.points.iter().any(|point| {
+                (point.x - sample.x).abs() < 0.01
+                    && (point.y - sample.y).abs() < 0.01
+                    && (point.pressure - sample.pressure).abs() < 0.01
+            });
+            assert!(found, "{sample:?} is missing");
+        }
+
+        let text = &pages[0].texts[0];
+        assert_eq!(text.markdown, "Hello");
+        assert!((text.x - 50.0).abs() < 0.01 && (text.y - 100.0).abs() < 0.01);
+        assert!((text.width - 200.0).abs() < 0.01);
+
+        let highlighter = &pages[1].strokes[0];
+        assert_eq!(highlighter.brush, Brush::Highlighter);
+        assert!((highlighter.points[0].y - 50.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn rnote_text_comes_back_unchanged() {
+        let file = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/rnote/v0-14-2.rnote"
+        ))
+        .unwrap();
+        let first = import(&file).unwrap().document;
+        let second = import(&export(&first)).unwrap().document;
+        let text = |document: &Document| document.pages()[0].texts[0].markdown.clone();
+        assert_eq!(text(&second), text(&first));
+        assert!(text(&first).contains("\\# Not a heading"));
+    }
+
+    #[test]
+    fn pages_of_different_sizes_use_the_largest() {
+        let small = Page::new(PageSize::A4);
+        let wide = Page::new(PageSize {
+            width: 800.0,
+            height: 600.0,
+        });
+        let document = Document::from_pages(vec![small, wide]).unwrap();
+        let imported = import(&export(&document)).unwrap();
+        let size = imported.document.pages()[0].size;
+        assert!((size.width - 800.0).abs() < 0.01);
+        assert!((size.height - PageSize::A4.height).abs() < 0.01);
+        assert_eq!(imported.document.pages().len(), 2);
+    }
+}

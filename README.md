@@ -7,8 +7,14 @@ text boxes, PDF annotation and compatibility with
 [Rnote](https://github.com/flxzt/rnote). Handwriting and formula recognition
 are planned for later.
 
-> **Status:** planning. There is no code yet. The next step is a prototype for
-> pen input and latency, see the [roadmap](docs/roadmap.md).
+> **Status:** early development. Kritzel opens a library of folders and
+> notebooks in `Documents/Kritzel`. Notebooks are saved automatically; you
+> can write with pen and highlighter, erase, select with the lasso and undo,
+> add Markdown text boxes, import PDFs to write on, import Rnote files and
+> export notebooks as PDF or Rnote file. The file format may still change. See the [roadmap](docs/roadmap.md).
+
+To build and run Kritzel, follow [docs/development.md](docs/development.md),
+then run `cargo run`.
 
 ## Goals
 

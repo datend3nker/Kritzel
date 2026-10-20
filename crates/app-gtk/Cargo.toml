@@ -1,0 +1,42 @@
+[package]
+name = "kritzel-app-gtk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "kritzel"
+path = "src/main.rs"
+
+[dependencies]
+# libadwaita re-exports the matching gtk4 crate as `adw::gtk`, so GTK is not
+# listed separately and the two versions cannot drift apart. `v1_5` is needed
+# for `AboutDialog` (with its troubleshooting section), `gtk_v4_10` for typed accessibility properties and the
+# typed `stylus-only` setter. libadwaita 1.5 needs a newer GTK anyway, so
+# the GTK feature does not raise the system requirements.
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5", "gtk_v4_10"] }
+# `gettext-system` uses the gettext built into glibc instead of compiling a
+# bundled copy.
+gettext-rs = { version = "0.8", features = ["gettext-system"] }
+# Only to turn on `v2_72` for `glib::user_state_dir`, see `logging.rs`.
+# The code uses GLib through `adw::gtk::glib`; this is the same crate, as
+# long as the version matches the one libadwaita uses.
+glib = { version = "0.22.10", features = ["v2_72"] }
+kritzel-core = { path = "../core" }
+kritzel-ink = { path = "../ink" }
+kritzel-io = { path = "../io" }
+kritzel-pdf = { path = "../pdf" }
+kritzel-render = { path = "../render" }
+kritzel-text = { path = "../text" }
+# Spell checking in text boxes, see ADR 0010. libspelling works on
+# GtkSourceView buffers.
+libspelling = "0.5.0"
+# Finds the Markdown signs for the live preview in the text field, see
+# `markdown_editor.rs`. The same version as in kritzel-text.
+pulldown-cmark = { version = "0.13.4", default-features = false }
+# The settings file, see `settings.rs`.
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sourceview5 = "0.11.2"

@@ -1,0 +1,600 @@
+//! Portable rendering: draws strokes into a pixel buffer that any frontend
+//! can show on screen.
+//!
+//! Uses tiny-skia, a CPU renderer in pure Rust, so it runs on every platform
+//! without GTK or a GPU. This is the first prototype of the pen spike
+//! (roadmap E2.3); the backend is decided in ADR 0006
+//! (`docs/decisions/0006-platforms-and-portable-rendering.md`).
+
+use kritzel_core::{
+    Brush, Color as PageColor, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Page,
+    PageSize, Paper, Stroke, StrokePoint, TextBox,
+};
+use kritzel_text::PathCommand;
+use tiny_skia::{
+    BlendMode, Color, FillRule, FilterQuality, LineCap, LineJoin, Paint, PathBuilder, Pixmap,
+    PixmapPaint, PixmapRef, Transform,
+};
+
+/// A path from text outline commands, moved to (`left`, `top`).
+fn text_path(outline: &[PathCommand], left: f32, top: f32) -> Option<tiny_skia::Path> {
+    let mut builder = PathBuilder::new();
+    for command in outline {
+        match *command {
+            PathCommand::MoveTo(x, y) => builder.move_to(left + x, top + y),
+            PathCommand::LineTo(x, y) => builder.line_to(left + x, top + y),
+            PathCommand::QuadTo(cx, cy, x, y) => {
+                builder.quad_to(left + cx, top + cy, left + x, top + y)
+            }
+            PathCommand::CurveTo(ax, ay, bx, by, x, y) => {
+                builder.cubic_to(left + ax, top + ay, left + bx, top + by, left + x, top + y)
+            }
+            PathCommand::Close => builder.close(),
+        }
+    }
+    builder.finish()
+}
+
+/// Background color of the page.
+const PAPER: Color = Color::WHITE;
+
+/// A pixel buffer that strokes are drawn into.
+///
+/// Strokes are given in logical units (for GTK: logical pixels). The raster
+/// multiplies them by `scale`, so lines stay sharp on HiDPI screens.
+///
+/// A raster may hold only part of a page, starting at `origin`, so a long
+/// page needs only pixels for what is in view (roadmap E19.1).
+pub struct Raster {
+    pixmap: Pixmap,
+    scale: f32,
+    /// The point of the page at the raster's top left corner.
+    origin: (f32, f32),
+}
+
+impl Raster {
+    /// Creates a blank raster of `width` × `height` device pixels.
+    ///
+    /// Returns `None` if a side is zero, which happens while a window is
+    /// still being laid out.
+    pub fn new(width: u32, height: u32, scale: f32) -> Option<Self> {
+        Self::for_area(width, height, scale, (0.0, 0.0))
+    }
+
+    /// Creates a blank raster of `width` × `height` device pixels that
+    /// shows the part of a page starting at `origin`, in page units.
+    pub fn for_area(width: u32, height: u32, scale: f32, origin: (f32, f32)) -> Option<Self> {
+        let mut raster = Self {
+            pixmap: Pixmap::new(width, height)?,
+            scale,
+            origin,
+        };
+        raster.clear();
+        Some(raster)
+    }
+
+    /// `page` with everything on it, drawn `width` pixels wide and as high
+    /// as its proportions ask (see `height_for`). For previews of a page.
+    ///
+    /// `background` is the page's PDF background, already rendered, as for
+    /// `draw_background`: pixels, width and height.
+    pub fn for_page(
+        page: &Page,
+        width: u32,
+        background: Option<(&[u8], u32, u32)>,
+    ) -> Option<Self> {
+        let height = height_for(page.size, width);
+        let mut raster = Self::new(width, height, width as f32 / page.size.width)?;
+        if let Some((pixels, width, height)) = background {
+            raster.draw_background(pixels, width, height, page.size);
+        }
+        raster.draw_paper(page.size, page.paper);
+        raster.draw_strokes(&page.strokes);
+        raster.draw_texts(&page.texts);
+        Some(raster)
+    }
+
+    /// Width in device pixels.
+    pub fn width(&self) -> u32 {
+        self.pixmap.width()
+    }
+
+    /// Height in device pixels.
+    pub fn height(&self) -> u32 {
+        self.pixmap.height()
+    }
+
+    /// The pixels, row by row, as RGBA with premultiplied alpha, 4 bytes per
+    /// pixel and no padding between rows.
+    pub fn data(&self) -> &[u8] {
+        self.pixmap.data()
+    }
+
+    /// The pixels as a PNG image, for example to store a page preview.
+    pub fn encode_png(&self) -> Vec<u8> {
+        self.pixmap
+            .encode_png()
+            .expect("encoding an in-memory pixmap as PNG does not fail")
+    }
+
+    /// Erases everything drawn so far.
+    pub fn clear(&mut self) {
+        self.pixmap.fill(PAPER);
+    }
+
+    /// Draws an image over the whole page of `size`, stretched to fit, for
+    /// example a rendered PDF page as background. `pixels` are
+    /// premultiplied RGBA, 4 bytes per pixel, row by row. Does nothing if
+    /// they do not match `width` × `height`. Call right after `clear`,
+    /// before paper and strokes.
+    pub fn draw_background(&mut self, pixels: &[u8], width: u32, height: u32, size: PageSize) {
+        let Some(image) = PixmapRef::from_bytes(pixels, width, height) else {
+            return;
+        };
+        // Image pixels to page units, then to the raster.
+        let transform =
+            Transform::from_scale(size.width / width as f32, size.height / height as f32)
+                .post_concat(self.transform());
+        let paint = PixmapPaint {
+            quality: FilterQuality::Bilinear,
+            ..Default::default()
+        };
+        self.pixmap
+            .draw_pixmap(0, 0, image, &paint, transform, None);
+    }
+
+    /// Draws the pattern of `paper` on a page of `size`. Call right after
+    /// `clear`, before the strokes.
+    pub fn draw_paper(&mut self, size: PageSize, paper: Paper) {
+        let pattern = paper.pattern(size);
+        let PageColor { red, green, blue } = PAPER_PATTERN_COLOR;
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(red, green, blue, 255);
+
+        let mut lines = PathBuilder::new();
+        for &(x1, y1, x2, y2) in &pattern.lines {
+            lines.move_to(x1, y1);
+            lines.line_to(x2, y2);
+        }
+        if let Some(path) = lines.finish() {
+            let style = tiny_skia::Stroke {
+                width: PAPER_LINE_WIDTH,
+                ..Default::default()
+            };
+            self.pixmap
+                .stroke_path(&path, &paint, &style, self.transform(), None);
+        }
+
+        let mut dots = PathBuilder::new();
+        for &(x, y) in &pattern.dots {
+            dots.push_circle(x, y, PAPER_DOT_RADIUS);
+        }
+        if let Some(path) = dots.finish() {
+            self.pixmap
+                .fill_path(&path, &paint, FillRule::Winding, self.transform(), None);
+        }
+    }
+
+    /// Draws text boxes in ink black, on top of everything drawn so far.
+    pub fn draw_texts(&mut self, texts: &[TextBox]) {
+        let mut paint = Paint::default();
+        paint.set_color(Color::BLACK);
+        let mut marker = Paint::default();
+        let PageColor { red, green, blue } = PageColor::TEXT_MARKER;
+        marker.set_color_rgba8(red, green, blue, 255);
+        marker.blend_mode = BlendMode::Multiply;
+        for text in texts {
+            let layout = kritzel_text::layout(&text.markdown, text.width);
+            for area in &layout.highlights {
+                if let Some(rect) = tiny_skia::Rect::from_xywh(
+                    text.x + area.x,
+                    text.y + area.y,
+                    area.width,
+                    area.height,
+                ) {
+                    self.pixmap.fill_rect(rect, &marker, self.transform(), None);
+                }
+            }
+            let black = (layout.outline.as_slice(), (0, 0, 0));
+            let inked = layout
+                .inked
+                .iter()
+                .map(|(ink, outline)| (outline.as_slice(), ink.rgb()));
+            for (outline, (red, green, blue)) in std::iter::once(black).chain(inked) {
+                paint.set_color_rgba8(red, green, blue, 255);
+                if let Some(path) = text_path(outline, text.x, text.y) {
+                    self.pixmap
+                        .fill_path(&path, &paint, FillRule::Winding, self.transform(), None);
+                }
+            }
+        }
+    }
+
+    /// Draws the strokes of a page: highlighters first, so they lie behind
+    /// the ink, then pen strokes in their order.
+    pub fn draw_strokes<'a>(&mut self, strokes: impl IntoIterator<Item = &'a Stroke>) {
+        let (highlighters, pens): (Vec<&Stroke>, Vec<&Stroke>) = strokes
+            .into_iter()
+            .partition(|stroke| stroke.brush == Brush::Highlighter);
+        for stroke in highlighters.into_iter().chain(pens) {
+            self.draw_stroke(stroke);
+        }
+    }
+
+    /// Draws a complete stroke on top of everything drawn so far.
+    pub fn draw_stroke(&mut self, stroke: &Stroke) {
+        if stroke.brush == Brush::Highlighter {
+            self.draw_highlighter(stroke);
+            return;
+        }
+        if let Some(first) = stroke.points.first() {
+            self.draw_dot(stroke, *first);
+        }
+        for index in 1..stroke.points.len() {
+            self.draw_segment(stroke, index);
+        }
+    }
+
+    /// Draws only the newest part of a stroke: the line to its last point.
+    ///
+    /// While writing, this is called after every new point, so each frame
+    /// only draws what changed instead of the whole stroke.
+    ///
+    /// Only for pen strokes: a highlighter lies behind the ink, so the page
+    /// has to be drawn again with `draw_strokes`.
+    pub fn draw_stroke_end(&mut self, stroke: &Stroke) {
+        debug_assert_eq!(stroke.brush, Brush::Pen, "highlighters are drawn whole");
+        match stroke.points.as_slice() {
+            [] => {}
+            [only] => self.draw_dot(stroke, *only),
+            [.., _, _] => self.draw_segment(stroke, stroke.points.len() - 1),
+        }
+    }
+
+    /// Draws a round dot, so a stroke is visible even before the pen moves.
+    fn draw_dot(&mut self, stroke: &Stroke, point: StrokePoint) {
+        let radius = kritzel_ink::width_at(stroke, point.pressure) / 2.0;
+        let Some(circle) = PathBuilder::from_circle(point.x, point.y, radius) else {
+            return;
+        };
+        self.pixmap.fill_path(
+            &circle,
+            &paint_for(stroke),
+            FillRule::Winding,
+            self.transform(),
+            None,
+        );
+    }
+
+    /// Draws the piece of `stroke` that ends at the point at `index`, as a
+    /// smooth curve through the samples (see `kritzel_ink::curve`).
+    fn draw_segment(&mut self, stroke: &Stroke, index: usize) {
+        // While writing, the next sample is not known yet; the curve then
+        // ends straight. Drawing the page again later uses the real
+        // neighbor, which may differ a tiny bit.
+        let curve = kritzel_ink::curve_to(&stroke.points, index);
+
+        let paint = paint_for(stroke);
+        for piece in curve.windows(2) {
+            self.draw_line(stroke, piece[0], piece[1], &paint);
+        }
+    }
+
+    /// Draws a straight line between two points of a curve.
+    ///
+    /// The width follows the mean pressure of both points. Round caps let
+    /// consecutive lines overlap without gaps at the joints.
+    fn draw_line(&mut self, stroke: &Stroke, from: StrokePoint, to: StrokePoint, paint: &Paint) {
+        let mut builder = PathBuilder::new();
+        builder.move_to(from.x, from.y);
+        builder.line_to(to.x, to.y);
+        // `finish` gives `None` when both points are the same, which happens
+        // when the pen rests in place. The dot drawn earlier covers that.
+        let Some(line) = builder.finish() else {
+            return;
+        };
+
+        let style = tiny_skia::Stroke {
+            width: kritzel_ink::width_at(stroke, (from.pressure + to.pressure) / 2.0),
+            line_cap: LineCap::Round,
+            ..Default::default()
+        };
+        self.pixmap
+            .stroke_path(&line, paint, &style, self.transform(), None);
+    }
+
+    /// Draws a highlighter as one smooth path of constant width. Drawn piece
+    /// by piece, the see-through pieces would darken where they overlap.
+    fn draw_highlighter(&mut self, stroke: &Stroke) {
+        let smoothed = kritzel_ink::smoothed(&stroke.points);
+        let Some((first, rest)) = smoothed.split_first() else {
+            return;
+        };
+        let mut builder = PathBuilder::new();
+        builder.move_to(first.x, first.y);
+        for point in rest {
+            builder.line_to(point.x, point.y);
+        }
+        let Some(path) = builder.finish() else {
+            // A single point, or all points in one place.
+            self.draw_dot(stroke, *first);
+            return;
+        };
+        let style = tiny_skia::Stroke {
+            width: stroke.width,
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Default::default()
+        };
+        self.pixmap
+            .stroke_path(&path, &paint_for(stroke), &style, self.transform(), None);
+    }
+
+    /// Converts logical units to device pixels.
+    fn transform(&self) -> Transform {
+        let (x, y) = self.origin;
+        Transform::from_row(
+            self.scale,
+            0.0,
+            0.0,
+            self.scale,
+            -x * self.scale,
+            -y * self.scale,
+        )
+    }
+}
+
+/// How many pixels high a page of `size` is when drawn `width` pixels wide.
+pub fn height_for(size: PageSize, width: u32) -> u32 {
+    (size.height * width as f32 / size.width).round() as u32
+}
+
+/// The paint that fills the line of `stroke`.
+///
+/// A highlighter multiplies its color with what lies below, like a marker
+/// on paper: white turns into the marker color, and overlapping strokes get
+/// darker.
+fn paint_for(stroke: &Stroke) -> Paint<'static> {
+    let color = stroke.color;
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(color.red, color.green, color.blue, 255);
+    if stroke.brush == Brush::Highlighter {
+        paint.blend_mode = BlendMode::Multiply;
+    }
+    paint
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn point(x: f32, y: f32, pressure: f32) -> StrokePoint {
+        StrokePoint {
+            x,
+            y,
+            pressure,
+            time_ms: 0,
+        }
+    }
+
+    /// Whether the pixel at (`x`, `y`) in device pixels has any ink on it.
+    fn has_ink(raster: &Raster, x: u32, y: u32) -> bool {
+        raster.pixmap.pixel(x, y).unwrap().red() < 255
+    }
+
+    #[test]
+    fn a_raster_of_part_of_a_page_draws_that_part() {
+        // A dot at (60, 60) on the page lands at (10, 10) in a raster of
+        // the area from (50, 50).
+        let mut stroke = Stroke::new(4.0, PageColor::BLACK);
+        stroke.push(point(60.0, 60.0, 1.0));
+        let mut raster = Raster::for_area(20, 20, 1.0, (50.0, 50.0)).unwrap();
+        raster.draw_stroke(&stroke);
+        let pixel = |x: u32, y: u32| raster.pixmap.pixel(x, y).unwrap().red();
+        assert_eq!(pixel(10, 10), 0);
+        assert_eq!(pixel(2, 2), 255);
+    }
+
+    #[test]
+    fn new_raster_is_blank_paper() {
+        let raster = Raster::new(10, 10, 1.0).unwrap();
+        assert!(!has_ink(&raster, 5, 5));
+    }
+
+    #[test]
+    fn zero_size_gives_no_raster() {
+        assert!(Raster::new(0, 10, 1.0).is_none());
+    }
+
+    #[test]
+    fn stroke_leaves_ink_along_its_line() {
+        let mut raster = Raster::new(100, 20, 1.0).unwrap();
+        let mut stroke = Stroke::new(4.0, kritzel_core::Color::BLACK);
+        stroke.push(point(10.0, 10.0, 1.0));
+        stroke.push(point(90.0, 10.0, 1.0));
+
+        raster.draw_stroke(&stroke);
+
+        assert!(has_ink(&raster, 50, 10));
+        assert!(!has_ink(&raster, 50, 2));
+    }
+
+    #[test]
+    fn harder_pressure_draws_wider_line() {
+        let mut raster = Raster::new(100, 40, 1.0).unwrap();
+        let mut light = Stroke::new(10.0, kritzel_core::Color::BLACK);
+        light.push(point(10.0, 10.0, 0.0));
+        light.push(point(90.0, 10.0, 0.0));
+        let mut hard = Stroke::new(10.0, kritzel_core::Color::BLACK);
+        hard.push(point(10.0, 30.0, 1.0));
+        hard.push(point(90.0, 30.0, 1.0));
+
+        raster.draw_stroke(&light);
+        raster.draw_stroke(&hard);
+
+        // 4 pixels off the center line: only the hard stroke reaches that far.
+        assert!(!has_ink(&raster, 50, 14));
+        assert!(has_ink(&raster, 50, 34));
+    }
+
+    #[test]
+    fn scale_maps_logical_units_to_device_pixels() {
+        let mut raster = Raster::new(200, 40, 2.0).unwrap();
+        let mut stroke = Stroke::new(2.0, kritzel_core::Color::BLACK);
+        stroke.push(point(10.0, 10.0, 1.0));
+        stroke.push(point(90.0, 10.0, 1.0));
+
+        raster.draw_stroke(&stroke);
+
+        assert!(has_ink(&raster, 100, 20));
+    }
+
+    #[test]
+    fn single_point_draws_a_dot() {
+        let mut raster = Raster::new(20, 20, 1.0).unwrap();
+        let mut stroke = Stroke::new(4.0, kritzel_core::Color::BLACK);
+        stroke.push(point(10.0, 10.0, 1.0));
+
+        raster.draw_stroke_end(&stroke);
+
+        assert!(has_ink(&raster, 10, 10));
+    }
+
+    #[test]
+    fn stroke_is_drawn_in_its_color() {
+        let mut raster = Raster::new(20, 20, 1.0).unwrap();
+        let mut stroke = Stroke::new(6.0, kritzel_core::Color::rgb(255, 0, 0));
+        stroke.push(point(2.0, 10.0, 1.0));
+        stroke.push(point(18.0, 10.0, 1.0));
+        raster.draw_stroke(&stroke);
+
+        let pixel = raster.pixmap.pixel(10, 10).unwrap();
+        assert_eq!((pixel.red(), pixel.green(), pixel.blue()), (255, 0, 0));
+    }
+
+    #[test]
+    fn highlighter_lies_behind_the_ink() {
+        let blue = kritzel_core::Color::rgb(0, 0, 255);
+        let mut ink = Stroke::new(4.0, blue);
+        ink.push(point(10.0, 2.0, 1.0));
+        ink.push(point(10.0, 18.0, 1.0));
+        let mut highlighter = Stroke::new(8.0, kritzel_core::Color::rgb(255, 255, 0));
+        highlighter.brush = Brush::Highlighter;
+        highlighter.push(point(2.0, 10.0, 1.0));
+        highlighter.push(point(18.0, 10.0, 1.0));
+
+        let mut raster = Raster::new(20, 20, 1.0).unwrap();
+        // The highlighter comes last but must still end up below the ink.
+        raster.draw_strokes([&ink, &highlighter]);
+
+        let crossing = raster.pixmap.pixel(10, 10).unwrap();
+        assert_eq!(
+            (crossing.red(), crossing.green(), crossing.blue()),
+            (0, 0, 255)
+        );
+        let marked = raster.pixmap.pixel(4, 10).unwrap();
+        assert_eq!((marked.red(), marked.green(), marked.blue()), (255, 255, 0));
+    }
+
+    #[test]
+    fn encodes_as_png() {
+        let raster = Raster::new(4, 4, 1.0).unwrap();
+        let png = raster.encode_png();
+        assert_eq!(&png[1..4], b"PNG");
+    }
+
+    #[test]
+    fn page_is_drawn_to_the_given_width() {
+        let mut page = Page::new(kritzel_core::PageSize {
+            width: 100.0,
+            height: 200.0,
+        });
+        let mut stroke = Stroke::new(10.0, kritzel_core::Color::BLACK);
+        stroke.push(point(50.0, 100.0, 1.0));
+        page.strokes.push(stroke);
+
+        let raster = Raster::for_page(&page, 50, None).unwrap();
+        assert_eq!((raster.width(), raster.height()), (50, 100));
+        assert!(has_ink(&raster, 25, 50));
+    }
+
+    #[test]
+    fn lined_paper_has_lines_and_blank_paper_has_none() {
+        let size = PageSize {
+            width: 100.0,
+            height: 100.0,
+        };
+        let line_y = Paper::Lined.pattern(size).lines[0].1.round() as u32;
+
+        let mut lined = Raster::new(100, 100, 1.0).unwrap();
+        lined.draw_paper(size, Paper::Lined);
+        assert!(has_ink(&lined, 50, line_y));
+        assert!(!has_ink(&lined, 50, 5));
+
+        let mut blank = Raster::new(100, 100, 1.0).unwrap();
+        blank.draw_paper(size, Paper::Blank);
+        assert!(!has_ink(&blank, 50, line_y));
+    }
+
+    #[test]
+    fn dotted_paper_has_dots_at_the_grid() {
+        let mut raster = Raster::new(40, 40, 1.0).unwrap();
+        raster.draw_paper(
+            PageSize {
+                width: 40.0,
+                height: 40.0,
+            },
+            Paper::Dotted,
+        );
+        let (dot_x, dot_y) = Paper::Dotted
+            .pattern(PageSize {
+                width: 40.0,
+                height: 40.0,
+            })
+            .dots[0];
+        let grid = dot_x.round() as u32;
+        assert_eq!(dot_x, dot_y);
+        assert!(has_ink(&raster, grid, grid));
+        assert!(!has_ink(&raster, grid + 6, grid + 6));
+    }
+
+    #[test]
+    fn background_is_stretched_over_the_page() {
+        // A 2 × 1 image: red on the left, blue on the right.
+        let pixels = [255, 0, 0, 255, 0, 0, 255, 255];
+        let mut raster = Raster::new(20, 10, 1.0).unwrap();
+        let page = PageSize {
+            width: 20.0,
+            height: 10.0,
+        };
+        raster.draw_background(&pixels, 2, 1, page);
+        let left = raster.pixmap.pixel(2, 5).unwrap();
+        let right = raster.pixmap.pixel(17, 5).unwrap();
+        assert_eq!((left.red(), left.blue()), (255, 0));
+        assert_eq!((right.red(), right.blue()), (0, 255));
+    }
+
+    #[test]
+    fn background_of_the_wrong_size_is_ignored() {
+        let mut raster = Raster::new(4, 4, 1.0).unwrap();
+        raster.draw_background(&[0; 7], 2, 1, PageSize::A4);
+        assert!(!has_ink(&raster, 1, 1));
+    }
+
+    #[test]
+    fn text_boxes_are_drawn() {
+        let mut raster = Raster::new(200, 60, 1.0).unwrap();
+        raster.draw_texts(&[TextBox {
+            x: 10.0,
+            y: 10.0,
+            width: 180.0,
+            markdown: "# MMMM".to_owned(),
+        }]);
+        let inked = (0..200)
+            .flat_map(|x| (0..60).map(move |y| (x, y)))
+            .filter(|&(x, y)| has_ink(&raster, x, y))
+            .count();
+        assert!(inked > 50, "only {inked} pixels inked");
+        assert!(!has_ink(&raster, 5, 5));
+    }
+}

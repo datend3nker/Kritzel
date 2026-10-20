@@ -1,0 +1,11 @@
+[package]
+# Named `kritzel-core` because a crate called `core` would shadow Rust's
+# built-in `core` library.
+name = "kritzel-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]

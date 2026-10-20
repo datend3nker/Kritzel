@@ -1,0 +1,82 @@
+# Flatpak manifest for building and trying Kritzel.
+#
+# Build and install it with:
+#   flatpak-builder --user --install --force-clean build-flatpak \
+#     build-aux/flatpak/io.github.datend3nker.Kritzel.yml
+#
+# It lets cargo download crates while building, which is fine for local
+# builds. Flathub builds without network: submitting there needs a sources
+# list generated from Cargo.lock with flatpak-cargo-generator.
+#
+# Not tested yet: written without flatpak-builder at hand. Runtime and SDK
+# versions are assumptions to check against what Flathub currently offers.
+id: io.github.datend3nker.Kritzel
+runtime: org.gnome.Platform
+runtime-version: "50"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: kritzel
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # The library (ADR 0007). Everything else goes through the file portals:
+  # importing PDFs, exporting and moving notebooks.
+  - --filesystem=xdg-documents/Kritzel:create
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    # Where the app looks for its translations, see crates/app-gtk/build.rs.
+    KRITZEL_LOCALEDIR: /app/share/locale
+    CARGO_HOME: /run/build/kritzel/cargo
+
+modules:
+  # Spell checking in text boxes. GtkSourceView is part of the GNOME
+  # runtime, libspelling is not. Assumption, not built yet: the runtime
+  # also has enchant, which libspelling needs.
+  - name: libspelling
+    buildsystem: meson
+    config-opts:
+      - -Ddocs=false
+      - -Dintrospection=disabled
+      - -Dvapi=false
+    sources:
+      - type: git
+        url: https://gitlab.gnome.org/GNOME/libspelling.git
+        tag: "0.4.10"
+
+  - name: kritzel
+    buildsystem: simple
+    build-options:
+      # Downloads crates while building; see the note at the top.
+      build-args:
+        - --share=network
+    build-commands:
+      - cargo build --release --locked
+      - install -Dm755 target/release/kritzel /app/bin/kritzel
+      - install -Dm644 data/icons/hicolor/scalable/apps/io.github.datend3nker.Kritzel.svg
+        /app/share/icons/hicolor/scalable/apps/io.github.datend3nker.Kritzel.svg
+      - install -Dm644 data/icons/hicolor/symbolic/apps/io.github.datend3nker.Kritzel-symbolic.svg
+        /app/share/icons/hicolor/symbolic/apps/io.github.datend3nker.Kritzel-symbolic.svg
+      - mkdir -p /app/share/applications /app/share/metainfo
+      - msgfmt --desktop --template=data/io.github.datend3nker.Kritzel.desktop -d po
+        -o /app/share/applications/io.github.datend3nker.Kritzel.desktop
+      - msgfmt --xml --template=data/io.github.datend3nker.Kritzel.metainfo.xml -d po
+        -o /app/share/metainfo/io.github.datend3nker.Kritzel.metainfo.xml
+      - |
+        for po in po/*.po; do
+          language=$(basename "$po" .po)
+          install -d "/app/share/locale/$language/LC_MESSAGES"
+          msgfmt -o "/app/share/locale/$language/LC_MESSAGES/kritzel.mo" "$po"
+        done
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - build-flatpak
+          - .flatpak-builder

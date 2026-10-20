@@ -38,6 +38,15 @@ body:
     attributes:
       label: System
       description: Distribution, desktop (Wayland or X11) and pen or tablet model, if relevant.
+  - type: textarea
+    id: debug-info
+    attributes:
+      label: Debug report
+      description: |
+        In Kritzel, open Main Menu › About Kritzel › Troubleshooting and copy
+        the debug information here. It contains versions, system and the
+        recent log, but no note content. Check it before posting.
+      render: text
   - type: checkboxes
     id: human
     attributes:
