@@ -38,13 +38,35 @@ write on the canvas:
 G_MESSAGES_DEBUG=kritzel cargo run
 ```
 
-Every pen event is logged with position, pressure, tilt and tool type.
-Values the device does not report show up as `None`. `backlog` counts the
+Every pen event is logged with position, pressure, tilt, eraser end and
+device. Values the device does not report show up as `None`. `backlog` counts the
 motion events GTK merged into this one since the last frame; the canvas does
 not draw them yet.
 
 A mouse can draw too, so the canvas can be tried without a pen. It has no
-pressure axis and always draws at full width.
+pressure axis and always draws at full width. Fingers on a touch screen
+never draw; they scroll the pages, and two fingers zoom. Without a touch
+screen, hold Ctrl and turn the scroll wheel to zoom.
+
+## Debug tools
+
+Debug tools are switched on with `KRITZEL_DEBUG`, a comma-separated list:
+
+```sh
+KRITZEL_DEBUG=stylus cargo run
+```
+
+- **`stylus`:** the mouse acts as a pen, for working without a tablet (for
+  example under WSL). Keys `1` to `9` set the pressure to 10 % to 90 %, `0`
+  to 100 %, and `e` switches between the tip and the eraser end. Kritzel
+  treats these samples exactly like those of a real pen; only GTK's own
+  tablet handling is skipped. Tilt is not simulated.
+- **`overlay`:** the notebook shows the values of the latest pen event in a
+  corner: device, position, pressure, tilt, eraser end, backlog and zoom.
+
+For frame times, use the GTK Inspector instead of a tool of our own: start
+Kritzel with `GTK_DEBUG=interactive` and turn on the frame rate display in
+the Inspector's *Visual* tab.
 
 ## Everyday commands
 

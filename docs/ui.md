@@ -44,10 +44,12 @@ library therefore always matches what the file manager shows.
 
 The page takes up as much space as possible. Around it:
 
-- **Header bar:** back to the library, notebook title, undo and redo, and a
-  button to show or hide the page sidebar.
-- **Tool bar:** pen, highlighter, eraser and lasso, plus a few presets for
+- **Header bar:** back to the library, undo and redo, and a button to show
+  or hide the page sidebar. The notebook title is the window title.
+- **Tools** sit in the middle of the header bar, so there is only one bar
+  above the page: pen, highlighter, eraser and lasso, plus a few presets for
   color and width. The selected tool stays selected until you choose another.
+  Buttons are at least 40 pixels, large enough for a finger or a pen tip.
 - **Page sidebar:** thumbnails of all pages. Clicking one scrolls there; new
   pages are added at the end or after the current page.
 - **Pages** scroll vertically and continuously.
@@ -58,6 +60,7 @@ Input:
   erases.
 - **Fingers** scroll (one finger) and zoom (pinch). A hand resting on the
   screen never leaves ink.
+- Without a touch screen, **Ctrl and the scroll wheel** zoom.
 
 ## Later
 

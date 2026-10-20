@@ -20,6 +20,9 @@ const LIBRARY_FOLDER_NAME: &str = "Kritzel";
 /// Size of the folder icon on a tile, in logical pixels.
 const TILE_ICON_SIZE: i32 = 64;
 
+/// Width of a tile, in logical pixels. Large enough to tap with a finger.
+const TILE_WIDTH: i32 = 140;
+
 /// Where the library lives: `Kritzel` in the user's documents folder, or in
 /// the home folder if there is no documents folder.
 pub fn library_dir() -> PathBuf {
@@ -112,9 +115,16 @@ fn content(navigation: &adw::NavigationView, dir: &Path, path: &[String]) -> gtk
     gtk::ScrolledWindow::builder().child(&grid).build().upcast()
 }
 
-/// A tile for a folder: a large folder icon with the name below.
+/// A tile for a folder: a card with a large folder icon and the name below.
 fn folder_tile(name: &str) -> gtk::Button {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(6)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
     content.append(
         &gtk::Image::builder()
             .icon_name("folder-symbolic")
@@ -130,7 +140,8 @@ fn folder_tile(name: &str) -> gtk::Button {
     );
     gtk::Button::builder()
         .child(&content)
-        .css_classes(["flat"])
+        .css_classes(["card"])
+        .width_request(TILE_WIDTH)
         .build()
 }
 
