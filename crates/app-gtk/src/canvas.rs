@@ -14,6 +14,7 @@ use adw::gtk;
 use adw::gtk::{gdk, glib, graphene};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
+use kritzel_render::Raster;
 
 use crate::cursor::{self, Shape};
 use crate::debug;
@@ -44,9 +45,10 @@ impl Canvas {
     pub fn new(notebook: Rc<Notebook>, page_index: usize) -> Self {
         let canvas: Self = glib::Object::new();
         let imp = canvas.imp();
-        imp.notebook
-            .set(notebook)
-            .expect("the notebook is only set once");
+        assert!(
+            imp.notebook.set(notebook).is_ok(),
+            "the notebook is only set once"
+        );
         imp.page_index.set(page_index);
         canvas
     }
@@ -64,8 +66,7 @@ impl Canvas {
 mod imp {
     use std::cell::{Cell, OnceCell, RefCell};
 
-    use kritzel_core::{Brush, Document, PageSize, Stroke, StrokePoint};
-    use kritzel_render::Raster;
+    use kritzel_core::{Brush, Changed, Document, PageSize, Stroke, StrokePoint};
 
     use super::*;
 
@@ -302,7 +303,8 @@ mod imp {
                 self.document()
                     .borrow_mut()
                     .remove_strokes(self.page_index.get(), &erased);
-                self.notebook().update_actions();
+                self.notebook()
+                    .changed(Changed::Page(self.page_index.get()));
                 self.redraw();
                 return;
             }
@@ -315,7 +317,8 @@ mod imp {
                 self.document()
                     .borrow_mut()
                     .add_stroke(self.page_index.get(), stroke);
-                self.notebook().update_actions();
+                self.notebook()
+                    .changed(Changed::Page(self.page_index.get()));
             }
         }
 
@@ -411,20 +414,20 @@ mod imp {
             }
         }
     }
+}
 
-    /// Copies the raster into a texture.
-    ///
-    /// This copies the whole raster on every frame, which may be too slow
-    /// for large windows. Measuring that is part of roadmap E2.4.
-    fn texture_from(raster: &Raster) -> gdk::Texture {
-        let bytes = glib::Bytes::from(raster.data());
-        gdk::MemoryTexture::new(
-            raster.width() as i32,
-            raster.height() as i32,
-            gdk::MemoryFormat::R8g8b8a8Premultiplied,
-            &bytes,
-            raster.width() as usize * 4,
-        )
-        .upcast()
-    }
+/// Copies the raster into a texture GTK can show.
+///
+/// The canvas does this on every frame after a change, which may be too
+/// slow for large windows. Measuring that is part of roadmap E2.4.
+pub fn texture_from(raster: &Raster) -> gdk::Texture {
+    let bytes = glib::Bytes::from(raster.data());
+    gdk::MemoryTexture::new(
+        raster.width() as i32,
+        raster.height() as i32,
+        gdk::MemoryFormat::R8g8b8a8Premultiplied,
+        &bytes,
+        raster.width() as usize * 4,
+    )
+    .upcast()
 }

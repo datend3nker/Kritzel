@@ -9,6 +9,7 @@ mod debug;
 mod library;
 mod notebook;
 mod pen;
+mod sidebar;
 mod toolbar;
 
 use adw::gtk::{self, glib};

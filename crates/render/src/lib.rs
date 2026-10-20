@@ -78,8 +78,8 @@ impl Raster {
         if let Some(first) = stroke.points.first() {
             self.draw_dot(stroke, *first);
         }
-        for pair in stroke.points.windows(2) {
-            self.draw_segment(stroke, pair[0], pair[1]);
+        for index in 1..stroke.points.len() {
+            self.draw_segment(stroke, index);
         }
     }
 
@@ -95,7 +95,7 @@ impl Raster {
         match stroke.points.as_slice() {
             [] => {}
             [only] => self.draw_dot(stroke, *only),
-            [.., previous, last] => self.draw_segment(stroke, *previous, *last),
+            [.., _, _] => self.draw_segment(stroke, stroke.points.len() - 1),
         }
     }
 
@@ -114,11 +114,30 @@ impl Raster {
         );
     }
 
-    /// Draws a straight line between two neighboring points.
+    /// Draws the piece of `stroke` that ends at the point at `index`, as a
+    /// smooth curve through the samples (see `kritzel_ink::curve`).
+    fn draw_segment(&mut self, stroke: &Stroke, index: usize) {
+        let points = &stroke.points;
+        let from = points[index - 1];
+        let to = points[index];
+        // While writing, the next sample is not known yet; the curve then
+        // ends straight. Drawing the page again later uses the real
+        // neighbor, which may differ a tiny bit.
+        let before = points[index.saturating_sub(2)];
+        let after = points.get(index + 1).copied().unwrap_or(to);
+        let curve = kritzel_ink::curve(before, from, to, after);
+
+        let paint = paint_for(stroke);
+        for piece in curve.windows(2) {
+            self.draw_line(stroke, piece[0], piece[1], &paint);
+        }
+    }
+
+    /// Draws a straight line between two points of a curve.
     ///
     /// The width follows the mean pressure of both points. Round caps let
-    /// consecutive segments overlap without gaps at the joints.
-    fn draw_segment(&mut self, stroke: &Stroke, from: StrokePoint, to: StrokePoint) {
+    /// consecutive lines overlap without gaps at the joints.
+    fn draw_line(&mut self, stroke: &Stroke, from: StrokePoint, to: StrokePoint, paint: &Paint) {
         let mut builder = PathBuilder::new();
         builder.move_to(from.x, from.y);
         builder.line_to(to.x, to.y);
@@ -134,20 +153,26 @@ impl Raster {
             ..Default::default()
         };
         self.pixmap
-            .stroke_path(&line, &paint_for(stroke), &style, self.transform(), None);
+            .stroke_path(&line, paint, &style, self.transform(), None);
     }
 
-    /// Draws a highlighter as one path of constant width. Drawn piece by
-    /// piece, the see-through pieces would darken where they overlap.
+    /// Draws a highlighter as one smooth path of constant width. Drawn piece
+    /// by piece, the see-through pieces would darken where they overlap.
     fn draw_highlighter(&mut self, stroke: &Stroke) {
-        let mut builder = PathBuilder::new();
-        let mut points = stroke.points.iter();
-        let Some(first) = points.next() else {
+        let points = &stroke.points;
+        let Some(first) = points.first() else {
             return;
         };
+        let mut builder = PathBuilder::new();
         builder.move_to(first.x, first.y);
-        for point in points {
-            builder.line_to(point.x, point.y);
+        for index in 1..points.len() {
+            let before = points[index.saturating_sub(2)];
+            let after = points.get(index + 1).copied().unwrap_or(points[index]);
+            let curve = kritzel_ink::curve(before, points[index - 1], points[index], after);
+            // The first point of each curve is the last of the one before.
+            for point in &curve[1..] {
+                builder.line_to(point.x, point.y);
+            }
         }
         let Some(path) = builder.finish() else {
             // A single point, or all points in one place.
