@@ -16,7 +16,7 @@ mod diagram;
 mod formula;
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use cosmic_text::{
     Attrs, Buffer, CacheKey, CacheKeyFlags, Family, FontSystem, Metrics, Shaping, Style,
@@ -158,6 +158,9 @@ const DIAGRAM_SHIFT: usize = 32;
 /// for a formula; measured once.
 static SPACE_WIDTH: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
 
+/// The fonts for diagrams, see `diagram_fonts`.
+static DIAGRAM_FONTS: std::sync::OnceLock<Arc<usvg::fontdb::Database>> = std::sync::OnceLock::new();
+
 /// The fonts of the system and a cache of glyph outlines. Loading the fonts
 /// takes a moment, so it happens once, on first use.
 static FONTS: LazyLock<Mutex<(FontSystem, SwashCache)>> =
@@ -194,16 +197,17 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
         formulas,
         diagrams,
     } = parse(markdown);
-    // Not valid Mermaid shows as source.
-    let diagrams: Vec<Option<diagram::Diagram>> = diagrams
-        .iter()
-        .map(|source| diagram::draw(source, width))
-        .collect();
     let mut guard = FONTS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let (fonts, cache) = &mut *guard;
     let space = *SPACE_WIDTH.get_or_init(|| measure_space(fonts));
+    let diagram_fonts = diagram_fonts(fonts);
+    // Not valid Mermaid shows as source.
+    let diagrams: Vec<Option<diagram::Diagram>> = diagrams
+        .iter()
+        .map(|source| diagram::draw(source, width, diagram_fonts))
+        .collect();
     // Each formula's text becomes no-break spaces that take its room: as
     // wide as the formula, and large enough for the line to fit its
     // height. The formula is drawn there, see `decorate`.
@@ -359,6 +363,28 @@ fn measure_space(fonts: &mut FontSystem) -> f32 {
         .next()
         .filter(|width| *width > 0.0)
         .map_or(0.25, |width| width / size)
+}
+
+/// The fonts for diagrams, loaded on first use with the family of body text
+/// as `sans-serif`, see `diagram::load_fonts`.
+fn diagram_fonts(fonts: &mut FontSystem) -> &'static Arc<usvg::fontdb::Database> {
+    DIAGRAM_FONTS.get_or_init(|| diagram::load_fonts(body_font_family(fonts).as_deref()))
+}
+
+/// Name of the font family body text is set in. cosmic-text picks an
+/// installed font for `sans-serif`, possibly a fallback; the diagrams use
+/// the same one, see `diagram_fonts`.
+fn body_font_family(fonts: &mut FontSystem) -> Option<String> {
+    let size = TextStyle::BODY.size;
+    let mut buffer = Buffer::new(fonts, Metrics::new(size, size));
+    buffer.set_text("A", &TextStyle::BODY.attrs(), Shaping::Advanced, None);
+    buffer.shape_until_scroll(fonts, false);
+    let font = buffer
+        .layout_runs()
+        .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.font_id))
+        .next()?;
+    let face = fonts.db().face(font)?;
+    face.families.first().map(|(name, _)| name.clone())
 }
 
 /// `command` moved right by `dx` and down by `dy`.
