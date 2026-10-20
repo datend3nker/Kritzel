@@ -21,7 +21,10 @@ until then the list below is a plan, not a commitment.
 5. **Every user-visible string is translatable.** Only `app-gtk` produces text
    for the user, always through gettext. Domain crates return typed errors and
    enums, never display strings. See
-   [ADR 0004](decisions/0004-translations-with-gettext.md).
+   [ADR 0004](decisions/0004-translations-with-gettext.md). The build script
+   of `app-gtk` compiles `po/*.po`, so translations need no manual step.
+   Packages set `KRITZEL_LOCALEDIR` at build time to where they install the
+   compiled `.mo` files.
 
 ## Planned crates
 

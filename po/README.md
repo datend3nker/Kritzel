@@ -25,16 +25,19 @@ msgmerge --update po/de.po po/kritzel.pot
 
 ## Try a translation
 
-Compile the `.po` file into `target/locale` and start Kritzel with that
-directory and the language:
+Start Kritzel:
 
 ```sh
-mkdir -p target/locale/de/LC_MESSAGES
-msgfmt --check -o target/locale/de/LC_MESSAGES/kritzel.mo po/de.po
-KRITZEL_LOCALEDIR=target/locale LANGUAGE=de cargo run
+cargo run
 ```
 
-`LANGUAGE` only has an effect if your system locale is not `C` or `POSIX`.
+The build compiles every `.po` file in this folder automatically, there is
+no separate step. Kritzel shows the language of your desktop. To try another
+one, set `LANGUAGE`, for example `LANGUAGE=de cargo run`. This only works if
+your system locale is not `C` or `POSIX`.
+
+If a `.po` file has an error, the build fails and shows the message from
+`msgfmt`.
 
 ## Update the template (developers)
 
@@ -45,8 +48,7 @@ again and commit the updated template together with the code change:
 po/update-pot.sh
 ```
 
-CI fails if `po/kritzel.pot` does not match the sources, and if a `.po` file
-does not compile.
+CI fails if `po/kritzel.pot` does not match the sources.
 
 The script reads the sources as C, because the gettext in Ubuntu 26.04 has
 no Rust support yet; see the comment in the script for what that means.
