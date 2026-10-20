@@ -10,8 +10,8 @@ are planned for later.
 > **Status:** early development. Kritzel opens a library of folders and
 > notebooks in `Documents/Kritzel`. Notebooks are saved automatically; you
 > can write with pen and highlighter, erase, select with the lasso and undo,
-> import PDFs to write on and export notebooks as PDF. The file format may
-> still change. See the [roadmap](docs/roadmap.md).
+> add Markdown text boxes, import PDFs to write on and export notebooks as
+> PDF. The file format may still change. See the [roadmap](docs/roadmap.md).
 
 To build and run Kritzel, follow [docs/development.md](docs/development.md),
 then run `cargo run`.

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-13 23:30+0200\n"
+"POT-Creation-Date: 2026-10-14 01:43+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -309,6 +309,10 @@ msgstr "Radierer"
 #: crates/app-gtk/src/toolbar.rs
 msgid "Lasso"
 msgstr "Lasso"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Text"
+msgstr "Text"
 
 #: data/io.github.datend3nker.Kritzel.desktop
 #: data/io.github.datend3nker.Kritzel.metainfo.xml

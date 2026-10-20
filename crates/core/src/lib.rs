@@ -8,6 +8,6 @@ mod document;
 mod paper;
 mod stroke;
 
-pub use document::{Background, Changed, Document, Page, PageSize};
+pub use document::{Background, Changed, Document, Page, PageSize, TextBox};
 pub use paper::{PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Paper, PaperPattern};
 pub use stroke::{Brush, Color, Stroke, StrokePoint};

@@ -1,8 +1,9 @@
 //! Exporting a notebook as PDF with krilla.
 //!
 //! Pages with a PDF background embed that page unchanged, so its text stays
-//! sharp and selectable. Paper and ink are drawn on top as vectors, in the
-//! same order and with the same smoothed curves as on screen.
+//! sharp and selectable. Paper, ink and text boxes are drawn on top as
+//! vectors, in the same order and with the same shapes as on screen. Text
+//! boxes are glyph outlines, so their text cannot be selected (ADR 0010).
 
 use std::sync::Arc;
 
@@ -16,7 +17,7 @@ use krilla::pdf::PdfDocument;
 use krilla::surface::Surface;
 use kritzel_core::{
     Brush, Color, Document, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Page,
-    PageSize, Paper, Stroke, StrokePoint,
+    PageSize, Paper, Stroke, StrokePoint, TextBox,
 };
 
 /// Why a notebook could not be exported. The text says what went wrong,
@@ -89,6 +90,40 @@ fn draw_page(surface: &mut Surface, page: &Page, pdfs: &[Option<Embedded>]) {
     for stroke in pens {
         draw_pen_stroke(surface, stroke);
     }
+    for text in &page.texts {
+        draw_text(surface, text);
+    }
+}
+
+/// Draws a text box by filling its glyph outlines in black.
+fn draw_text(surface: &mut Surface, text: &TextBox) {
+    use kritzel_text::PathCommand;
+
+    let layout = kritzel_text::layout(&text.markdown, text.width);
+    let (left, top) = (text.x, text.y);
+    let mut builder = PathBuilder::new();
+    for command in &layout.outline {
+        match *command {
+            PathCommand::MoveTo(x, y) => builder.move_to(left + x, top + y),
+            PathCommand::LineTo(x, y) => builder.line_to(left + x, top + y),
+            PathCommand::QuadTo(cx, cy, x, y) => {
+                builder.quad_to(left + cx, top + cy, left + x, top + y)
+            }
+            PathCommand::CurveTo(ax, ay, bx, by, x, y) => {
+                builder.cubic_to(left + ax, top + ay, left + bx, top + by, left + x, top + y)
+            }
+            PathCommand::Close => builder.close(),
+        }
+    }
+    let Some(path) = builder.finish() else {
+        return;
+    };
+    surface.set_stroke(None);
+    surface.set_fill(Some(Fill {
+        paint: rgb::Color::new(0, 0, 0).into(),
+        ..Default::default()
+    }));
+    surface.draw_path(&path);
 }
 
 /// Draws the pattern of the paper, as `kritzel_render` does on screen.
@@ -283,5 +318,29 @@ mod tests {
         page.background = Some(Background { pdf: 0, page: 9 });
         let document = Document::from_parts(vec![page], vec![pdf]).unwrap();
         assert!(export(&document).is_ok());
+    }
+
+    #[test]
+    fn exports_text_boxes() {
+        let mut document = Document::new(PageSize {
+            width: 200.0,
+            height: 60.0,
+        });
+        document.add_text(
+            0,
+            TextBox {
+                x: 10.0,
+                y: 10.0,
+                width: 180.0,
+                markdown: "# MMMMMMMM".to_owned(),
+            },
+        );
+        let exported = PdfFile::open(&export(&document).unwrap()).unwrap();
+        let image = exported.render_page(0, 200, 60).unwrap();
+        let dark = (0..200)
+            .flat_map(|x| (0..60).map(move |y| (x, y)))
+            .filter(|&(x, y)| rgb_at(&image, x, y).0 < 128)
+            .count();
+        assert!(dark > 100, "only {dark} dark pixels");
     }
 }

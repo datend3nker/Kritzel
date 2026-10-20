@@ -39,12 +39,27 @@ pub struct Background {
     pub page: usize,
 }
 
+/// A box of typed text on a page. The text is Markdown; how it looks is
+/// up to the `text` crate.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextBox {
+    /// Top left corner, in points on the page.
+    pub x: f32,
+    pub y: f32,
+    /// Width in points; the text wraps to it. The height follows from the
+    /// text.
+    pub width: f32,
+    pub markdown: String,
+}
+
 /// One page of a document with everything written on it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Page {
     pub size: PageSize,
     pub paper: Paper,
     pub background: Option<Background>,
+    /// Text boxes, drawn above the strokes.
+    pub texts: Vec<TextBox>,
     /// Strokes in the order they were drawn; later ones are on top.
     pub strokes: Vec<Stroke>,
 }
@@ -56,6 +71,7 @@ impl Page {
             size,
             paper: Paper::Blank,
             background: None,
+            texts: Vec::new(),
             strokes: Vec::new(),
         }
     }
@@ -99,6 +115,22 @@ enum Change {
         indices: Vec<usize>,
         dx: f32,
         dy: f32,
+    },
+    /// A text box was added at the end of `page`'s text boxes.
+    AddText { page: usize, text: TextBox },
+    /// The text box at `index` on `page` changed from `before` to `after`:
+    /// its text, place or width.
+    EditText {
+        page: usize,
+        index: usize,
+        before: TextBox,
+        after: TextBox,
+    },
+    /// The text box at `index` on `page` was removed.
+    RemoveText {
+        page: usize,
+        index: usize,
+        text: TextBox,
     },
 }
 
@@ -229,6 +261,39 @@ impl Document {
         });
     }
 
+    /// Adds `text` to the page at `page` and returns its index.
+    ///
+    /// Panics if there is no such page.
+    pub fn add_text(&mut self, page: usize, text: TextBox) -> usize {
+        assert!(page < self.pages.len(), "no page {page}");
+        self.record(Change::AddText { page, text });
+        self.pages[page].texts.len() - 1
+    }
+
+    /// Replaces the text box at `index` on the page at `page` with `text`,
+    /// as one change. Does nothing if they are the same.
+    ///
+    /// Panics if there is no such page or text box.
+    pub fn set_text(&mut self, page: usize, index: usize, text: TextBox) {
+        let before = self.pages[page].texts[index].clone();
+        if before != text {
+            self.record(Change::EditText {
+                page,
+                index,
+                before,
+                after: text,
+            });
+        }
+    }
+
+    /// Removes the text box at `index` from the page at `page`.
+    ///
+    /// Panics if there is no such page or text box.
+    pub fn remove_text(&mut self, page: usize, index: usize) {
+        let text = self.pages[page].texts[index].clone();
+        self.record(Change::RemoveText { page, index, text });
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
@@ -292,6 +357,20 @@ impl Document {
                 self.shift(*page, indices, *dx, *dy);
                 Changed::Page(*page)
             }
+            Change::AddText { page, text } => {
+                self.pages[*page].texts.push(text.clone());
+                Changed::Page(*page)
+            }
+            Change::EditText {
+                page, index, after, ..
+            } => {
+                self.pages[*page].texts[*index] = after.clone();
+                Changed::Page(*page)
+            }
+            Change::RemoveText { page, index, .. } => {
+                self.pages[*page].texts.remove(*index);
+                Changed::Page(*page)
+            }
         }
     }
 
@@ -321,6 +400,23 @@ impl Document {
                 dy,
             } => {
                 self.shift(*page, indices, -dx, -dy);
+                Changed::Page(*page)
+            }
+            Change::AddText { page, .. } => {
+                self.pages[*page].texts.pop();
+                Changed::Page(*page)
+            }
+            Change::EditText {
+                page,
+                index,
+                before,
+                ..
+            } => {
+                self.pages[*page].texts[*index] = before.clone();
+                Changed::Page(*page)
+            }
+            Change::RemoveText { page, index, text } => {
+                self.pages[*page].texts.insert(*index, text.clone());
                 Changed::Page(*page)
             }
         }
@@ -499,5 +595,43 @@ mod tests {
         let mut document = Document::from_parts(vec![page], vec![pdf]).unwrap();
         let added = document.add_page();
         assert_eq!(document.pages()[added].background, None);
+    }
+
+    fn text_box(markdown: &str) -> TextBox {
+        TextBox {
+            x: 10.0,
+            y: 20.0,
+            width: 200.0,
+            markdown: markdown.to_owned(),
+        }
+    }
+
+    #[test]
+    fn text_boxes_can_be_added_edited_and_removed_with_undo() {
+        let mut document = Document::new(PageSize::A4);
+        let index = document.add_text(0, text_box("# Title"));
+        document.set_text(0, index, text_box("# Better title"));
+        assert_eq!(document.pages()[0].texts[0].markdown, "# Better title");
+
+        document.undo();
+        assert_eq!(document.pages()[0].texts[0].markdown, "# Title");
+        document.redo();
+        document.remove_text(0, index);
+        assert!(document.pages()[0].texts.is_empty());
+
+        document.undo();
+        assert_eq!(document.pages()[0].texts[0].markdown, "# Better title");
+        document.undo();
+        document.undo();
+        assert!(document.pages()[0].texts.is_empty());
+    }
+
+    #[test]
+    fn setting_the_same_text_is_not_a_change() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_text(0, text_box("same"));
+        document.set_text(0, 0, text_box("same"));
+        document.undo();
+        assert!(!document.can_undo());
     }
 }

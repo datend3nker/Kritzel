@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kritzel_core::{
-    Background, Brush, Color, Document, Page, PageSize, Paper, Stroke, StrokePoint,
+    Background, Brush, Color, Document, Page, PageSize, Paper, Stroke, StrokePoint, TextBox,
 };
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
@@ -42,6 +42,9 @@ const MAX_PDF_SIZE: u64 = 1024 * 1024 * 1024;
 
 /// Most attached PDFs a notebook may have.
 const MAX_PDFS: u32 = 256;
+
+/// Longest text of a text box that is read, in bytes.
+const MAX_TEXT_LENGTH: usize = 1024 * 1024;
 
 /// Largest page side accepted, in points: the largest a PDF page may be
 /// (about 5 m), so every imported PDF page fits.
@@ -108,6 +111,17 @@ struct FilePage {
     #[serde(default)]
     background: Option<(u32, u32)>,
     strokes: Vec<FileStroke>,
+    /// Missing in files from before text boxes.
+    #[serde(default)]
+    texts: Vec<FileText>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct FileText {
+    x: f32,
+    y: f32,
+    width: f32,
+    markdown: String,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -323,6 +337,16 @@ fn to_file(document: &Document) -> FileDocument {
                 .background
                 .map(|background| (background.pdf as u32, background.page as u32)),
             strokes: page.strokes.iter().map(stroke_to_file).collect(),
+            texts: page
+                .texts
+                .iter()
+                .map(|text| FileText {
+                    x: text.x,
+                    y: text.y,
+                    width: text.width,
+                    markdown: text.markdown.clone(),
+                })
+                .collect(),
         })
         .collect();
     FileDocument {
@@ -373,6 +397,22 @@ fn from_file(file: FileDocument, pdfs: Vec<Arc<[u8]>>) -> Result<Document, LoadE
             pdf: pdf as usize,
             page: page as usize,
         });
+        for file_text in file_page.texts {
+            let valid = file_text.x.is_finite()
+                && file_text.y.is_finite()
+                && file_text.width.is_finite()
+                && file_text.width > 0.0
+                && file_text.markdown.len() <= MAX_TEXT_LENGTH;
+            if !valid {
+                return Err(damaged(format!("page {number} has an invalid text box")));
+            }
+            page.texts.push(TextBox {
+                x: file_text.x,
+                y: file_text.y,
+                width: file_text.width,
+                markdown: file_text.markdown,
+            });
+        }
         for file_stroke in file_page.strokes {
             page.strokes
                 .push(stroke_from_file(file_stroke).ok_or_else(|| {
@@ -438,6 +478,15 @@ mod tests {
         let mut highlight = Stroke::new(14.0, Color::rgb(248, 228, 92));
         highlight.brush = Brush::Highlighter;
         document.add_stroke(page, highlight);
+        document.add_text(
+            page,
+            TextBox {
+                x: 20.0,
+                y: 30.0,
+                width: 200.0,
+                markdown: "# Notes\n- one".to_owned(),
+            },
+        );
         document
     }
 
@@ -651,5 +700,15 @@ mod tests {
         file.pages[0].background = Some((0, 0));
         let result = from_file(parse(&cbor(&file)).unwrap(), Vec::new());
         assert!(matches!(result, Err(LoadError::Damaged(_))));
+    }
+
+    #[test]
+    fn invalid_text_boxes_are_damaged() {
+        let mut file = to_file(&sample_document());
+        file.pages[1].texts[0].width = 0.0;
+        assert!(matches!(
+            parse_document(&cbor(&file)),
+            Err(LoadError::Damaged(_))
+        ));
     }
 }

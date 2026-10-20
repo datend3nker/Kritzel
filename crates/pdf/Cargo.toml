@@ -16,3 +16,4 @@ hayro = "0.7"
 krilla = { version = "0.8.2", default-features = false, features = ["pdf"] }
 kritzel-core = { path = "../core" }
 kritzel-ink = { path = "../ink" }
+kritzel-text = { path = "../text" }

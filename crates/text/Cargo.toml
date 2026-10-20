@@ -1,0 +1,16 @@
+[package]
+name = "kritzel-text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Lays out text with the system fonts and gives glyph outlines (ADR 0010).
+cosmic-text = "0.19.0"
+# Reads Markdown. The default features only add a command-line tool.
+pulldown-cmark = { version = "0.13.4", default-features = false }
+# The path type of the glyph outlines, from cosmic-text's glyph scaler.
+# Must be the version swash uses.
+zeno = "0.3"

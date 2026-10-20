@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 kritzel-core = { path = "../core" }
 kritzel-ink = { path = "../ink" }
+kritzel-text = { path = "../text" }
 # CPU renderer, pure Rust, BSD-3-Clause. First of the two prototypes in the
 # pen spike (roadmap E2.3); the other one is vello. `png-format` encodes the
 # page previews stored in notebook files; it pulls in `png` (MIT or
