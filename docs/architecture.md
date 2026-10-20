@@ -1,8 +1,8 @@
 # Architecture
 
-This document describes the planned structure. No crate exists yet. Crates are
-created once there is code for them; until then the list below is a plan, not
-a commitment.
+This document describes the planned structure. So far only `core` and
+`app-gtk` exist. The other crates are created once there is code for them;
+until then the list below is a plan, not a commitment.
 
 ## Ground rules
 
@@ -27,6 +27,11 @@ a commitment.
 
 All crates live under `crates/` in one Cargo workspace. Translations live in
 `po/` at the repository root.
+
+The directory is named after the crate, the Cargo package carries a `kritzel-`
+prefix: `crates/core` is the package `kritzel-core`. Without the prefix,
+`core` would shadow Rust's built-in `core` library. The binary built by
+`app-gtk` is called `kritzel`.
 
 | Crate | Responsibility |
 |---|---|

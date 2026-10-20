@@ -1,0 +1,71 @@
+//! The GTK4 and libadwaita frontend of Kritzel.
+//!
+//! This is the only crate that may depend on GTK or other platform libraries,
+//! and the only one that produces user-visible text.
+
+use adw::gtk::glib;
+use adw::prelude::*;
+use gettextrs::gettext;
+
+/// Identifies Kritzel to the desktop: Flatpak, desktop file, D-Bus and
+/// settings all use it. Changing it later breaks existing installations.
+const APP_ID: &str = "io.github.datend3nker.Kritzel";
+
+/// Name of the translation catalog: translations are looked up in
+/// `<locale dir>/<language>/LC_MESSAGES/kritzel.mo`.
+const GETTEXT_DOMAIN: &str = "kritzel";
+
+/// Where installed translations live. Packaging may need a different path;
+/// `KRITZEL_LOCALEDIR` overrides it, for example to test translations built
+/// into `target/locale` (see `po/README.md`).
+const DEFAULT_LOCALE_DIR: &str = "/usr/share/locale";
+
+fn main() -> glib::ExitCode {
+    init_translations();
+
+    let app = adw::Application::builder().application_id(APP_ID).build();
+    app.connect_activate(build_window);
+    app.run()
+}
+
+/// Sets up gettext before any user-visible text is created.
+///
+/// Missing translations are not an error: gettext then returns the English
+/// source strings. So failures are only logged.
+fn init_translations() {
+    // SAFETY: `setlocale` must not run while other threads use the locale.
+    // This is the first thing `main` does, before GTK or anything else
+    // starts a thread.
+    unsafe {
+        gettextrs::setlocale(gettextrs::LocaleCategory::LcAll, "");
+    }
+
+    let locale_dir =
+        std::env::var("KRITZEL_LOCALEDIR").unwrap_or_else(|_| DEFAULT_LOCALE_DIR.to_owned());
+    if let Err(error) = gettextrs::bindtextdomain(GETTEXT_DOMAIN, locale_dir) {
+        glib::g_warning!("kritzel", "Could not bind translations: {error}");
+    }
+    if let Err(error) = gettextrs::bind_textdomain_codeset(GETTEXT_DOMAIN, "UTF-8") {
+        glib::g_warning!("kritzel", "Could not set translation encoding: {error}");
+    }
+    if let Err(error) = gettextrs::textdomain(GETTEXT_DOMAIN) {
+        glib::g_warning!("kritzel", "Could not select translations: {error}");
+    }
+}
+
+fn build_window(app: &adw::Application) {
+    // An `adw::ApplicationWindow` has no title bar of its own; the header bar
+    // in the toolbar view provides it, including the window controls.
+    let toolbar_view = adw::ToolbarView::new();
+    toolbar_view.add_top_bar(&adw::HeaderBar::new());
+
+    let window = adw::ApplicationWindow::builder()
+        .application(app)
+        // Translators: the name of the app, usually left untranslated.
+        .title(gettext("Kritzel"))
+        .default_width(800)
+        .default_height(600)
+        .content(&toolbar_view)
+        .build();
+    window.present();
+}
