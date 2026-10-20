@@ -1,8 +1,14 @@
 //! The notebook view: the pages of one document, one below the other, with
 //! a header bar above them that holds the pen tools.
+//!
+//! A notebook is a file in the library and is saved automatically: shortly
+//! after a change, when the user leaves it and when the window closes.
+//! There is no save button.
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::path::PathBuf;
+use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use adw::gtk;
 use adw::gtk::{gio, glib};
@@ -17,6 +23,25 @@ use crate::toolbar::{self, Pen, Tool};
 
 /// Space around and between the pages, in logical pixels.
 const PAGE_GAP: i32 = 24;
+
+/// How long after a change the notebook is saved. Changes in between are
+/// saved together, so writing does not save after every stroke.
+const SAVE_DELAY: Duration = Duration::from_secs(1);
+
+thread_local! {
+    /// Every open notebook, to save them all when the window closes.
+    static OPEN_NOTEBOOKS: RefCell<Vec<Weak<Notebook>>> = RefCell::default();
+}
+
+/// Saves every open notebook that has unsaved changes. Called when the
+/// window closes.
+pub fn save_all() {
+    let open: Vec<Rc<Notebook>> =
+        OPEN_NOTEBOOKS.with_borrow(|open| open.iter().filter_map(Weak::upgrade).collect());
+    for notebook in open {
+        notebook.save_now();
+    }
+}
 
 /// Smallest and largest zoom. The upper limit keeps memory in check: every
 /// page holds a pixel buffer of its full size on screen (about 32 MB for A4
@@ -49,10 +74,36 @@ pub struct Notebook {
     selection_owner: RefCell<Option<glib::WeakRef<Canvas>>>,
     /// Called after every change to the document, see `connect_changed`.
     listeners: RefCell<Vec<Listener>>,
+    /// The notebook's file.
+    path: PathBuf,
+    /// Whether there are changes that are not saved yet.
+    unsaved: Cell<bool>,
+    /// The pending delayed save, if one is scheduled.
+    save_timer: RefCell<Option<glib::SourceId>>,
+    /// Where to tell the user that saving failed. Weak, because the window
+    /// holds the pages, which hold the notebook.
+    toasts: glib::WeakRef<adw::ToastOverlay>,
+    /// The notebook itself, for the delayed save.
+    weak_self: Weak<Notebook>,
 }
 
 /// A function called with every change to the document.
 type Listener = Box<dyn Fn(Changed)>;
+
+impl Drop for Notebook {
+    /// Saves what is left when the view goes away, as a last resort; the
+    /// app saves earlier when the user leaves a notebook.
+    fn drop(&mut self) {
+        if let Some(timer) = self.save_timer.take() {
+            timer.remove();
+        }
+        if self.unsaved.get()
+            && let Err(error) = kritzel_io::native::save(&self.document.borrow(), &self.path)
+        {
+            glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
+        }
+    }
+}
 
 impl Notebook {
     /// Tells everyone interested that the document changed. Call after
@@ -65,6 +116,48 @@ impl Notebook {
         }
         for listener in self.listeners.borrow().iter() {
             listener(changed);
+        }
+        self.unsaved.set(true);
+        self.schedule_save();
+    }
+
+    /// Saves after `SAVE_DELAY`, unless a save is already scheduled.
+    fn schedule_save(&self) {
+        if self.save_timer.borrow().is_some() {
+            return;
+        }
+        let weak = self.weak_self.clone();
+        let timer = glib::timeout_add_local_once(SAVE_DELAY, move || {
+            if let Some(notebook) = weak.upgrade() {
+                // The timer has fired and is gone; forget its ID before
+                // saving, so saving does not try to cancel it.
+                notebook.save_timer.take();
+                notebook.save_now();
+            }
+        });
+        self.save_timer.replace(Some(timer));
+    }
+
+    /// Saves the notebook now if it has unsaved changes. If that fails, the
+    /// user is told, and the changes stay marked as unsaved.
+    pub fn save_now(&self) {
+        if let Some(timer) = self.save_timer.take() {
+            timer.remove();
+        }
+        if !self.unsaved.get() {
+            return;
+        }
+        match kritzel_io::native::save(&self.document.borrow(), &self.path) {
+            Ok(()) => self.unsaved.set(false),
+            Err(error) => {
+                glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
+                if let Some(toasts) = self.toasts.upgrade() {
+                    // Translators: {name} is the name of a notebook.
+                    let message = gettext("Could not save “{name}”")
+                        .replace("{name}", &file_title(&self.path));
+                    toasts.add_toast(adw::Toast::new(&message));
+                }
+            }
         }
     }
 
@@ -106,9 +199,19 @@ impl Notebook {
     }
 }
 
-/// Builds the view for `document`.
-pub fn new(document: Document) -> adw::ToolbarView {
-    let notebook = Rc::new(Notebook {
+/// The name of a notebook as shown to the user: its file name without the
+/// extension.
+pub fn file_title(path: &std::path::Path) -> String {
+    path.file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Builds the view for `document`, which is saved to `path`. Problems with
+/// saving are shown in `toasts`.
+pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw::ToolbarView {
+    let notebook = Rc::new_cyclic(|weak_self| Notebook {
         document: RefCell::new(document),
         tool: Cell::new(Tool::Pen),
         pen: Cell::new(Pen::DEFAULT),
@@ -119,6 +222,15 @@ pub fn new(document: Document) -> adw::ToolbarView {
         delete_action: gio::SimpleAction::new("delete-selection", None),
         selection_owner: RefCell::default(),
         listeners: RefCell::default(),
+        path,
+        unsaved: Cell::new(false),
+        save_timer: RefCell::default(),
+        toasts: toasts.downgrade(),
+        weak_self: weak_self.clone(),
+    });
+    OPEN_NOTEBOOKS.with_borrow_mut(|open| {
+        open.retain(|notebook| notebook.strong_count() > 0);
+        open.push(Rc::downgrade(&notebook));
     });
     notebook.undo_action.set_enabled(false);
     notebook.redo_action.set_enabled(false);

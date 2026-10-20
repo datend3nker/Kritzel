@@ -7,10 +7,10 @@ text boxes, PDF annotation and compatibility with
 [Rnote](https://github.com/flxzt/rnote). Handwriting and formula recognition
 are planned for later.
 
-> **Status:** early development. Kritzel opens a library of folders; a new
-> notebook has pages you can write on with pressure-sensitive strokes in
-> three colors and widths. Nothing is saved yet. See the
-> [roadmap](docs/roadmap.md).
+> **Status:** early development. Kritzel opens a library of folders and
+> notebooks in `Documents/Kritzel`. Notebooks are saved automatically; you
+> can write with pen and highlighter, erase, select with the lasso and undo.
+> The file format may still change. See the [roadmap](docs/roadmap.md).
 
 To build and run Kritzel, follow [docs/development.md](docs/development.md),
 then run `cargo run`.

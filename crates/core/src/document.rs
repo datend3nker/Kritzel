@@ -103,6 +103,20 @@ impl Document {
         }
     }
 
+    /// Creates a document from existing pages, for example loaded from a
+    /// file, with an empty history. Returns `None` without pages, since a
+    /// document always has one.
+    pub fn from_pages(pages: Vec<Page>) -> Option<Self> {
+        if pages.is_empty() {
+            return None;
+        }
+        Some(Self {
+            pages,
+            undo: Vec::new(),
+            redo: Vec::new(),
+        })
+    }
+
     pub fn pages(&self) -> &[Page] {
         &self.pages
     }
@@ -388,6 +402,7 @@ mod tests {
             x: 1.0,
             y: 2.0,
             pressure: 1.0,
+            time_ms: 0,
         });
         document.add_stroke(0, moved);
         document.move_strokes(0, &[0], 10.0, 20.0);
@@ -405,6 +420,14 @@ mod tests {
         document.add_stroke(0, stroke(1.0));
         document.move_strokes(0, &[0], 0.0, 0.0);
         document.undo();
+        assert!(!document.can_undo());
+    }
+
+    #[test]
+    fn document_needs_a_page() {
+        assert!(Document::from_pages(Vec::new()).is_none());
+        let document = Document::from_pages(vec![Page::new(PageSize::A4)]).unwrap();
+        assert_eq!(document.pages().len(), 1);
         assert!(!document.can_undo());
     }
 }
