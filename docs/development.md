@@ -26,6 +26,26 @@ pkg-config --modversion gtk4 libadwaita-1
 msgfmt --version | head -1
 ```
 
+## Windows
+
+Kritzel builds on Windows from the same code, with GTK from
+[MSYS2](https://www.msys2.org/). *Only tested in CI so far.*
+
+1. Install MSYS2 and open the **UCRT64** shell.
+2. Install the libraries and tools CI uses, see the `windows` job in
+   `.github/workflows/ci.yml`.
+3. Install Rust with rustup for the GNU host:
+   `rustup set default-host x86_64-pc-windows-gnu`, then `rustup toolchain install`
+   in the repository.
+4. `cargo run` as on Linux.
+
+For an installer, run `build-aux/windows/bundle.sh` in the UCRT64 shell. It
+builds a release and collects it with the GTK files it needs in `dist/`.
+Then build the installer with [Inno Setup](https://jrsoftware.org/isinfo.php):
+`iscc build-aux/windows/kritzel.iss`, which writes `dist-installer/`. CI
+does both and keeps the installer as the artifact `kritzel-windows-setup`
+of every run.
+
 ## Pen input and WSL
 
 Kritzel is built around pen input. Under WSL2 (WSLg) GTK apps run, but tablet
@@ -52,7 +72,7 @@ screen, hold Ctrl and turn the scroll wheel to zoom.
 ## Logs and debug report
 
 Kritzel writes its log to `~/.local/state/kritzel/kritzel.log` (or
-`$XDG_STATE_HOME/kritzel/`). On start, the previous log is kept as
+`$XDG_STATE_HOME/kritzel/`; on Windows `%LOCALAPPDATA%\kritzel\`). On start, the previous log is kept as
 `kritzel.log.old`, so the log of a session that crashed survives. Rust panics
 are written to the log with a backtrace. GTK's own info and debug messages
 are left out of the file; its warnings and errors stay in.
@@ -123,6 +143,14 @@ cargo run                                    # start Kritzel
 ```
 
 Run all three before every commit, see [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Dependency updates
+
+Dependabot opens pull requests for new versions of Cargo crates and GitHub
+Actions once a week (`.github/dependabot.yml`). Minor and patch updates come
+bundled in one pull request, major updates one at a time. Before merging,
+check that CI passes and that no updated crate changed to a license that is
+not compatible with GPL-3.0.
 
 Translations: how to extract strings and test a language is described in
 [po/README.md](../po/README.md).

@@ -24,7 +24,9 @@ commitment. Existing crates are marked in the table.
    [ADR 0004](decisions/0004-translations-with-gettext.md). The build script
    of `app-gtk` compiles `po/*.po`, so translations need no manual step.
    Packages set `KRITZEL_LOCALEDIR` at build time to where they install the
-   compiled `.mo` files.
+   compiled `.mo` files. A relative path is resolved against the directory of
+   the executable, for installations whose location is chosen by the user,
+   as on Windows.
 
 ## Crates
 
