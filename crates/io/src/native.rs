@@ -11,7 +11,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use kritzel_core::{Brush, Color, Document, Page, PageSize, Stroke, StrokePoint};
+use kritzel_core::{Brush, Color, Document, Page, PageSize, Paper, Stroke, StrokePoint};
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -86,7 +86,20 @@ struct FileDocument {
 struct FilePage {
     width: f32,
     height: f32,
+    /// Missing in files from before paper existed; those are blank.
+    #[serde(default)]
+    paper: FilePaper,
     strokes: Vec<FileStroke>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+enum FilePaper {
+    #[default]
+    Blank,
+    Lined,
+    Squared,
+    Dotted,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -190,7 +203,12 @@ pub fn read_preview(path: &Path) -> Option<Vec<u8>> {
 
 /// Opens the notebook at `path`.
 pub fn load(path: &Path) -> Result<Document, LoadError> {
-    let mut zip = ZipArchive::new(File::open(path)?).map_err(|_| LoadError::NotANotebook)?;
+    load_from(File::open(path)?)
+}
+
+/// Reads a notebook from `file`, the content of a `.kritzel` file.
+fn load_from(file: impl Read + io::Seek) -> Result<Document, LoadError> {
+    let mut zip = ZipArchive::new(file).map_err(|_| LoadError::NotANotebook)?;
 
     let mut mimetype = String::new();
     zip.by_name("mimetype")
@@ -209,10 +227,13 @@ pub fn load(path: &Path) -> Result<Document, LoadError> {
         return Err(damaged("document.cbor is too large"));
     }
     let mut bytes = Vec::new();
+    // The file was opened already, so a failure here means the compressed
+    // data is broken.
     entry
         .by_ref()
         .take(MAX_DOCUMENT_SIZE + 1)
-        .read_to_end(&mut bytes)?;
+        .read_to_end(&mut bytes)
+        .map_err(|error| damaged(format!("document.cbor cannot be unpacked: {error}")))?;
     if bytes.len() as u64 > MAX_DOCUMENT_SIZE {
         return Err(damaged("document.cbor is too large"));
     }
@@ -240,6 +261,12 @@ fn to_file(document: &Document) -> FileDocument {
         .map(|page| FilePage {
             width: page.size.width,
             height: page.size.height,
+            paper: match page.paper {
+                Paper::Blank => FilePaper::Blank,
+                Paper::Lined => FilePaper::Lined,
+                Paper::Squared => FilePaper::Squared,
+                Paper::Dotted => FilePaper::Dotted,
+            },
             strokes: page.strokes.iter().map(stroke_to_file).collect(),
         })
         .collect();
@@ -279,6 +306,12 @@ fn from_file(file: FileDocument) -> Result<Document, LoadError> {
             return Err(damaged(format!("page {number} has an invalid size")));
         }
         let mut page = Page::new(size);
+        page.paper = match file_page.paper {
+            FilePaper::Blank => Paper::Blank,
+            FilePaper::Lined => Paper::Lined,
+            FilePaper::Squared => Paper::Squared,
+            FilePaper::Dotted => Paper::Dotted,
+        };
         for file_stroke in file_page.strokes {
             page.strokes
                 .push(stroke_from_file(file_stroke).ok_or_else(|| {
@@ -322,7 +355,7 @@ mod tests {
     use crate::test_dir::TestDir;
 
     fn sample_document() -> Document {
-        let mut document = Document::new(PageSize::A4);
+        let mut document = Document::with_paper(PageSize::A4, Paper::Squared);
         let mut stroke = Stroke::new(3.0, Color::rgb(10, 20, 30));
         stroke.started_at_ms = 1_700_000_000_000;
         for (index, x) in [1.0, 2.0, 3.0].into_iter().enumerate() {
@@ -435,5 +468,88 @@ mod tests {
         save(&sample_document(), None, &path).unwrap();
         assert_eq!(read_preview(&path), None);
         assert_eq!(read_preview(&dir.0.join("missing.kritzel")), None);
+    }
+
+    #[test]
+    fn pages_without_paper_are_blank() {
+        #[derive(Serialize)]
+        struct OldPage {
+            width: f32,
+            height: f32,
+            strokes: Vec<FileStroke>,
+        }
+        #[derive(Serialize)]
+        struct OldDocument {
+            version: u32,
+            pages: Vec<OldPage>,
+        }
+        let old = OldDocument {
+            version: 1,
+            pages: vec![OldPage {
+                width: 100.0,
+                height: 100.0,
+                strokes: Vec::new(),
+            }],
+        };
+        let document = parse(&cbor(&old)).unwrap();
+        assert_eq!(document.pages()[0].paper, Paper::Blank);
+    }
+
+    /// A small random number generator (xorshift), so the mutation tests
+    /// below are the same on every run and need no extra crate.
+    struct Random(u64);
+
+    impl Random {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, limit: usize) -> usize {
+            (self.next() % limit.max(1) as u64) as usize
+        }
+    }
+
+    /// `bytes` with a few random changes: bytes overwritten, removed or
+    /// inserted, or the end cut off.
+    fn mutate(bytes: &[u8], random: &mut Random) -> Vec<u8> {
+        let mut bytes = bytes.to_vec();
+        for _ in 0..1 + random.below(4) {
+            let position = random.below(bytes.len());
+            match random.below(4) {
+                0 => {
+                    if let Some(byte) = bytes.get_mut(position) {
+                        *byte = random.next() as u8;
+                    }
+                }
+                1 if !bytes.is_empty() => {
+                    bytes.remove(position);
+                }
+                2 => bytes.insert(position, random.next() as u8),
+                _ => bytes.truncate(position),
+            }
+        }
+        bytes
+    }
+
+    /// Thousands of randomly broken notebooks must give an error, never a
+    /// crash. This is a cheap stand-in for real fuzzing (roadmap E4.4),
+    /// run with every `cargo test`.
+    #[test]
+    fn broken_files_never_crash_the_reader() {
+        let dir = TestDir::new("mutations");
+        let path = dir.0.join("notes.kritzel");
+        save(&sample_document(), Some(b"preview"), &path).unwrap();
+        let file = fs::read(&path).unwrap();
+        let mut cbor_bytes = Vec::new();
+        ciborium::into_writer(&to_file(&sample_document()), &mut cbor_bytes).unwrap();
+
+        let mut random = Random(0x4b72_6974_7a65_6c21);
+        for _ in 0..20_000 {
+            let _ = load_from(io::Cursor::new(mutate(&file, &mut random)));
+            let _ = parse(&mutate(&cbor_bytes, &mut random));
+        }
     }
 }

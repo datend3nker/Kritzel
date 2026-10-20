@@ -5,14 +5,16 @@
 //! onto the window's navigation view, whose back button leads back. See
 //! `docs/ui.md` for the concept.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
 
 use adw::gtk;
 use adw::gtk::{gdk, gio, glib};
 use adw::prelude::*;
 use gettextrs::gettext;
-use kritzel_core::{Document, PageSize};
+use kritzel_core::{Document, PageSize, Paper};
 use kritzel_io::native::LoadError;
 
 use crate::notebook;
@@ -49,10 +51,8 @@ pub fn page(
     path: Vec<String>,
 ) -> adw::NavigationPage {
     let title = path.last().cloned().unwrap_or_default();
-    // The content is listed again every time the page is shown and after
-    // every change made here, so it includes notebooks created or renamed
-    // since. Watching the folder for changes made outside Kritzel comes
-    // with roadmap E5.8.
+    // The content is listed again every time the page is shown, after every
+    // change made here and when the folder changes on disk.
     let content = adw::Bin::new();
     let place = Rc::new(Place {
         navigation: navigation.downgrade(),
@@ -60,7 +60,10 @@ pub fn page(
         content: content.downgrade(),
         dir: dir.to_path_buf(),
         path: path.clone(),
+        monitor: RefCell::default(),
+        refresh_timer: RefCell::default(),
     });
+    place.watch();
 
     let new_menu = gio::Menu::new();
     new_menu.append(Some(&gettext("New Notebook")), Some("library.new-notebook"));
@@ -102,9 +105,60 @@ struct Place {
     content: glib::WeakRef<adw::Bin>,
     dir: PathBuf,
     path: Vec<String>,
+    /// Reports changes to the folder made by other programs, such as a file
+    /// manager or a sync tool. Kept here so it lives as long as the page.
+    monitor: RefCell<Option<gio::FileMonitor>>,
+    /// A pending refresh after changes on disk, see `watch`.
+    refresh_timer: RefCell<Option<glib::SourceId>>,
 }
 
+/// How long to wait after a change on disk before listing the folder
+/// again. Saving or syncing often changes several files at once; they are
+/// shown together.
+const REFRESH_DELAY: Duration = Duration::from_millis(300);
+
 impl Place {
+    /// Lists the folder again whenever it changes on disk.
+    ///
+    /// A folder that does not exist yet, like the library before the first
+    /// notebook, cannot be watched; it is listed when the page is shown.
+    fn watch(self: &Rc<Self>) {
+        let monitor = match gio::File::for_path(&self.dir).monitor_directory(
+            gio::FileMonitorFlags::WATCH_MOVES,
+            None::<&gio::Cancellable>,
+        ) {
+            Ok(monitor) => monitor,
+            Err(error) => {
+                glib::g_debug!("kritzel", "Not watching {}: {error}", self.dir.display());
+                return;
+            }
+        };
+        // Weak, since the place keeps the monitor.
+        let place = Rc::downgrade(self);
+        monitor.connect_changed(move |_, _, _, _| {
+            if let Some(place) = place.upgrade() {
+                place.refresh_soon();
+            }
+        });
+        self.monitor.replace(Some(monitor));
+    }
+
+    /// Lists the folder again after `REFRESH_DELAY`, unless that is already
+    /// planned.
+    fn refresh_soon(self: &Rc<Self>) {
+        if self.refresh_timer.borrow().is_some() {
+            return;
+        }
+        let place = Rc::downgrade(self);
+        let timer = glib::timeout_add_local_once(REFRESH_DELAY, move || {
+            if let Some(place) = place.upgrade() {
+                place.refresh_timer.take();
+                place.refresh();
+            }
+        });
+        self.refresh_timer.replace(Some(timer));
+    }
+
     /// The actions of the page, in the group `library`. Actions on one
     /// folder or notebook take its path as a string.
     fn actions(self: &Rc<Self>) -> gio::SimpleActionGroup {
@@ -217,10 +271,79 @@ impl Place {
 
     /// Creates an empty notebook in this folder, saves it so it exists as a
     /// file, and opens it.
-    fn create_notebook(&self) {
+    fn create_notebook(self: &Rc<Self>) {
+        let Some(window) = self.window() else {
+            return;
+        };
         // Translators: the name of a new notebook, also its file name.
-        let path = kritzel_io::new_notebook_path(&self.dir, &gettext("Untitled Notebook"));
-        let document = Document::new(PageSize::A4);
+        let default_name = gettext("Untitled Notebook");
+        let name = adw::EntryRow::builder()
+            .title(gettext("Name"))
+            .text(default_name)
+            .activates_default(true)
+            .build();
+        let papers = [
+            (gettext("Blank"), Paper::Blank),
+            (gettext("Lined"), Paper::Lined),
+            (gettext("Squared"), Paper::Squared),
+            (gettext("Dotted"), Paper::Dotted),
+        ];
+        let paper = combo_row(
+            &gettext("Paper"),
+            papers.iter().map(|(label, _)| label.as_str()),
+        );
+        let sizes = [
+            ("A4".to_owned(), PageSize::A4),
+            // Translators: the US paper size.
+            (gettext("Letter"), PageSize::LETTER),
+        ];
+        let size = combo_row(
+            &gettext("Page Size"),
+            sizes.iter().map(|(label, _)| label.as_str()),
+        );
+        size.set_selected(if prefers_letter() { 1 } else { 0 });
+
+        let form = adw::PreferencesGroup::new();
+        form.add(&name);
+        form.add(&paper);
+        form.add(&size);
+        let dialog = adw::MessageDialog::builder()
+            .transient_for(&window)
+            .modal(true)
+            .heading(gettext("New Notebook"))
+            .extra_child(&form)
+            .default_response("create")
+            .close_response("cancel")
+            .build();
+        dialog.add_responses(&[
+            ("cancel", &gettext("Cancel")),
+            ("create", &gettext("Create")),
+        ]);
+        dialog.set_response_appearance("create", adw::ResponseAppearance::Suggested);
+        // Only names that can be file names, such as not empty.
+        name.connect_changed({
+            let dialog = dialog.clone();
+            move |name| {
+                dialog.set_response_enabled("create", kritzel_io::is_valid_name(&name.text()))
+            }
+        });
+
+        let place = self.clone();
+        dialog.connect_response(None, move |_, response| {
+            if response != "create" {
+                return;
+            }
+            let paper = papers[paper.selected() as usize].1;
+            let size = sizes[size.selected() as usize].1;
+            place.create_notebook_file(name.text().trim(), Document::with_paper(size, paper));
+        });
+        dialog.present();
+    }
+
+    /// Saves `document` as a new notebook named `name` in this folder, so it
+    /// exists as a file, and opens it.
+    fn create_notebook_file(&self, name: &str, document: Document) {
+        let path = kritzel_io::new_notebook_path(&self.dir, name);
         let created = std::fs::create_dir_all(&self.dir)
             .and_then(|()| notebook::save_with_preview(&document, &path));
         match created {
@@ -381,6 +504,25 @@ fn load_error_message(error: &LoadError, name: &str) -> String {
         LoadError::Io(_) => gettext("Could not open “{name}”"),
     };
     message.replace("{name}", name)
+}
+
+/// A row that lets the user pick one of `labels`.
+fn combo_row<'a>(title: &str, labels: impl Iterator<Item = &'a str>) -> adw::ComboRow {
+    let labels: Vec<&str> = labels.collect();
+    adw::ComboRow::builder()
+        .title(title)
+        .model(&gtk::StringList::new(&labels))
+        .build()
+}
+
+/// Whether the user's region uses US Letter paper rather than A4, judged
+/// from the locale: the United States and Canada.
+fn prefers_letter() -> bool {
+    let locale = ["LC_ALL", "LC_PAPER", "LANG"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+        .unwrap_or_default();
+    locale.contains("_US") || locale.contains("_CA")
 }
 
 /// What to tell the user when renaming or moving to `name` failed.

@@ -27,19 +27,34 @@ impl PageSize {
     };
 }
 
+/// The pattern printed on a page, under everything written on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Paper {
+    #[default]
+    Blank,
+    /// Horizontal lines, like a writing pad.
+    Lined,
+    /// A grid of squares, like a maths exercise book.
+    Squared,
+    /// A grid of dots, a quieter guide than squares.
+    Dotted,
+}
+
 /// One page of a document with everything written on it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Page {
     pub size: PageSize,
+    pub paper: Paper,
     /// Strokes in the order they were drawn; later ones are on top.
     pub strokes: Vec<Stroke>,
 }
 
 impl Page {
-    /// Creates an empty page.
+    /// Creates an empty page of blank paper.
     pub fn new(size: PageSize) -> Self {
         Self {
             size,
+            paper: Paper::Blank,
             strokes: Vec::new(),
         }
     }
@@ -64,7 +79,7 @@ pub struct Document {
 #[derive(Debug, Clone, PartialEq)]
 enum Change {
     /// An empty page was added at the end.
-    AddPage { size: PageSize },
+    AddPage { size: PageSize, paper: Paper },
     /// A stroke was added on top of `page`.
     AddStroke { page: usize, stroke: Stroke },
     /// Strokes were removed from `page`. Each comes with the index it had,
@@ -94,10 +109,17 @@ pub enum Changed {
 }
 
 impl Document {
-    /// Creates a document with one empty page of the given size.
+    /// Creates a document with one empty page of blank paper.
     pub fn new(page_size: PageSize) -> Self {
+        Self::with_paper(page_size, Paper::Blank)
+    }
+
+    /// Creates a document with one empty page of the given size and paper.
+    pub fn with_paper(page_size: PageSize, paper: Paper) -> Self {
+        let mut page = Page::new(page_size);
+        page.paper = paper;
         Self {
-            pages: vec![Page::new(page_size)],
+            pages: vec![page],
             undo: Vec::new(),
             redo: Vec::new(),
         }
@@ -121,11 +143,12 @@ impl Document {
         &self.pages
     }
 
-    /// Adds an empty page at the end, with the size of the last page, and
-    /// returns its index.
+    /// Adds an empty page at the end, with the size and paper of the last
+    /// page, and returns its index.
     pub fn add_page(&mut self) -> usize {
-        let size = self.pages.last().expect("a document has a page").size;
-        self.record(Change::AddPage { size });
+        let last = self.pages.last().expect("a document has a page");
+        let (size, paper) = (last.size, last.paper);
+        self.record(Change::AddPage { size, paper });
         self.pages.len() - 1
     }
 
@@ -219,8 +242,10 @@ impl Document {
 
     fn apply(&mut self, change: &Change) -> Changed {
         match change {
-            Change::AddPage { size } => {
-                self.pages.push(Page::new(*size));
+            Change::AddPage { size, paper } => {
+                let mut page = Page::new(*size);
+                page.paper = *paper;
+                self.pages.push(page);
                 Changed::PageAdded(self.pages.len() - 1)
             }
             Change::AddStroke { page, stroke } => {
@@ -317,11 +342,12 @@ mod tests {
     }
 
     #[test]
-    fn added_page_comes_last_with_the_same_size() {
-        let mut document = Document::new(PageSize::LETTER);
+    fn added_page_comes_last_with_the_same_size_and_paper() {
+        let mut document = Document::with_paper(PageSize::LETTER, Paper::Dotted);
         let index = document.add_page();
         assert_eq!(index, 1);
         assert_eq!(document.pages()[1].size, PageSize::LETTER);
+        assert_eq!(document.pages()[1].paper, Paper::Dotted);
     }
 
     #[test]

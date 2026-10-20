@@ -159,14 +159,15 @@ fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
-/// Checks that `name` can be used as a file or folder name: not empty, not
-/// hidden and without a slash.
+/// Whether `name` can be used as the name of a folder or notebook: not
+/// empty, not hidden and without a slash.
+pub fn is_valid_name(name: &str) -> bool {
+    !name.trim().is_empty() && !name.starts_with('.') && !name.contains('/') && !name.contains('\0')
+}
+
+/// Fails with `InvalidInput` unless `is_valid_name(name)`.
 fn check_name(name: &str) -> io::Result<()> {
-    let valid = !name.trim().is_empty()
-        && !name.starts_with('.')
-        && !name.contains('/')
-        && !name.contains('\0');
-    if valid {
+    if is_valid_name(name) {
         Ok(())
     } else {
         Err(io::Error::new(

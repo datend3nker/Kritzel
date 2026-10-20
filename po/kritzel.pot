@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: https://github.com/datend3nker/Kritzel/issues\n"
-"POT-Creation-Date: 2026-10-13 22:56+0200\n"
+"POT-Creation-Date: 2026-10-13 23:06+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -48,6 +48,47 @@ msgid "Untitled Notebook"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs
+msgid "Name"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Blank"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Lined"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Squared"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Dotted"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Paper"
+msgstr ""
+
+#. Translators: the US paper size.
+#: crates/app-gtk/src/library.rs
+msgid "Letter"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Page Size"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Cancel"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Create"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
 msgid "Could not create a notebook"
 msgstr ""
 
@@ -57,10 +98,6 @@ msgstr ""
 
 #: crates/app-gtk/src/library.rs
 msgid "Rename"
-msgstr ""
-
-#: crates/app-gtk/src/library.rs
-msgid "Cancel"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs

@@ -6,13 +6,32 @@
 //! (roadmap E2.3); the backend is decided in ADR 0006
 //! (`docs/decisions/0006-platforms-and-portable-rendering.md`).
 
-use kritzel_core::{Brush, Page, Stroke, StrokePoint};
+use kritzel_core::{Brush, Page, PageSize, Paper, Stroke, StrokePoint};
 use tiny_skia::{
     BlendMode, Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Transform,
 };
 
 /// Background color of the page.
 const PAPER: Color = Color::WHITE;
+
+/// Color of the lines, squares and dots printed on paper: a light blue-gray
+/// that guides the hand without competing with the ink.
+const PAPER_PATTERN: [u8; 3] = [190, 205, 225];
+
+/// One millimeter in points.
+const MM: f32 = 72.0 / 25.4;
+
+/// Distance between the lines of lined paper.
+const LINE_SPACING: f32 = 8.0 * MM;
+
+/// Size of a square on squared paper, and distance between dots.
+const GRID_SPACING: f32 = 5.0 * MM;
+
+/// Width of printed lines, in points.
+const PATTERN_LINE_WIDTH: f32 = 0.5;
+
+/// Radius of the dots on dotted paper, in points.
+const DOT_RADIUS: f32 = 0.7;
 
 /// A pixel buffer that strokes are drawn into.
 ///
@@ -43,6 +62,7 @@ impl Raster {
         let scale = width as f32 / page.size.width;
         let height = (page.size.height * scale).round() as u32;
         let mut raster = Self::new(width, height, scale)?;
+        raster.draw_paper(page.size, page.paper);
         raster.draw_strokes(&page.strokes);
         Some(raster)
     }
@@ -73,6 +93,56 @@ impl Raster {
     /// Erases everything drawn so far.
     pub fn clear(&mut self) {
         self.pixmap.fill(PAPER);
+    }
+
+    /// Draws the pattern of `paper` on a page of `size`. Call right after
+    /// `clear`, before the strokes.
+    pub fn draw_paper(&mut self, size: PageSize, paper: Paper) {
+        let mut builder = PathBuilder::new();
+        match paper {
+            Paper::Blank => return,
+            Paper::Lined => {
+                // The first lines are left out, leaving room for a title.
+                for y in steps(2.0 * LINE_SPACING, size.height, LINE_SPACING) {
+                    builder.move_to(0.0, y);
+                    builder.line_to(size.width, y);
+                }
+            }
+            Paper::Squared => {
+                for y in steps(GRID_SPACING, size.height, GRID_SPACING) {
+                    builder.move_to(0.0, y);
+                    builder.line_to(size.width, y);
+                }
+                for x in steps(GRID_SPACING, size.width, GRID_SPACING) {
+                    builder.move_to(x, 0.0);
+                    builder.line_to(x, size.height);
+                }
+            }
+            Paper::Dotted => {
+                for y in steps(GRID_SPACING, size.height, GRID_SPACING) {
+                    for x in steps(GRID_SPACING, size.width, GRID_SPACING) {
+                        builder.push_circle(x, y, DOT_RADIUS);
+                    }
+                }
+            }
+        }
+        let Some(path) = builder.finish() else {
+            return;
+        };
+        let mut paint = Paint::default();
+        let [red, green, blue] = PAPER_PATTERN;
+        paint.set_color_rgba8(red, green, blue, 255);
+        if paper == Paper::Dotted {
+            self.pixmap
+                .fill_path(&path, &paint, FillRule::Winding, self.transform(), None);
+        } else {
+            let style = tiny_skia::Stroke {
+                width: PATTERN_LINE_WIDTH,
+                ..Default::default()
+            };
+            self.pixmap
+                .stroke_path(&path, &paint, &style, self.transform(), None);
+        }
     }
 
     /// Draws the strokes of a page: highlighters first, so they lie behind
@@ -210,6 +280,13 @@ impl Raster {
     fn transform(&self) -> Transform {
         Transform::from_scale(self.scale, self.scale)
     }
+}
+
+/// The positions `start`, `start + step`, … that are less than `end`.
+fn steps(start: f32, end: f32, step: f32) -> impl Iterator<Item = f32> {
+    (0..)
+        .map(move |index| start + index as f32 * step)
+        .take_while(move |position| *position < end)
 }
 
 /// The paint that fills the line of `stroke`.
@@ -366,5 +443,38 @@ mod tests {
         let raster = Raster::for_page(&page, 50).unwrap();
         assert_eq!((raster.width(), raster.height()), (50, 100));
         assert!(has_ink(&raster, 25, 50));
+    }
+
+    #[test]
+    fn lined_paper_has_lines_and_blank_paper_has_none() {
+        let size = PageSize {
+            width: 100.0,
+            height: 100.0,
+        };
+        let line_y = (2.0 * LINE_SPACING).round() as u32;
+
+        let mut lined = Raster::new(100, 100, 1.0).unwrap();
+        lined.draw_paper(size, Paper::Lined);
+        assert!(has_ink(&lined, 50, line_y));
+        assert!(!has_ink(&lined, 50, 5));
+
+        let mut blank = Raster::new(100, 100, 1.0).unwrap();
+        blank.draw_paper(size, Paper::Blank);
+        assert!(!has_ink(&blank, 50, line_y));
+    }
+
+    #[test]
+    fn dotted_paper_has_dots_at_the_grid() {
+        let mut raster = Raster::new(40, 40, 1.0).unwrap();
+        raster.draw_paper(
+            PageSize {
+                width: 40.0,
+                height: 40.0,
+            },
+            Paper::Dotted,
+        );
+        let grid = GRID_SPACING.round() as u32;
+        assert!(has_ink(&raster, grid, grid));
+        assert!(!has_ink(&raster, grid + 6, grid + 6));
     }
 }
