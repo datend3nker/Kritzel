@@ -25,6 +25,7 @@ are planned for later.
 | Feature | State |
 |---|---|
 | Pen with pressure and tilt | planned |
+| Library with folders and notebooks, like GoodNotes | planned |
 | Load and annotate PDFs | planned |
 | Native file format | planned |
 | Rnote import / export | planned |
@@ -36,6 +37,7 @@ are planned for later.
 
 - [Development setup](docs/development.md): get Ubuntu ready to build Kritzel
 - [Architecture](docs/architecture.md): workspace layout and ground rules
+- [User interface](docs/ui.md): library and notebook views, modeled on GoodNotes
 - [Roadmap](docs/roadmap.md): order of work
 - [Decisions](docs/decisions/): why things are built the way they are (ADRs)
 - [Contributing](CONTRIBUTING.md): commits, code style, documentation

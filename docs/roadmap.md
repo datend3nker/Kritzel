@@ -43,10 +43,10 @@ Area labels name the crate or topic: `core`, `ink`, `render`, `pdf`, `text`,
 | Milestone | Epics | Result |
 |---|---|---|
 | **M0: Foundation** | E1, E2 | Workspace builds, pen input works, rendering backend chosen |
-| **M1: Usable notebook** (v0.1) | E3, E4, E5, E6 | Write notes, annotate PDFs, save and open files, install via Flatpak |
-| **M2: Rnote and text** (v0.2) | E7, E8, E9 | Open and save `.rnote`, Markdown text boxes |
-| **M3: Recognition** (v0.3) | E10, E11 | Formula and handwriting recognition as suggestions |
-| **Later** | E12 | Windows |
+| **M1: Usable notebook** (v0.1) | E3, E4, E5, E6, E7 | Write notes in notebooks organized in folders, annotate PDFs, install via Flatpak |
+| **M2: Rnote and text** (v0.2) | E8, E9, E10 | Open and save `.rnote`, Markdown text boxes |
+| **M3: Recognition** (v0.3) | E11, E12 | Formula and handwriting recognition as suggestions |
+| **Later** | E13 | Windows |
 
 ---
 
@@ -116,10 +116,12 @@ measurements and decisions stay.
 
 `epic` · `feature` · `core` · `ink`
 
-**Goal:** a real document instead of spike strokes.
+**Goal:** a real document instead of spike strokes, edited in the notebook
+view described in [ui.md](ui.md#notebook).
 
 **Acceptance criteria:**
 - You can fill several pages with notes, erase, undo and select.
+- The pen draws, fingers scroll and zoom.
 - `core` and `ink` behavior is covered by tests.
 
 **Tickets:**
@@ -130,6 +132,13 @@ measurements and decisions stay.
 - [ ] **E3.4** Add undo and redo · `feature` `core`
 - [ ] **E3.5** Select, move and delete strokes · `feature` `ink` `app-gtk`
 - [ ] **E3.6** Add, remove and scroll through pages · `feature` `app-gtk`
+- [ ] **E3.7** Draw with the pen, scroll and zoom with fingers · `feature` `app-gtk`
+  - Touching the page with a hand or finger never leaves ink.
+- [ ] **E3.8** Add a highlighter that draws behind the ink · `feature` `ink`
+- [ ] **E3.9** Add a tool bar with tools, colors and widths · `feature` `app-gtk`
+  - Pen, highlighter, eraser and lasso; a few color and width presets.
+- [ ] **E3.10** Show page thumbnails in a sidebar · `feature` `app-gtk`
+  - Clicking a thumbnail scrolls to that page.
 
 ### E4: Native file format
 
@@ -149,7 +158,36 @@ measurements and decisions stay.
 - [ ] **E4.4** Fuzz test the native format reader · `test` `io`
 - [ ] **E4.5** Recover unsaved work after a crash · `feature` `app-gtk`
 
-### E5: PDF annotation
+### E5: Library with folders and notebooks
+
+`epic` · `feature` · `io` · `app-gtk`
+
+**Goal:** Kritzel opens into a library of folders and notebooks, like
+GoodNotes. See [ui.md](ui.md#library) and
+[ADR 0007](decisions/0007-library-as-folders-and-files.md).
+
+**Acceptance criteria:**
+- Folders and notebooks can be created, renamed, moved and deleted in the app.
+- Every folder in the app is a real folder on disk, every notebook one file.
+- Changes made in the file manager show up in the library.
+
+**Tickets:**
+
+- [ ] **E5.1** Confirm storing the library as folders and files · `research` `docs`
+  - [ADR 0007](decisions/0007-library-as-folders-and-files.md) accepted.
+- [ ] **E5.2** List folders and notebooks of a library folder · `feature` `io`
+  - Sorted by name or by last change; tested without a UI.
+- [ ] **E5.3** Show the library as a grid with a folder path · `feature` `app-gtk`
+  - Opening a folder shows its content, the path leads back up.
+- [ ] **E5.4** Create a notebook with title, paper and page size · `feature` `core` `app-gtk`
+  - Paper: blank, lined, squared or dotted. Page size: A4 or Letter.
+- [ ] **E5.5** Create, rename and move folders and notebooks · `feature` `io` `app-gtk`
+- [ ] **E5.6** Move deleted folders and notebooks to the trash · `feature` `io` `app-gtk`
+  - Deleted items can be restored from the system trash.
+- [ ] **E5.7** Show the first page as notebook thumbnail · `feature` `render` `app-gtk`
+- [ ] **E5.8** Update the library when files change outside Kritzel · `feature` `app-gtk`
+
+### E6: PDF annotation
 
 `epic` · `feature` · `pdf`
 
@@ -161,14 +199,14 @@ measurements and decisions stay.
 
 **Tickets:**
 
-- [ ] **E5.1** Choose a PDF library compatible with GPL-3.0 · `research` `pdf`
+- [ ] **E6.1** Choose a PDF library compatible with GPL-3.0 · `research` `pdf`
   - ADR compares pdfium, MuPDF (AGPL) and others, including licenses.
-- [ ] **E5.2** Import PDF pages as page backgrounds · `feature` `pdf`
-- [ ] **E5.3** Cache rendered PDF pages for smooth scrolling · `feature` `pdf` `render`
-- [ ] **E5.4** Export PDF with annotations · `feature` `pdf`
-- [ ] **E5.5** Fuzz test PDF import · `test` `pdf`
+- [ ] **E6.2** Import PDF pages as page backgrounds · `feature` `pdf`
+- [ ] **E6.3** Cache rendered PDF pages for smooth scrolling · `feature` `pdf` `render`
+- [ ] **E6.4** Export PDF with annotations · `feature` `pdf`
+- [ ] **E6.5** Fuzz test PDF import · `test` `pdf`
 
-### E6: First release
+### E7: First release
 
 `epic` · `task` · `packaging`
 
@@ -179,20 +217,20 @@ measurements and decisions stay.
 
 **Tickets:**
 
-- [ ] **E6.1** Add Flatpak manifest · `task` `packaging`
-- [ ] **E6.2** Add AppStream metadata, desktop file and icon · `task` `packaging`
-- [ ] **E6.3** Add German translation · `feature` `i18n`
-- [ ] **E6.4** Prepare the repository for going public · `docs`
+- [ ] **E7.1** Add Flatpak manifest · `task` `packaging`
+- [ ] **E7.2** Add AppStream metadata, desktop file and icon · `task` `packaging`
+- [ ] **E7.3** Add German translation · `feature` `i18n`
+- [ ] **E7.4** Prepare the repository for going public · `docs`
   - [ADR 0005](decisions/0005-license-gpl-3.0.md) reviewed, code-of-conduct
     contact filled in, private vulnerability reporting enabled (GitHub offers
     it only for public repositories) and `main` protected.
-- [ ] **E6.5** Release v0.1.0 with release notes · `task`
+- [ ] **E7.5** Release v0.1.0 with release notes · `task`
 
 ---
 
 ## M2: Rnote and text (v0.2)
 
-### E7: Rnote import
+### E8: Rnote import
 
 `epic` · `feature` · `io`
 
@@ -205,14 +243,14 @@ measurements and decisions stay.
 
 **Tickets:**
 
-- [ ] **E7.1** Collect `.rnote` test files from several Rnote versions · `test` `io`
+- [ ] **E8.1** Collect `.rnote` test files from several Rnote versions · `test` `io`
   - Includes files from `compatibility` reports whose reporters allowed it.
-- [ ] **E7.2** Detect the `.rnote` format version · `feature` `io`
-- [ ] **E7.3** Import strokes, pages and backgrounds from `.rnote` · `feature` `io`
-- [ ] **E7.4** Show a clear error for unsupported `.rnote` content · `feature` `io` `app-gtk`
-- [ ] **E7.5** Fuzz test the Rnote importer · `test` `io`
+- [ ] **E8.2** Detect the `.rnote` format version · `feature` `io`
+- [ ] **E8.3** Import strokes, pages and backgrounds from `.rnote` · `feature` `io`
+- [ ] **E8.4** Show a clear error for unsupported `.rnote` content · `feature` `io` `app-gtk`
+- [ ] **E8.5** Fuzz test the Rnote importer · `test` `io`
 
-### E8: Markdown text boxes
+### E9: Markdown text boxes
 
 `epic` · `feature` · `text`
 
@@ -224,14 +262,14 @@ measurements and decisions stay.
 
 **Tickets:**
 
-- [ ] **E8.1** Choose a portable text layout library · `research` `text`
+- [ ] **E9.1** Choose a portable text layout library · `research` `text`
   - ADR compares `cosmic-text` and `parley`.
-- [ ] **E8.2** Add text objects to the document model · `feature` `core` `text`
-- [ ] **E8.3** Edit text with cursor, selection and IME · `feature` `text` `app-gtk`
-- [ ] **E8.4** Render Markdown headings, emphasis, lists and code · `feature` `text`
-- [ ] **E8.5** Store text boxes in the native format and PDF export · `feature` `io` `pdf`
+- [ ] **E9.2** Add text objects to the document model · `feature` `core` `text`
+- [ ] **E9.3** Edit text with cursor, selection and IME · `feature` `text` `app-gtk`
+- [ ] **E9.4** Render Markdown headings, emphasis, lists and code · `feature` `text`
+- [ ] **E9.5** Store text boxes in the native format and PDF export · `feature` `io` `pdf`
 
-### E9: Rnote export
+### E10: Rnote export
 
 `epic` · `feature` · `io`
 
@@ -242,15 +280,15 @@ measurements and decisions stay.
 
 **Tickets:**
 
-- [ ] **E9.1** Export documents as `.rnote` · `feature` `io`
-- [ ] **E9.2** Add Rnote round-trip tests · `test` `io`
-- [ ] **E9.3** Document what is lost when exporting to Rnote · `docs`
+- [ ] **E10.1** Export documents as `.rnote` · `feature` `io`
+- [ ] **E10.2** Add Rnote round-trip tests · `test` `io`
+- [ ] **E10.3** Document what is lost when exporting to Rnote · `docs`
 
 ---
 
 ## M3: Recognition (v0.3)
 
-### E10: Formula recognition
+### E11: Formula recognition
 
 `epic` · `feature` · `recognition`
 
@@ -261,15 +299,15 @@ measurements and decisions stay.
 
 **Tickets:**
 
-- [ ] **E10.1** Choose a formula recognition model · `research` `recognition`
+- [ ] **E11.1** Choose a formula recognition model · `research` `recognition`
   - ADR covers license, size and quality.
-- [ ] **E10.2** Run ONNX models off the UI thread · `feature` `recognition`
-- [ ] **E10.3** Show recognition results as a suggestion layer · `feature` `app-gtk`
+- [ ] **E11.2** Run ONNX models off the UI thread · `feature` `recognition`
+- [ ] **E11.3** Show recognition results as a suggestion layer · `feature` `app-gtk`
   - Suggestions never change the document without the user accepting them.
-- [ ] **E10.4** Display recognized formulas as LaTeX and rendered output · `feature` `math` `app-gtk`
-- [ ] **E10.5** Show step-by-step solutions · `feature` `math`
+- [ ] **E11.4** Display recognized formulas as LaTeX and rendered output · `feature` `math` `app-gtk`
+- [ ] **E11.5** Show step-by-step solutions · `feature` `math`
 
-### E11: Handwriting recognition
+### E12: Handwriting recognition
 
 `epic` · `feature` · `recognition`
 
@@ -280,15 +318,15 @@ measurements and decisions stay.
 
 **Tickets:**
 
-- [ ] **E11.1** Choose a handwriting model with good German support · `research` `recognition`
-- [ ] **E11.2** Recognize handwritten text as a suggestion layer · `feature` `recognition`
-- [ ] **E11.3** Search in handwritten notes · `feature` `app-gtk`
+- [ ] **E12.1** Choose a handwriting model with good German support · `research` `recognition`
+- [ ] **E12.2** Recognize handwritten text as a suggestion layer · `feature` `recognition`
+- [ ] **E12.3** Search in handwritten notes · `feature` `app-gtk`
 
 ---
 
 ## Later
 
-### E12: Windows
+### E13: Windows
 
 `epic` · `task` · `packaging`
 
@@ -301,16 +339,16 @@ tablets may follow; the iPad is out of scope while Kritzel is GPL-licensed.
 
 **Tickets:**
 
-- [ ] **E12.1** Build and package Kritzel for Windows · `task` `packaging`
-- [ ] **E12.2** Test pen input via Windows Ink · `research` `app-gtk`
-- [ ] **E12.3** Add Windows to CI · `task` `ci`
+- [ ] **E13.1** Build and package Kritzel for Windows · `task` `packaging`
+- [ ] **E13.2** Test pen input via Windows Ink · `research` `app-gtk`
+- [ ] **E13.3** Add Windows to CI · `task` `ci`
 
 ---
 
 ## Biggest risks
 
 1. Writing latency (E2)
-2. Rich-text editing on the canvas: cursor, selection, IME (E8)
-3. Handwriting models: quality for German, licensing, size (E11)
-4. Rnote format changing between versions (E7, E9)
-5. PDF library licenses compatible with GPL-3.0 (E5)
+2. Rich-text editing on the canvas: cursor, selection, IME (E9)
+3. Handwriting models: quality for German, licensing, size (E12)
+4. Rnote format changing between versions (E8, E10)
+5. PDF library licenses compatible with GPL-3.0 (E6)
