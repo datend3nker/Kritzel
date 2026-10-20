@@ -7,8 +7,12 @@ text boxes, PDF annotation and compatibility with
 [Rnote](https://github.com/flxzt/rnote). Handwriting and formula recognition
 are planned for later.
 
-> **Status:** planning. There is no code yet. The next step is a prototype for
-> pen input and latency, see the [roadmap](docs/roadmap.md).
+> **Status:** early development. The pen prototype is in progress: you can
+> draw pressure-sensitive strokes, but nothing is saved yet. See the
+> [roadmap](docs/roadmap.md).
+
+To build and run Kritzel, follow [docs/development.md](docs/development.md),
+then run `cargo run`.
 
 ## Goals
 

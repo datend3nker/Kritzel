@@ -31,6 +31,21 @@ Kritzel is built around pen input. Under WSL2 (WSLg) GTK apps run, but tablet
 pressure and tilt may not be passed through. *Not verified yet.* For work on
 input and latency, use a native Linux installation with a real pen device.
 
+To see what your pen reports, start Kritzel with debug messages enabled and
+write on the canvas:
+
+```sh
+G_MESSAGES_DEBUG=kritzel cargo run
+```
+
+Every pen event is logged with position, pressure, tilt and tool type.
+Values the device does not report show up as `None`. `backlog` counts the
+motion events GTK merged into this one since the last frame; the canvas does
+not draw them yet.
+
+A mouse can draw too, so the canvas can be tried without a pen. It has no
+pressure axis and always draws at full width.
+
 ## Everyday commands
 
 ```sh
