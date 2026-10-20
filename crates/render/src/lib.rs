@@ -6,8 +6,10 @@
 //! (roadmap E2.3); the backend is decided in ADR 0006
 //! (`docs/decisions/0006-platforms-and-portable-rendering.md`).
 
-use kritzel_core::{Stroke, StrokePoint};
-use tiny_skia::{Color, FillRule, LineCap, Paint, PathBuilder, Pixmap, Transform};
+use kritzel_core::{Brush, Stroke, StrokePoint};
+use tiny_skia::{
+    BlendMode, Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Transform,
+};
 
 /// Background color of the page.
 const PAPER: Color = Color::WHITE;
@@ -56,8 +58,23 @@ impl Raster {
         self.pixmap.fill(PAPER);
     }
 
-    /// Draws a complete stroke.
+    /// Draws the strokes of a page: highlighters first, so they lie behind
+    /// the ink, then pen strokes in their order.
+    pub fn draw_strokes<'a>(&mut self, strokes: impl IntoIterator<Item = &'a Stroke>) {
+        let (highlighters, pens): (Vec<&Stroke>, Vec<&Stroke>) = strokes
+            .into_iter()
+            .partition(|stroke| stroke.brush == Brush::Highlighter);
+        for stroke in highlighters.into_iter().chain(pens) {
+            self.draw_stroke(stroke);
+        }
+    }
+
+    /// Draws a complete stroke on top of everything drawn so far.
     pub fn draw_stroke(&mut self, stroke: &Stroke) {
+        if stroke.brush == Brush::Highlighter {
+            self.draw_highlighter(stroke);
+            return;
+        }
         if let Some(first) = stroke.points.first() {
             self.draw_dot(stroke, *first);
         }
@@ -70,7 +87,11 @@ impl Raster {
     ///
     /// While writing, this is called after every new point, so each frame
     /// only draws what changed instead of the whole stroke.
+    ///
+    /// Only for pen strokes: a highlighter lies behind the ink, so the page
+    /// has to be drawn again with `draw_strokes`.
     pub fn draw_stroke_end(&mut self, stroke: &Stroke) {
+        debug_assert_eq!(stroke.brush, Brush::Pen, "highlighters are drawn whole");
         match stroke.points.as_slice() {
             [] => {}
             [only] => self.draw_dot(stroke, *only),
@@ -116,6 +137,33 @@ impl Raster {
             .stroke_path(&line, &paint_for(stroke), &style, self.transform(), None);
     }
 
+    /// Draws a highlighter as one path of constant width. Drawn piece by
+    /// piece, the see-through pieces would darken where they overlap.
+    fn draw_highlighter(&mut self, stroke: &Stroke) {
+        let mut builder = PathBuilder::new();
+        let mut points = stroke.points.iter();
+        let Some(first) = points.next() else {
+            return;
+        };
+        builder.move_to(first.x, first.y);
+        for point in points {
+            builder.line_to(point.x, point.y);
+        }
+        let Some(path) = builder.finish() else {
+            // A single point, or all points in one place.
+            self.draw_dot(stroke, *first);
+            return;
+        };
+        let style = tiny_skia::Stroke {
+            width: stroke.width,
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Default::default()
+        };
+        self.pixmap
+            .stroke_path(&path, &paint_for(stroke), &style, self.transform(), None);
+    }
+
     /// Converts logical units to device pixels.
     fn transform(&self) -> Transform {
         Transform::from_scale(self.scale, self.scale)
@@ -123,10 +171,17 @@ impl Raster {
 }
 
 /// The paint that fills the line of `stroke`.
+///
+/// A highlighter multiplies its color with what lies below, like a marker
+/// on paper: white turns into the marker color, and overlapping strokes get
+/// darker.
 fn paint_for(stroke: &Stroke) -> Paint<'static> {
     let color = stroke.color;
     let mut paint = Paint::default();
     paint.set_color_rgba8(color.red, color.green, color.blue, 255);
+    if stroke.brush == Brush::Highlighter {
+        paint.blend_mode = BlendMode::Multiply;
+    }
     paint
 }
 
@@ -218,5 +273,29 @@ mod tests {
 
         let pixel = raster.pixmap.pixel(10, 10).unwrap();
         assert_eq!((pixel.red(), pixel.green(), pixel.blue()), (255, 0, 0));
+    }
+
+    #[test]
+    fn highlighter_lies_behind_the_ink() {
+        let blue = kritzel_core::Color::rgb(0, 0, 255);
+        let mut ink = Stroke::new(4.0, blue);
+        ink.push(point(10.0, 2.0, 1.0));
+        ink.push(point(10.0, 18.0, 1.0));
+        let mut highlighter = Stroke::new(8.0, kritzel_core::Color::rgb(255, 255, 0));
+        highlighter.brush = Brush::Highlighter;
+        highlighter.push(point(2.0, 10.0, 1.0));
+        highlighter.push(point(18.0, 10.0, 1.0));
+
+        let mut raster = Raster::new(20, 20, 1.0).unwrap();
+        // The highlighter comes last but must still end up below the ink.
+        raster.draw_strokes([&ink, &highlighter]);
+
+        let crossing = raster.pixmap.pixel(10, 10).unwrap();
+        assert_eq!(
+            (crossing.red(), crossing.green(), crossing.blue()),
+            (0, 0, 255)
+        );
+        let marked = raster.pixmap.pixel(4, 10).unwrap();
+        assert_eq!((marked.red(), marked.green(), marked.blue()), (255, 255, 0));
     }
 }

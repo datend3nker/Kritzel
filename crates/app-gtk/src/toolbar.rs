@@ -1,8 +1,7 @@
-//! The pen tools in the middle of the notebook's header bar: color and
-//! width of the pen.
+//! The tools in the middle of the notebook's header bar: pen, highlighter or
+//! eraser, and color and width of the pen.
 //!
-//! Eraser, highlighter and lasso join it once they exist (roadmap E3.3,
-//! E3.5 and E3.8).
+//! The lasso joins them once it exists (roadmap E3.5).
 
 use std::rc::Rc;
 
@@ -12,6 +11,15 @@ use gettextrs::gettext;
 use kritzel_core::Color;
 
 use crate::notebook::Notebook;
+
+/// What the pen tip does on the page. The eraser end of a pen always
+/// erases, whatever is chosen here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    Pen,
+    Highlighter,
+    Eraser,
+}
 
 /// What the pen draws with.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,6 +34,14 @@ impl Pen {
     pub const DEFAULT: Pen = Pen {
         color: Color::BLACK,
         width: 4.0,
+    };
+
+    /// The highlighter: yellow from the GNOME palette, wide enough to cover
+    /// a line of handwriting. Fixed for now; the color and width buttons
+    /// set the pen.
+    pub const HIGHLIGHTER: Pen = Pen {
+        color: Color::rgb(0xf8, 0xe4, 0x5c),
+        width: 14.0,
     };
 }
 
@@ -96,7 +112,9 @@ fn width_presets() -> [WidthPreset; 3] {
 /// The CSS for the color swatches, generated from the presets so each color
 /// is defined only once. The other tool styles are in `style.css`.
 pub fn swatch_css() -> String {
-    let mut css = String::new();
+    let Color { red, green, blue } = Pen::HIGHLIGHTER.color;
+    let mut css =
+        format!(".highlighter-swatch {{ background-color: rgb({red}, {green}, {blue}); }}\n");
     for preset in color_presets() {
         let Color { red, green, blue } = preset.color;
         css.push_str(&format!(
@@ -107,8 +125,46 @@ pub fn swatch_css() -> String {
     css
 }
 
-/// Builds the tool bar. Choosing a button changes `notebook.pen`.
+/// Builds the tool bar. Choosing a button changes `notebook.tool` and
+/// `notebook.pen`. Choosing a color or width also switches to the pen.
 pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
+    let pen_tool = tool_button(
+        notebook,
+        Tool::Pen,
+        &gtk::Image::from_icon_name("document-edit-symbolic"),
+        &gettext("Pen"),
+        None,
+    );
+    // Adwaita has no highlighter icon, so the button shows a stripe in the
+    // highlighter's color, like the color buttons do.
+    let stripe = gtk::Box::builder()
+        .css_classes(["highlighter-swatch"])
+        .width_request(18)
+        .height_request(8)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .build();
+    let highlighter_tool = tool_button(
+        notebook,
+        Tool::Highlighter,
+        &stripe,
+        &gettext("Highlighter"),
+        Some(&pen_tool),
+    );
+    // Adwaita has no eraser icon; "clear" is the closest until Kritzel
+    // ships its own icons.
+    let eraser_tool = tool_button(
+        notebook,
+        Tool::Eraser,
+        &gtk::Image::from_icon_name("edit-clear-symbolic"),
+        &gettext("Eraser"),
+        Some(&pen_tool),
+    );
+    let tools = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    tools.append(&pen_tool);
+    tools.append(&highlighter_tool);
+    tools.append(&eraser_tool);
+
     let colors = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let mut group: Option<gtk::ToggleButton> = None;
     for preset in color_presets() {
@@ -120,6 +176,8 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         let button = toggle_button(&swatch, &preset.label, group.as_ref());
         button.set_active(notebook.pen.get().color == preset.color);
         let notebook = notebook.clone();
+        let pen_tool = pen_tool.clone();
+        button.connect_clicked(move |_| pen_tool.set_active(true));
         button.connect_toggled(move |button| {
             if button.is_active() {
                 let pen = notebook.pen.get();
@@ -146,6 +204,8 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         let button = toggle_button(&dot, &preset.label, group.as_ref());
         button.set_active(notebook.pen.get().width == preset.width);
         let notebook = notebook.clone();
+        let pen_tool = pen_tool.clone();
+        button.connect_clicked(move |_| pen_tool.set_active(true));
         button.connect_toggled(move |button| {
             if button.is_active() {
                 let pen = notebook.pen.get();
@@ -160,10 +220,31 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
     }
 
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    bar.append(&tools);
+    bar.append(&gtk::Separator::new(gtk::Orientation::Vertical));
     bar.append(&colors);
     bar.append(&gtk::Separator::new(gtk::Orientation::Vertical));
     bar.append(&widths);
     bar
+}
+
+/// A toggle button showing `child` that selects `tool`.
+fn tool_button(
+    notebook: &Rc<Notebook>,
+    tool: Tool,
+    child: &impl IsA<gtk::Widget>,
+    label: &str,
+    group: Option<&gtk::ToggleButton>,
+) -> gtk::ToggleButton {
+    let button = toggle_button(child, label, group);
+    button.set_active(notebook.tool.get() == tool);
+    let notebook = notebook.clone();
+    button.connect_toggled(move |button| {
+        if button.is_active() {
+            notebook.tool.set(tool);
+        }
+    });
+    button
 }
 
 /// A toggle button showing `child`, named `label` for tooltips and screen

@@ -19,6 +19,15 @@ impl Color {
     }
 }
 
+/// How a stroke is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Brush {
+    /// Ink whose width follows the pressure.
+    Pen,
+    /// A see-through marker of constant width, drawn behind the ink.
+    Highlighter,
+}
+
 /// One sampled position of the pen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StrokePoint {
@@ -34,15 +43,18 @@ pub struct Stroke {
     /// Width of the line at full pressure.
     pub width: f32,
     pub color: Color,
+    pub brush: Brush,
     pub points: Vec<StrokePoint>,
 }
 
 impl Stroke {
-    /// Creates an empty stroke that is `width` wide at full pressure.
+    /// Creates an empty pen stroke that is `width` wide at full pressure.
+    /// Set `brush` afterwards for another kind of stroke.
     pub fn new(width: f32, color: Color) -> Self {
         Self {
             width,
             color,
+            brush: Brush::Pen,
             points: Vec::new(),
         }
     }

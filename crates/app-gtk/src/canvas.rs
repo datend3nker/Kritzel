@@ -15,9 +15,11 @@ use adw::gtk::{gdk, glib, graphene};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
+use crate::cursor::{self, Shape};
 use crate::debug;
 use crate::notebook::Notebook;
 use crate::pen::{self, PenSample};
+use crate::toolbar::{Pen, Tool};
 
 /// GLib log domain for pen samples.
 const LOG_DOMAIN: &str = "kritzel";
@@ -25,6 +27,10 @@ const LOG_DOMAIN: &str = "kritzel";
 /// Pressure used for input without a pressure axis, such as a mouse. Full
 /// pressure gives these devices a clearly visible line.
 const PRESSURE_WITHOUT_AXIS: f32 = 1.0;
+
+/// Radius of the eraser on screen, in logical pixels. It stays the same
+/// size on screen at every zoom.
+const ERASER_RADIUS: f64 = 8.0;
 
 glib::wrapper! {
     /// The canvas widget. See the module comment.
@@ -44,6 +50,12 @@ impl Canvas {
         imp.page_index.set(page_index);
         canvas
     }
+
+    /// Draws the page again from the document, after its strokes changed
+    /// outside the canvas, for example by undo.
+    pub fn redraw(&self) {
+        self.imp().redraw();
+    }
 }
 
 /// The widget's internals. GTK splits a custom widget into this part, which
@@ -52,7 +64,7 @@ impl Canvas {
 mod imp {
     use std::cell::{Cell, OnceCell, RefCell};
 
-    use kritzel_core::{Document, PageSize, Stroke, StrokePoint};
+    use kritzel_core::{Brush, Document, PageSize, Stroke, StrokePoint};
     use kritzel_render::Raster;
 
     use super::*;
@@ -71,6 +83,13 @@ mod imp {
     struct State {
         /// The stroke being written right now, if the pen is down.
         current: Option<Stroke>,
+        /// While the eraser is down: indices of the strokes it touched. They
+        /// are hidden at once and removed from the document when the eraser
+        /// lifts, so one eraser stroke is one undo step.
+        erased: Option<Vec<usize>>,
+        /// Tool, pen and zoom the current cursor was made for, so it is only
+        /// made again when one of them changes.
+        cursor_for: Option<(Tool, Pen, f64)>,
         /// Pixels of the page with everything drawn on it. `None` until the
         /// widget has a size.
         raster: Option<Raster>,
@@ -135,6 +154,21 @@ mod imp {
                 move |gesture, x, y| canvas.imp().pen_up(&PenSample::from_gesture(gesture, x, y))
             ));
             canvas.add_controller(stylus);
+
+            // Shows the tool as cursor whenever the pointer or pen hovers
+            // the page, so changes in the tool bar or zoom show up there.
+            let hover = gtk::EventControllerMotion::new();
+            hover.connect_enter(glib::clone!(
+                #[weak]
+                canvas,
+                move |_, _, _| canvas.imp().update_cursor()
+            ));
+            hover.connect_motion(glib::clone!(
+                #[weak]
+                canvas,
+                move |_, _, _| canvas.imp().update_cursor()
+            ));
+            canvas.add_controller(hover);
         }
     }
 
@@ -158,23 +192,15 @@ mod imp {
 
             let scale = self.obj().scale_factor();
             let zoom = self.notebook().zoom.get();
-            let mut state = self.state.borrow_mut();
-            let state = &mut *state;
             // Points on the page to device pixels: zoom to logical pixels,
             // then the screen's scale factor to device pixels.
-            state.raster = Raster::new(
+            let raster = Raster::new(
                 (width * scale) as u32,
                 (height * scale) as u32,
                 (f64::from(scale) * zoom) as f32,
             );
-            if let Some(raster) = &mut state.raster {
-                let document = self.document().borrow();
-                let page = &document.pages()[self.page_index.get()];
-                for stroke in page.strokes.iter().chain(&state.current) {
-                    raster.draw_stroke(stroke);
-                }
-            }
-            state.texture = None;
+            self.state.borrow_mut().raster = raster;
+            self.redraw();
         }
 
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
@@ -200,6 +226,28 @@ mod imp {
             &self.notebook().document
         }
 
+        /// Draws every stroke of the page, and the one being written, into a
+        /// blank raster.
+        pub(super) fn redraw(&self) {
+            let mut state = self.state.borrow_mut();
+            let state = &mut *state;
+            if let Some(raster) = &mut state.raster {
+                raster.clear();
+                let document = self.document().borrow();
+                let page = &document.pages()[self.page_index.get()];
+                let erased = state.erased.as_deref().unwrap_or_default();
+                let kept = page
+                    .strokes
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| !erased.contains(index))
+                    .map(|(_, stroke)| stroke);
+                raster.draw_strokes(kept.chain(&state.current));
+            }
+            state.texture = None;
+            self.obj().queue_draw();
+        }
+
         fn page_size(&self) -> PageSize {
             self.document().borrow().pages()[self.page_index.get()].size
         }
@@ -215,19 +263,31 @@ mod imp {
 
         fn pen_down(&self, sample: &PenSample) {
             self.report("down", sample);
-            // The eraser is not implemented yet; it must not draw.
-            if sample.eraser {
+            let tool = self.notebook().tool.get();
+            if sample.eraser || tool == Tool::Eraser {
+                self.state.borrow_mut().erased = Some(Vec::new());
+                self.erase_at(sample);
                 return;
             }
-            self.state.borrow_mut().current = {
+            let stroke = if tool == Tool::Highlighter {
+                let pen = Pen::HIGHLIGHTER;
+                let mut stroke = Stroke::new(pen.width, pen.color);
+                stroke.brush = Brush::Highlighter;
+                stroke
+            } else {
                 let pen = self.notebook().pen.get();
-                Some(Stroke::new(pen.width, pen.color))
+                Stroke::new(pen.width, pen.color)
             };
+            self.state.borrow_mut().current = Some(stroke);
             self.add_point(sample);
         }
 
         fn pen_motion(&self, sample: &PenSample) {
             self.report("motion", sample);
+            if self.state.borrow().erased.is_some() {
+                self.erase_at(sample);
+                return;
+            }
             // Motion is also reported while the pen hovers; only draw while
             // a stroke is in progress.
             if self.state.borrow().current.is_some() {
@@ -237,17 +297,76 @@ mod imp {
 
         fn pen_up(&self, sample: &PenSample) {
             self.report("up", sample);
+            let erased = self.state.borrow_mut().erased.take();
+            if let Some(erased) = erased {
+                self.document()
+                    .borrow_mut()
+                    .remove_strokes(self.page_index.get(), &erased);
+                self.notebook().update_actions();
+                self.redraw();
+                return;
+            }
             if self.state.borrow().current.is_none() {
                 return;
             }
             self.add_point(sample);
 
             if let Some(stroke) = self.state.borrow_mut().current.take() {
-                let mut document = self.document().borrow_mut();
-                let page = document
-                    .page_mut(self.page_index.get())
-                    .expect("the page of a canvas exists");
-                page.strokes.push(stroke);
+                self.document()
+                    .borrow_mut()
+                    .add_stroke(self.page_index.get(), stroke);
+                self.notebook().update_actions();
+            }
+        }
+
+        /// Sets a cursor that previews the chosen tool at the current zoom:
+        /// a dot as wide as the pen's stroke, or a ring as large as the
+        /// eraser.
+        fn update_cursor(&self) {
+            let notebook = self.notebook();
+            let key = (notebook.tool.get(), notebook.pen.get(), notebook.zoom.get());
+            if self.state.borrow().cursor_for == Some(key) {
+                return;
+            }
+            let (tool, pen, zoom) = key;
+            let cursor = match tool {
+                Tool::Pen => cursor::new(Shape::Dot(pen.color), f64::from(pen.width) * zoom),
+                Tool::Highlighter => {
+                    let highlighter = Pen::HIGHLIGHTER;
+                    cursor::new(
+                        Shape::Dot(highlighter.color),
+                        f64::from(highlighter.width) * zoom,
+                    )
+                }
+                Tool::Eraser => cursor::new(Shape::Ring, ERASER_RADIUS * 2.0),
+            };
+            self.obj().set_cursor(Some(&cursor));
+            self.state.borrow_mut().cursor_for = Some(key);
+        }
+
+        /// Hides every stroke the eraser touches at the sample's position.
+        fn erase_at(&self, sample: &PenSample) {
+            let zoom = self.notebook().zoom.get();
+            let (x, y) = ((sample.x / zoom) as f32, (sample.y / zoom) as f32);
+            let radius = (ERASER_RADIUS / zoom) as f32;
+
+            let touched_new = {
+                let mut state = self.state.borrow_mut();
+                let Some(erased) = &mut state.erased else {
+                    return;
+                };
+                let document = self.document().borrow();
+                let page = &document.pages()[self.page_index.get()];
+                let before = erased.len();
+                for (index, stroke) in page.strokes.iter().enumerate() {
+                    if !erased.contains(&index) && kritzel_ink::hits(stroke, x, y, radius) {
+                        erased.push(index);
+                    }
+                }
+                erased.len() > before
+            };
+            if touched_new {
+                self.redraw();
             }
         }
 
@@ -266,17 +385,30 @@ mod imp {
                 pressure,
             };
 
-            let mut state = self.state.borrow_mut();
-            let state = &mut *state;
-            let Some(stroke) = &mut state.current else {
-                return;
+            let drawn_piece = {
+                let mut state = self.state.borrow_mut();
+                let state = &mut *state;
+                let Some(stroke) = &mut state.current else {
+                    return;
+                };
+                stroke.push(point);
+                match (&mut state.raster, stroke.brush) {
+                    (Some(raster), Brush::Pen) => {
+                        raster.draw_stroke_end(stroke);
+                        state.texture = None;
+                        true
+                    }
+                    _ => false,
+                }
             };
-            stroke.push(point);
-            if let Some(raster) = &mut state.raster {
-                raster.draw_stroke_end(stroke);
+            if drawn_piece {
+                self.obj().queue_draw();
+            } else {
+                // A highlighter lies behind the ink, so the whole page is
+                // drawn again. Costlier than drawing the newest piece;
+                // whether it is fast enough is part of E2.4.
+                self.redraw();
             }
-            state.texture = None;
-            self.obj().queue_draw();
         }
     }
 
