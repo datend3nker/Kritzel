@@ -1,0 +1,637 @@
+//! Documents and their pages.
+//!
+//! Positions and sizes on a page are in points (1/72 inch), the unit PDF
+//! uses, so imported PDF pages and exported files line up without
+//! conversion. The origin is the top left corner of the page.
+
+use std::sync::Arc;
+
+use crate::{Paper, Stroke};
+
+/// Width and height of a page, in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageSize {
+    pub width: f32,
+    pub height: f32,
+}
+
+impl PageSize {
+    /// ISO A4, 210 × 297 mm.
+    pub const A4: PageSize = PageSize {
+        width: 595.28,
+        height: 841.89,
+    };
+
+    /// US Letter, 8.5 × 11 inch.
+    pub const LETTER: PageSize = PageSize {
+        width: 612.0,
+        height: 792.0,
+    };
+}
+
+/// A page of a PDF file attached to the document, shown under everything on
+/// a page, for example lecture slides to write on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Background {
+    /// Index into `Document::pdfs`.
+    pub pdf: usize,
+    /// Index of the page in that PDF file, starting at 0.
+    pub page: usize,
+}
+
+/// A box of typed text on a page. The text is Markdown; how it looks is
+/// up to the `text` crate.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextBox {
+    /// Top left corner, in points on the page.
+    pub x: f32,
+    pub y: f32,
+    /// Width in points; the text wraps to it. The height follows from the
+    /// text.
+    pub width: f32,
+    pub markdown: String,
+}
+
+/// One page of a document with everything written on it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page {
+    pub size: PageSize,
+    pub paper: Paper,
+    pub background: Option<Background>,
+    /// Text boxes, drawn above the strokes.
+    pub texts: Vec<TextBox>,
+    /// Strokes in the order they were drawn; later ones are on top.
+    pub strokes: Vec<Stroke>,
+}
+
+impl Page {
+    /// Creates an empty page of blank paper.
+    pub fn new(size: PageSize) -> Self {
+        Self {
+            size,
+            paper: Paper::Blank,
+            background: None,
+            texts: Vec::new(),
+            strokes: Vec::new(),
+        }
+    }
+}
+
+/// A notebook: a list of pages, and the history of changes to undo and redo.
+///
+/// A document always has at least one page, so there is always somewhere to
+/// write. Every change goes through a method of `Document`, so it is
+/// recorded and can be undone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Document {
+    pages: Vec<Page>,
+    /// PDF files attached to the document, unchanged, as backgrounds of
+    /// pages. Kept inside the notebook so it stays complete when the
+    /// original file is gone.
+    pdfs: Vec<Arc<[u8]>>,
+    /// Changes that can be undone, the most recent last.
+    undo: Vec<Change>,
+    /// Undone changes that can be redone, the most recently undone last.
+    /// Cleared by every new change.
+    redo: Vec<Change>,
+}
+
+/// One change to a document, with everything needed to apply and revert it.
+#[derive(Debug, Clone, PartialEq)]
+enum Change {
+    /// An empty page was added at the end.
+    AddPage { size: PageSize, paper: Paper },
+    /// A stroke was added on top of `page`.
+    AddStroke { page: usize, stroke: Stroke },
+    /// Strokes were removed from `page`. Each comes with the index it had,
+    /// in ascending order, so they can be put back in their place.
+    RemoveStrokes {
+        page: usize,
+        removed: Vec<(usize, Stroke)>,
+    },
+    /// The strokes at `indices` on `page` were moved by (`dx`, `dy`).
+    MoveStrokes {
+        page: usize,
+        indices: Vec<usize>,
+        dx: f32,
+        dy: f32,
+    },
+    /// A text box was added at the end of `page`'s text boxes.
+    AddText { page: usize, text: TextBox },
+    /// The text box at `index` on `page` changed from `before` to `after`:
+    /// its text, place or width.
+    EditText {
+        page: usize,
+        index: usize,
+        before: TextBox,
+        after: TextBox,
+    },
+    /// The text box at `index` on `page` was removed.
+    RemoveText {
+        page: usize,
+        index: usize,
+        text: TextBox,
+    },
+}
+
+/// What undo or redo changed, so a view knows what to update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Changed {
+    /// The page at this index was added.
+    PageAdded(usize),
+    /// The page at this index was removed.
+    PageRemoved(usize),
+    /// Strokes on the page at this index changed.
+    Page(usize),
+}
+
+impl Document {
+    /// Creates a document with one empty page of blank paper.
+    pub fn new(page_size: PageSize) -> Self {
+        Self::with_paper(page_size, Paper::Blank)
+    }
+
+    /// Creates a document with one empty page of the given size and paper.
+    pub fn with_paper(page_size: PageSize, paper: Paper) -> Self {
+        let mut page = Page::new(page_size);
+        page.paper = paper;
+        Self {
+            pages: vec![page],
+            pdfs: Vec::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
+    }
+
+    /// Creates a document from existing pages, for example loaded from a
+    /// file, with an empty history. Returns `None` without pages, since a
+    /// document always has one.
+    pub fn from_pages(pages: Vec<Page>) -> Option<Self> {
+        Self::from_parts(pages, Vec::new())
+    }
+
+    /// Creates a document from pages and the PDF files their backgrounds
+    /// come from, with an empty history. Returns `None` without pages, or if
+    /// a background refers to a PDF that is not there.
+    pub fn from_parts(pages: Vec<Page>, pdfs: Vec<Arc<[u8]>>) -> Option<Self> {
+        let backgrounds_exist = pages
+            .iter()
+            .filter_map(|page| page.background)
+            .all(|background| background.pdf < pdfs.len());
+        if pages.is_empty() || !backgrounds_exist {
+            return None;
+        }
+        Some(Self {
+            pages,
+            pdfs,
+            undo: Vec::new(),
+            redo: Vec::new(),
+        })
+    }
+
+    /// The attached PDF files, see `Background`.
+    pub fn pdfs(&self) -> &[Arc<[u8]>] {
+        &self.pdfs
+    }
+
+    pub fn pages(&self) -> &[Page] {
+        &self.pages
+    }
+
+    /// Adds an empty page at the end, with the size and paper of the last
+    /// page, and returns its index.
+    pub fn add_page(&mut self) -> usize {
+        let last = self.pages.last().expect("a document has a page");
+        let (size, paper) = (last.size, last.paper);
+        self.record(Change::AddPage { size, paper });
+        self.pages.len() - 1
+    }
+
+    /// Adds `stroke` on top of the page at `page`.
+    ///
+    /// Panics if there is no such page.
+    pub fn add_stroke(&mut self, page: usize, stroke: Stroke) {
+        assert!(page < self.pages.len(), "no page {page}");
+        self.record(Change::AddStroke { page, stroke });
+    }
+
+    /// Removes the strokes at `indices` from the page at `page`, as one
+    /// change. Indices may come in any order; duplicates count once. Does
+    /// nothing if `indices` is empty.
+    ///
+    /// Panics if there is no such page or stroke.
+    pub fn remove_strokes(&mut self, page: usize, indices: &[usize]) {
+        let mut indices = indices.to_vec();
+        indices.sort_unstable();
+        indices.dedup();
+        if indices.is_empty() {
+            return;
+        }
+        let strokes = &self.pages[page].strokes;
+        let removed = indices
+            .into_iter()
+            .map(|index| (index, strokes[index].clone()))
+            .collect();
+        self.record(Change::RemoveStrokes { page, removed });
+    }
+
+    /// Moves the strokes at `indices` on the page at `page` by (`dx`, `dy`)
+    /// points, as one change. Duplicates count once. Does nothing if
+    /// `indices` is empty or the distance is zero.
+    ///
+    /// Panics if there is no such page or stroke.
+    pub fn move_strokes(&mut self, page: usize, indices: &[usize], dx: f32, dy: f32) {
+        let mut indices = indices.to_vec();
+        indices.sort_unstable();
+        indices.dedup();
+        if indices.is_empty() || (dx == 0.0 && dy == 0.0) {
+            return;
+        }
+        assert!(
+            indices
+                .iter()
+                .all(|&index| index < self.pages[page].strokes.len()),
+            "no such stroke on page {page}"
+        );
+        self.record(Change::MoveStrokes {
+            page,
+            indices,
+            dx,
+            dy,
+        });
+    }
+
+    /// Adds `text` to the page at `page` and returns its index.
+    ///
+    /// Panics if there is no such page.
+    pub fn add_text(&mut self, page: usize, text: TextBox) -> usize {
+        assert!(page < self.pages.len(), "no page {page}");
+        self.record(Change::AddText { page, text });
+        self.pages[page].texts.len() - 1
+    }
+
+    /// Replaces the text box at `index` on the page at `page` with `text`,
+    /// as one change. Does nothing if they are the same.
+    ///
+    /// Panics if there is no such page or text box.
+    pub fn set_text(&mut self, page: usize, index: usize, text: TextBox) {
+        let before = self.pages[page].texts[index].clone();
+        if before != text {
+            self.record(Change::EditText {
+                page,
+                index,
+                before,
+                after: text,
+            });
+        }
+    }
+
+    /// Removes the text box at `index` from the page at `page`.
+    ///
+    /// Panics if there is no such page or text box.
+    pub fn remove_text(&mut self, page: usize, index: usize) {
+        let text = self.pages[page].texts[index].clone();
+        self.record(Change::RemoveText { page, index, text });
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Reverts the most recent change. Returns what changed, or `None` if
+    /// there is nothing to undo.
+    pub fn undo(&mut self) -> Option<Changed> {
+        let change = self.undo.pop()?;
+        let changed = self.revert(&change);
+        self.redo.push(change);
+        Some(changed)
+    }
+
+    /// Applies the most recently undone change again. Returns what changed,
+    /// or `None` if there is nothing to redo.
+    pub fn redo(&mut self) -> Option<Changed> {
+        let change = self.redo.pop()?;
+        let changed = self.apply(&change);
+        self.undo.push(change);
+        Some(changed)
+    }
+
+    /// Applies a new change and makes it undoable. Anything undone before
+    /// can no longer be redone.
+    fn record(&mut self, change: Change) {
+        self.apply(&change);
+        self.undo.push(change);
+        self.redo.clear();
+    }
+
+    fn apply(&mut self, change: &Change) -> Changed {
+        match change {
+            Change::AddPage { size, paper } => {
+                let mut page = Page::new(*size);
+                page.paper = *paper;
+                self.pages.push(page);
+                Changed::PageAdded(self.pages.len() - 1)
+            }
+            Change::AddStroke { page, stroke } => {
+                self.pages[*page].strokes.push(stroke.clone());
+                Changed::Page(*page)
+            }
+            Change::RemoveStrokes { page, removed } => {
+                // From the back, so the remaining indices stay valid.
+                let strokes = &mut self.pages[*page].strokes;
+                for (index, _) in removed.iter().rev() {
+                    strokes.remove(*index);
+                }
+                Changed::Page(*page)
+            }
+            Change::MoveStrokes {
+                page,
+                indices,
+                dx,
+                dy,
+            } => {
+                self.shift(*page, indices, *dx, *dy);
+                Changed::Page(*page)
+            }
+            Change::AddText { page, text } => {
+                self.pages[*page].texts.push(text.clone());
+                Changed::Page(*page)
+            }
+            Change::EditText {
+                page, index, after, ..
+            } => {
+                self.pages[*page].texts[*index] = after.clone();
+                Changed::Page(*page)
+            }
+            Change::RemoveText { page, index, .. } => {
+                self.pages[*page].texts.remove(*index);
+                Changed::Page(*page)
+            }
+        }
+    }
+
+    /// Undoes `change`. The document must be in the state right after it.
+    fn revert(&mut self, change: &Change) -> Changed {
+        match change {
+            Change::AddPage { .. } => {
+                self.pages.pop();
+                Changed::PageRemoved(self.pages.len())
+            }
+            Change::AddStroke { page, .. } => {
+                self.pages[*page].strokes.pop();
+                Changed::Page(*page)
+            }
+            Change::RemoveStrokes { page, removed } => {
+                // From the front, so each stroke lands at its old index.
+                let strokes = &mut self.pages[*page].strokes;
+                for (index, stroke) in removed {
+                    strokes.insert(*index, stroke.clone());
+                }
+                Changed::Page(*page)
+            }
+            Change::MoveStrokes {
+                page,
+                indices,
+                dx,
+                dy,
+            } => {
+                self.shift(*page, indices, -dx, -dy);
+                Changed::Page(*page)
+            }
+            Change::AddText { page, .. } => {
+                self.pages[*page].texts.pop();
+                Changed::Page(*page)
+            }
+            Change::EditText {
+                page,
+                index,
+                before,
+                ..
+            } => {
+                self.pages[*page].texts[*index] = before.clone();
+                Changed::Page(*page)
+            }
+            Change::RemoveText { page, index, text } => {
+                self.pages[*page].texts.insert(*index, text.clone());
+                Changed::Page(*page)
+            }
+        }
+    }
+
+    /// Moves every point of the strokes at `indices` by (`dx`, `dy`).
+    fn shift(&mut self, page: usize, indices: &[usize], dx: f32, dy: f32) {
+        let strokes = &mut self.pages[page].strokes;
+        for &index in indices {
+            for point in &mut strokes[index].points {
+                point.x += dx;
+                point.y += dy;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Color;
+
+    fn stroke(width: f32) -> Stroke {
+        Stroke::new(width, Color::BLACK)
+    }
+
+    fn widths(document: &Document, page: usize) -> Vec<f32> {
+        document.pages()[page]
+            .strokes
+            .iter()
+            .map(|stroke| stroke.width)
+            .collect()
+    }
+
+    #[test]
+    fn new_document_has_one_empty_page() {
+        let document = Document::new(PageSize::A4);
+        assert_eq!(document.pages().len(), 1);
+        assert!(document.pages()[0].strokes.is_empty());
+        assert!(!document.can_undo());
+        assert!(!document.can_redo());
+    }
+
+    #[test]
+    fn added_page_comes_last_with_the_same_size_and_paper() {
+        let mut document = Document::with_paper(PageSize::LETTER, Paper::Dotted);
+        let index = document.add_page();
+        assert_eq!(index, 1);
+        assert_eq!(document.pages()[1].size, PageSize::LETTER);
+        assert_eq!(document.pages()[1].paper, Paper::Dotted);
+    }
+
+    #[test]
+    fn strokes_are_kept_on_their_page() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_page();
+        document.add_stroke(1, stroke(2.0));
+        assert!(document.pages()[0].strokes.is_empty());
+        assert_eq!(widths(&document, 1), [2.0]);
+    }
+
+    #[test]
+    fn undo_and_redo_a_stroke() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_stroke(0, stroke(1.0));
+
+        assert_eq!(document.undo(), Some(Changed::Page(0)));
+        assert!(document.pages()[0].strokes.is_empty());
+        assert!(document.can_redo());
+
+        assert_eq!(document.redo(), Some(Changed::Page(0)));
+        assert_eq!(widths(&document, 0), [1.0]);
+    }
+
+    #[test]
+    fn undo_and_redo_a_page() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_page();
+        assert_eq!(document.undo(), Some(Changed::PageRemoved(1)));
+        assert_eq!(document.pages().len(), 1);
+        assert_eq!(document.redo(), Some(Changed::PageAdded(1)));
+        assert_eq!(document.pages().len(), 2);
+    }
+
+    #[test]
+    fn removed_strokes_come_back_in_their_place() {
+        let mut document = Document::new(PageSize::A4);
+        for width in [1.0, 2.0, 3.0, 4.0] {
+            document.add_stroke(0, stroke(width));
+        }
+        document.remove_strokes(0, &[3, 1, 1]);
+        assert_eq!(widths(&document, 0), [1.0, 3.0]);
+
+        document.undo();
+        assert_eq!(widths(&document, 0), [1.0, 2.0, 3.0, 4.0]);
+        document.redo();
+        assert_eq!(widths(&document, 0), [1.0, 3.0]);
+    }
+
+    #[test]
+    fn removing_nothing_is_not_a_change() {
+        let mut document = Document::new(PageSize::A4);
+        document.remove_strokes(0, &[]);
+        assert!(!document.can_undo());
+    }
+
+    #[test]
+    fn a_new_change_clears_redo() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_stroke(0, stroke(1.0));
+        document.undo();
+        document.add_stroke(0, stroke(2.0));
+        assert!(!document.can_redo());
+        assert_eq!(document.redo(), None);
+    }
+
+    #[test]
+    fn nothing_to_undo_gives_none() {
+        let mut document = Document::new(PageSize::A4);
+        assert_eq!(document.undo(), None);
+    }
+
+    #[test]
+    fn move_strokes_and_undo() {
+        let mut document = Document::new(PageSize::A4);
+        let mut moved = stroke(1.0);
+        moved.push(crate::StrokePoint {
+            x: 1.0,
+            y: 2.0,
+            pressure: 1.0,
+            time_ms: 0,
+        });
+        document.add_stroke(0, moved);
+        document.move_strokes(0, &[0], 10.0, 20.0);
+        let point = document.pages()[0].strokes[0].points[0];
+        assert_eq!((point.x, point.y), (11.0, 22.0));
+
+        document.undo();
+        let point = document.pages()[0].strokes[0].points[0];
+        assert_eq!((point.x, point.y), (1.0, 2.0));
+    }
+
+    #[test]
+    fn moving_by_nothing_is_not_a_change() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_stroke(0, stroke(1.0));
+        document.move_strokes(0, &[0], 0.0, 0.0);
+        document.undo();
+        assert!(!document.can_undo());
+    }
+
+    #[test]
+    fn document_needs_a_page() {
+        assert!(Document::from_pages(Vec::new()).is_none());
+        let document = Document::from_pages(vec![Page::new(PageSize::A4)]).unwrap();
+        assert_eq!(document.pages().len(), 1);
+        assert!(!document.can_undo());
+    }
+
+    #[test]
+    fn backgrounds_must_refer_to_an_attached_pdf() {
+        let mut page = Page::new(PageSize::A4);
+        page.background = Some(Background { pdf: 0, page: 3 });
+        assert!(Document::from_parts(vec![page.clone()], Vec::new()).is_none());
+
+        let pdf: Arc<[u8]> = Arc::from(&b"%PDF"[..]);
+        let document = Document::from_parts(vec![page], vec![pdf]).unwrap();
+        assert_eq!(document.pdfs().len(), 1);
+    }
+
+    #[test]
+    fn added_pages_have_no_background() {
+        let mut page = Page::new(PageSize::A4);
+        page.background = Some(Background { pdf: 0, page: 0 });
+        let pdf: Arc<[u8]> = Arc::from(&b"%PDF"[..]);
+        let mut document = Document::from_parts(vec![page], vec![pdf]).unwrap();
+        let added = document.add_page();
+        assert_eq!(document.pages()[added].background, None);
+    }
+
+    fn text_box(markdown: &str) -> TextBox {
+        TextBox {
+            x: 10.0,
+            y: 20.0,
+            width: 200.0,
+            markdown: markdown.to_owned(),
+        }
+    }
+
+    #[test]
+    fn text_boxes_can_be_added_edited_and_removed_with_undo() {
+        let mut document = Document::new(PageSize::A4);
+        let index = document.add_text(0, text_box("# Title"));
+        document.set_text(0, index, text_box("# Better title"));
+        assert_eq!(document.pages()[0].texts[0].markdown, "# Better title");
+
+        document.undo();
+        assert_eq!(document.pages()[0].texts[0].markdown, "# Title");
+        document.redo();
+        document.remove_text(0, index);
+        assert!(document.pages()[0].texts.is_empty());
+
+        document.undo();
+        assert_eq!(document.pages()[0].texts[0].markdown, "# Better title");
+        document.undo();
+        document.undo();
+        assert!(document.pages()[0].texts.is_empty());
+    }
+
+    #[test]
+    fn setting_the_same_text_is_not_a_change() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_text(0, text_box("same"));
+        document.set_text(0, 0, text_box("same"));
+        document.undo();
+        assert!(!document.can_undo());
+    }
+}

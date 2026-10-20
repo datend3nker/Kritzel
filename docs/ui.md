@@ -1,0 +1,81 @@
+# User interface
+
+How Kritzel looks and behaves. The model is **GoodNotes**: a library of
+folders and notebooks, and a notebook view that gets out of the way of the
+pen. Kritzel follows GoodNotes in workflow, not in look: it uses libadwaita
+and the [GNOME Human Interface Guidelines](https://developer.gnome.org/hig/),
+so it fits the Linux desktop.
+
+This is a concept, not a specification. Details are decided in the tickets
+of the [roadmap](roadmap.md) and may change after trying them with a pen.
+
+## Two views
+
+Kritzel has two main views:
+
+1. **Library:** where notebooks are organized. Kritzel starts here.
+2. **Notebook:** where you write. Opening a notebook from the library shows
+   it; the back button returns to the library.
+
+On narrow windows (tablets in portrait mode) both views use the full width.
+
+## Library
+
+The library shows the content of one folder as a grid:
+
+- **Folders** appear as folder tiles, **notebooks** as tiles with a thumbnail
+  of their first page and their title below.
+- A **folder path** at the top (Library › University › Math) shows where you
+  are and leads back up. Clicking a folder opens it.
+- A **New** button offers: new notebook, new folder, import PDF. Importing a
+  PDF creates a notebook whose pages show the PDF.
+- Each tile has a **menu** with rename, move to folder and delete. Deleting
+  moves to the system trash, so nothing is lost by accident.
+- **Sorting** by name or by last change.
+
+Creating a notebook asks for a title, the paper (blank, lined, squared,
+dotted) and the page size (A4, Letter).
+
+Each folder in the library is a real folder on disk and each notebook one
+file, see [ADR 0007](decisions/0007-library-as-folders-and-files.md). The
+library therefore always matches what the file manager shows.
+
+## Notebook
+
+The page takes up as much space as possible. Around it:
+
+- **Header bar:** back to the library, undo and redo, and a button to show
+  or hide the page sidebar. The notebook title is the window title.
+- **Tools** sit in the middle of the header bar, so there is only one bar
+  above the page: pen, highlighter, eraser and lasso, plus a few presets for
+  color and width. The selected tool stays selected until you choose another.
+  Buttons are at least 40 pixels, large enough for a finger or a pen tip.
+- **Lasso:** circling strokes selects them. Dragging inside the dashed frame
+  moves them; a floating *Delete* button below the pages (or the Delete key)
+  removes them.
+- **Text:** tapping the page with the text tool opens a small text field
+  for Markdown there; tapping a text box edits it. The page shows the
+  formatted text. An emptied text box disappears.
+- **Page sidebar:** thumbnails of all pages. Clicking one scrolls there; new
+  pages are added at the end or after the current page.
+- **Pages** scroll vertically and continuously.
+
+Input:
+
+- The **pen** writes with the selected tool. The eraser end of the pen
+  erases.
+- **Fingers** scroll (one finger) and zoom (pinch). A hand resting on the
+  screen never leaves ink.
+- Without a touch screen, **Ctrl and the scroll wheel** zoom.
+
+## Later
+
+Ideas from GoodNotes that are not planned for a milestone yet:
+
+- Tabs for several open notebooks
+- Custom covers instead of the first-page thumbnail
+- Favorites and recently opened notebooks
+- Search in titles; search in handwriting comes with
+  [E12](roadmap.md#e12-handwriting-recognition)
+- Shapes tool, images, stickers
+- Page templates beyond the four basic papers (planners, Cornell notes)

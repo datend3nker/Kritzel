@@ -1,0 +1,355 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the PACKAGE package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-10-14 01:43+0200\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: crates/app-gtk/src/library.rs
+msgid "New Notebook"
+msgstr ""
+
+#. Translators: the name of a new folder in the library.
+#: crates/app-gtk/src/library.rs
+msgid "New Folder"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Import PDF…"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "New"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Could Not Open Folder"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "No Notebooks Yet"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Create a new notebook to start writing."
+msgstr ""
+
+#. Translators: the name of a new notebook, also its file name.
+#: crates/app-gtk/src/library.rs
+msgid "Untitled Notebook"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Name"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Blank"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Lined"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Squared"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Dotted"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Paper"
+msgstr ""
+
+#. Translators: the US paper size.
+#: crates/app-gtk/src/library.rs
+msgid "Letter"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Page Size"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Cancel"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Create"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "PDF Files"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Import PDF"
+msgstr ""
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "Could not read “{name}”"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Could not create a notebook"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Could not create a folder"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Rename"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Move To"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Move Here"
+msgstr ""
+
+#. Translators: {name} is the name of a folder or notebook.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” moved to the trash"
+msgstr ""
+
+#. Translators: {name} is the name of a folder or notebook.
+#: crates/app-gtk/src/library.rs
+msgid "Could not move “{name}” to the trash"
+msgstr ""
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is not a Kritzel notebook"
+msgstr ""
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” needs a newer version of Kritzel"
+msgstr ""
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is damaged and cannot be opened"
+msgstr ""
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "Could not open “{name}”"
+msgstr ""
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is not a PDF file or is damaged"
+msgstr ""
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is protected and cannot be opened"
+msgstr ""
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” has no pages"
+msgstr ""
+
+#. Translators: {name} is the name of a folder or notebook.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” already exists here"
+msgstr ""
+
+#. Translators: {name} is what the user typed as a new name.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” cannot be used here"
+msgstr ""
+
+#. Translators: {name} is the name of a folder or notebook.
+#: crates/app-gtk/src/library.rs
+msgid "Could not change “{name}”"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Rename…"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Move To…"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Move to Trash"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "More"
+msgstr ""
+
+#. Translators: the top folder of the library, shown as its title.
+#: crates/app-gtk/src/main.rs
+msgid "Library"
+msgstr ""
+
+#. Translators: the name of the app, usually left untranslated.
+#: crates/app-gtk/src/main.rs data/io.github.datend3nker.Kritzel.desktop
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Kritzel"
+msgstr ""
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/notebook.rs
+msgid "Could not save “{name}”"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Add Page"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Undo"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Redo"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Export as PDF…"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Main Menu"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Show Pages"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Delete"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Export as PDF"
+msgstr ""
+
+#. Translators: {name} is the name of the exported PDF file.
+#: crates/app-gtk/src/notebook.rs
+msgid "Exported “{name}”"
+msgstr ""
+
+#. Translators: {name} is the name of the PDF file to export to.
+#: crates/app-gtk/src/notebook.rs
+msgid "Could not export “{name}”"
+msgstr ""
+
+#. Translators: below the preview of a page; {number} is the page number.
+#: crates/app-gtk/src/sidebar.rs
+msgid "Page {number}"
+msgstr ""
+
+#. Translators: a pen color.
+#: crates/app-gtk/src/toolbar.rs
+msgid "Black"
+msgstr ""
+
+#. Translators: a pen color.
+#: crates/app-gtk/src/toolbar.rs
+msgid "Blue"
+msgstr ""
+
+#. Translators: a pen color.
+#: crates/app-gtk/src/toolbar.rs
+msgid "Red"
+msgstr ""
+
+#. Translators: a pen width.
+#: crates/app-gtk/src/toolbar.rs
+msgid "Fine"
+msgstr ""
+
+#. Translators: a pen width.
+#: crates/app-gtk/src/toolbar.rs
+msgid "Medium"
+msgstr ""
+
+#. Translators: a pen width.
+#: crates/app-gtk/src/toolbar.rs
+msgid "Thick"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Pen"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Highlighter"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Eraser"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Lasso"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Text"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.desktop
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Write notes by hand with a pen"
+msgstr ""
+
+#. Translators: search terms, separated and ended by semicolons. Do not translate or localize the semicolons.
+#: data/io.github.datend3nker.Kritzel.desktop
+msgid "notes;handwriting;notebook;pen;stylus;tablet;drawing;PDF;annotate;"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid ""
+"Kritzel is a notebook for pen tablets and pen displays. Write and draw by "
+"hand, with lines that follow the pressure of the pen."
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Keep notebooks in folders, as normal files you can back up and sync"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Write on blank, lined, squared or dotted paper"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Highlight, erase, and move strokes with the lasso"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Import PDF files to write on them, and export notebooks as PDF"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Scroll and zoom with your fingers while the pen writes"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Kritzel is in early development. Its file format may still change."
+msgstr ""

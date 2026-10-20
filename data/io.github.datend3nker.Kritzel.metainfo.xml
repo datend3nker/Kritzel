@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 The Kritzel contributors -->
+<component type="desktop-application">
+  <id>io.github.datend3nker.Kritzel</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>Kritzel</name>
+  <summary>Write notes by hand with a pen</summary>
+  <developer id="io.github.datend3nker">
+    <name translate="no">The Kritzel contributors</name>
+  </developer>
+
+  <description>
+    <p>
+      Kritzel is a notebook for pen tablets and pen displays. Write and draw
+      by hand, with lines that follow the pressure of the pen.
+    </p>
+    <ul>
+      <li>Keep notebooks in folders, as normal files you can back up and sync</li>
+      <li>Write on blank, lined, squared or dotted paper</li>
+      <li>Highlight, erase, and move strokes with the lasso</li>
+      <li>Import PDF files to write on them, and export notebooks as PDF</li>
+      <li>Scroll and zoom with your fingers while the pen writes</li>
+    </ul>
+    <p>
+      Kritzel is in early development. Its file format may still change.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">io.github.datend3nker.Kritzel.desktop</launchable>
+  <provides>
+    <binary>kritzel</binary>
+  </provides>
+
+  <url type="homepage">https://github.com/datend3nker/Kritzel</url>
+  <url type="bugtracker">https://github.com/datend3nker/Kritzel/issues</url>
+  <url type="vcs-browser">https://github.com/datend3nker/Kritzel</url>
+  <url type="contribute">https://github.com/datend3nker/Kritzel/blob/main/CONTRIBUTING.md</url>
+
+  <supports>
+    <control>pointing</control>
+    <control>touch</control>
+    <control>tablet</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.1.0" type="development" date="2026-10-13">
+      <!-- Release notes stay in English; they change with every release. -->
+      <description translate="no">
+        <p>First preview: notebooks in folders, pen and highlighter, eraser, lasso, undo, PDF import and export.</p>
+      </description>
+    </release>
+  </releases>
+</component>

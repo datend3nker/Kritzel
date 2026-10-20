@@ -1,0 +1,15 @@
+[package]
+name = "kritzel-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The native format is a ZIP file holding CBOR, see ADR 0008. Only deflate is
+# needed, so the other compression methods of `zip` are left out.
+ciborium = "0.2.2"
+kritzel-core = { path = "../core" }
+serde = { version = "1.0.229", features = ["derive"] }
+zip = { version = "9.0.3", default-features = false, features = ["deflate"] }

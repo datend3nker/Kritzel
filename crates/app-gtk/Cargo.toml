@@ -1,0 +1,28 @@
+[package]
+name = "kritzel-app-gtk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "kritzel"
+path = "src/main.rs"
+
+[dependencies]
+# libadwaita re-exports the matching gtk4 crate as `adw::gtk`, so GTK is not
+# listed separately and the two versions cannot drift apart. `v1_4` is needed
+# for `ToolbarView`, `gtk_v4_10` for typed accessibility properties and the
+# typed `stylus-only` setter. libadwaita 1.4 needs a newer GTK anyway, so
+# neither raises the system requirements.
+adw = { package = "libadwaita", version = "0.9", features = ["v1_4", "gtk_v4_10"] }
+# `gettext-system` uses the gettext built into glibc instead of compiling a
+# bundled copy.
+gettext-rs = { version = "0.8", features = ["gettext-system"] }
+kritzel-core = { path = "../core" }
+kritzel-ink = { path = "../ink" }
+kritzel-io = { path = "../io" }
+kritzel-pdf = { path = "../pdf" }
+kritzel-render = { path = "../render" }
+kritzel-text = { path = "../text" }

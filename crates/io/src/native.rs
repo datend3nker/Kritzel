@@ -1,0 +1,714 @@
+//! The native file format: a ZIP file with the document as CBOR inside.
+//! See ADR 0008 (`docs/decisions/0008-native-format-zip-with-cbor.md`).
+//!
+//! The types below describe the file and are separate from the document
+//! model in `kritzel-core`, so changing the model cannot change the format
+//! by accident. Files are untrusted input: everything read is checked
+//! before it becomes a document.
+
+use std::fmt;
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use kritzel_core::{
+    Background, Brush, Color, Document, Page, PageSize, Paper, Stroke, StrokePoint, TextBox,
+};
+use serde::{Deserialize, Serialize};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+/// File name extension of notebooks, without the dot.
+pub const EXTENSION: &str = "kritzel";
+
+/// Content of the first entry, which identifies a Kritzel file.
+const MIMETYPE: &str = "application/x-kritzel";
+
+/// The format version this code writes and the newest it reads.
+const FORMAT_VERSION: u32 = 1;
+
+/// Largest `document.cbor` that is read, in bytes. Protects against files
+/// that unpack to far more than they claim ("ZIP bombs").
+const MAX_DOCUMENT_SIZE: u64 = 512 * 1024 * 1024;
+
+/// Largest `preview.png` that is read, in bytes. Previews are small; this
+/// keeps a broken or hostile file from filling memory while the library
+/// lists it.
+const MAX_PREVIEW_SIZE: u64 = 4 * 1024 * 1024;
+
+/// Largest attached PDF that is read, in bytes.
+const MAX_PDF_SIZE: u64 = 1024 * 1024 * 1024;
+
+/// Most attached PDFs a notebook may have.
+const MAX_PDFS: u32 = 256;
+
+/// Longest text of a text box that is read, in bytes.
+const MAX_TEXT_LENGTH: usize = 1024 * 1024;
+
+/// Largest page side accepted, in points: the largest a PDF page may be
+/// (about 5 m), so every imported PDF page fits.
+const MAX_PAGE_SIDE: f32 = 14_400.0;
+
+/// Why a file could not be opened.
+#[derive(Debug)]
+pub enum LoadError {
+    /// The file could not be read.
+    Io(io::Error),
+    /// The file is not a Kritzel notebook.
+    NotANotebook,
+    /// The file was written by a newer Kritzel, with this format version.
+    NewerVersion(u32),
+    /// The file is a notebook but its content is broken. The text says
+    /// what is wrong, for logs; it is not meant for users.
+    Damaged(String),
+}
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => write!(f, "could not read the file: {error}"),
+            Self::NotANotebook => write!(f, "not a Kritzel notebook"),
+            Self::NewerVersion(version) => {
+                write!(f, "written by a newer Kritzel (format {version})")
+            }
+            Self::Damaged(reason) => write!(f, "damaged notebook: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for LoadError {}
+
+impl From<io::Error> for LoadError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+fn damaged(reason: impl Into<String>) -> LoadError {
+    LoadError::Damaged(reason.into())
+}
+
+#[derive(Serialize, Deserialize)]
+struct FileDocument {
+    version: u32,
+    pages: Vec<FilePage>,
+    /// How many PDF files are attached, stored as `pdfs/0.pdf`, `pdfs/1.pdf`
+    /// and so on. Missing in files from before PDF import.
+    #[serde(default)]
+    pdfs: u32,
+}
+
+#[derive(Serialize, Deserialize)]
+struct FilePage {
+    width: f32,
+    height: f32,
+    /// Missing in files from before paper existed; those are blank.
+    #[serde(default)]
+    paper: FilePaper,
+    /// Index of the attached PDF and of the page in it, if the page shows
+    /// one underneath.
+    #[serde(default)]
+    background: Option<(u32, u32)>,
+    strokes: Vec<FileStroke>,
+    /// Missing in files from before text boxes.
+    #[serde(default)]
+    texts: Vec<FileText>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct FileText {
+    x: f32,
+    y: f32,
+    width: f32,
+    markdown: String,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+enum FilePaper {
+    #[default]
+    Blank,
+    Lined,
+    Squared,
+    Dotted,
+}
+
+#[derive(Serialize, Deserialize)]
+struct FileStroke {
+    brush: FileBrush,
+    color: [u8; 3],
+    width: f32,
+    started_at_ms: u64,
+    /// x, y, pressure and milliseconds since the stroke started. A tuple
+    /// instead of a map keeps files small: strokes have many points.
+    points: Vec<(f32, f32, f32, u32)>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum FileBrush {
+    Pen,
+    Highlighter,
+}
+
+/// Only the version, read first so that a newer file is refused with a
+/// clear error before its unknown content is parsed.
+#[derive(Deserialize)]
+struct FileVersion {
+    version: u32,
+}
+
+/// Saves `document` to `path`, replacing any file there. `preview` is a PNG
+/// image of the first page for the library, see `read_preview`.
+///
+/// The new content is written to a temporary file in the same folder and
+/// then renamed over the old file, so `path` always holds a complete
+/// notebook, even if Kritzel crashes while saving.
+pub fn save(document: &Document, preview: Option<&[u8]>, path: &Path) -> io::Result<()> {
+    let temporary = temporary_path(path);
+    let result =
+        write_file(document, preview, &temporary).and_then(|()| fs::rename(&temporary, path));
+    if result.is_err() {
+        // Best effort: the error that matters is the one being returned.
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+/// A hidden file next to `path` for writing the new content.
+fn temporary_path(path: &Path) -> PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!(".{name}.saving"))
+}
+
+fn write_file(document: &Document, preview: Option<&[u8]>, path: &Path) -> io::Result<()> {
+    let mut zip = ZipWriter::new(File::create(path)?);
+    // The type comes first and uncompressed, so it can be read without
+    // unpacking, as in OpenDocument files.
+    zip.start_file(
+        "mimetype",
+        SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+    )
+    .map_err(io::Error::other)?;
+    zip.write_all(MIMETYPE.as_bytes())?;
+
+    zip.start_file(
+        "document.cbor",
+        SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+    )
+    .map_err(io::Error::other)?;
+    ciborium::into_writer(&to_file(document), &mut zip).map_err(io::Error::other)?;
+
+    // PDF files are compressed inside already. Note that every save writes
+    // them again, which takes time for large files.
+    for (index, pdf) in document.pdfs().iter().enumerate() {
+        zip.start_file(
+            pdf_entry(index),
+            SimpleFileOptions::default()
+                .compression_method(CompressionMethod::Stored)
+                .large_file(pdf.len() as u64 >= u32::MAX as u64),
+        )
+        .map_err(io::Error::other)?;
+        zip.write_all(pdf)?;
+    }
+
+    if let Some(preview) = preview {
+        // PNG is compressed already.
+        zip.start_file(
+            "preview.png",
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        )
+        .map_err(io::Error::other)?;
+        zip.write_all(preview)?;
+    }
+
+    let file = zip.finish().map_err(io::Error::other)?;
+    // On disk before the rename, so the rename never exposes an empty file.
+    file.sync_all()
+}
+
+/// The preview image of the notebook at `path` as PNG, without reading the
+/// rest of the notebook. `None` if there is none or the file cannot be read;
+/// the library then shows an icon instead.
+pub fn read_preview(path: &Path) -> Option<Vec<u8>> {
+    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
+    let mut entry = zip.by_name("preview.png").ok()?;
+    if entry.size() > MAX_PREVIEW_SIZE {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    entry
+        .by_ref()
+        .take(MAX_PREVIEW_SIZE + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= MAX_PREVIEW_SIZE).then_some(bytes)
+}
+
+/// Opens the notebook at `path`.
+pub fn load(path: &Path) -> Result<Document, LoadError> {
+    load_from(File::open(path)?)
+}
+
+/// Reads a notebook from `file`, the content of a `.kritzel` file.
+fn load_from(file: impl Read + io::Seek) -> Result<Document, LoadError> {
+    let mut zip = ZipArchive::new(file).map_err(|_| LoadError::NotANotebook)?;
+
+    let mut mimetype = String::new();
+    zip.by_name("mimetype")
+        .map_err(|_| LoadError::NotANotebook)?
+        .take(MIMETYPE.len() as u64 + 1)
+        .read_to_string(&mut mimetype)
+        .map_err(|_| LoadError::NotANotebook)?;
+    if mimetype != MIMETYPE {
+        return Err(LoadError::NotANotebook);
+    }
+
+    let bytes = read_entry(&mut zip, "document.cbor", MAX_DOCUMENT_SIZE)?;
+    let file = parse(&bytes)?;
+    if file.pdfs > MAX_PDFS {
+        return Err(damaged("too many PDF files"));
+    }
+    let pdfs = (0..file.pdfs as usize)
+        .map(|index| read_entry(&mut zip, &pdf_entry(index), MAX_PDF_SIZE).map(Arc::from))
+        .collect::<Result<_, _>>()?;
+    from_file(file, pdfs)
+}
+
+/// The name of the ZIP entry of the attached PDF at `index`.
+fn pdf_entry(index: usize) -> String {
+    format!("pdfs/{index}.pdf")
+}
+
+/// Reads the entry `name`, which must exist and be at most `limit` bytes.
+fn read_entry(
+    zip: &mut ZipArchive<impl Read + io::Seek>,
+    name: &str,
+    limit: u64,
+) -> Result<Vec<u8>, LoadError> {
+    let mut entry = zip
+        .by_name(name)
+        .map_err(|_| damaged(format!("{name} is missing")))?;
+    if entry.size() > limit {
+        return Err(damaged(format!("{name} is too large")));
+    }
+    let mut bytes = Vec::new();
+    // The file was opened already, so a failure here means the compressed
+    // data is broken.
+    entry
+        .by_ref()
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| damaged(format!("{name} cannot be unpacked: {error}")))?;
+    if bytes.len() as u64 > limit {
+        return Err(damaged(format!("{name} is too large")));
+    }
+    Ok(bytes)
+}
+
+/// Turns the bytes of `document.cbor` into the file's description of the
+/// document.
+fn parse(bytes: &[u8]) -> Result<FileDocument, LoadError> {
+    let FileVersion { version } =
+        ciborium::from_reader(bytes).map_err(|error| damaged(format!("no version: {error}")))?;
+    if version > FORMAT_VERSION {
+        return Err(LoadError::NewerVersion(version));
+    }
+    // Version 1 is the only one so far. Older versions will be migrated
+    // here once there are any (roadmap E4.3).
+    ciborium::from_reader(bytes).map_err(|error| damaged(error.to_string()))
+}
+
+fn to_file(document: &Document) -> FileDocument {
+    let pages = document
+        .pages()
+        .iter()
+        .map(|page| FilePage {
+            width: page.size.width,
+            height: page.size.height,
+            paper: match page.paper {
+                Paper::Blank => FilePaper::Blank,
+                Paper::Lined => FilePaper::Lined,
+                Paper::Squared => FilePaper::Squared,
+                Paper::Dotted => FilePaper::Dotted,
+            },
+            background: page
+                .background
+                .map(|background| (background.pdf as u32, background.page as u32)),
+            strokes: page.strokes.iter().map(stroke_to_file).collect(),
+            texts: page
+                .texts
+                .iter()
+                .map(|text| FileText {
+                    x: text.x,
+                    y: text.y,
+                    width: text.width,
+                    markdown: text.markdown.clone(),
+                })
+                .collect(),
+        })
+        .collect();
+    FileDocument {
+        version: FORMAT_VERSION,
+        pages,
+        pdfs: document.pdfs().len() as u32,
+    }
+}
+
+fn stroke_to_file(stroke: &Stroke) -> FileStroke {
+    FileStroke {
+        brush: match stroke.brush {
+            Brush::Pen => FileBrush::Pen,
+            Brush::Highlighter => FileBrush::Highlighter,
+        },
+        color: [stroke.color.red, stroke.color.green, stroke.color.blue],
+        width: stroke.width,
+        started_at_ms: stroke.started_at_ms,
+        points: stroke
+            .points
+            .iter()
+            .map(|point| (point.x, point.y, point.pressure, point.time_ms))
+            .collect(),
+    }
+}
+
+/// Checks the file content and turns it into a document, with the attached
+/// PDF files in `pdfs`.
+fn from_file(file: FileDocument, pdfs: Vec<Arc<[u8]>>) -> Result<Document, LoadError> {
+    let mut pages = Vec::with_capacity(file.pages.len());
+    for (number, file_page) in file.pages.into_iter().enumerate() {
+        let size = PageSize {
+            width: file_page.width,
+            height: file_page.height,
+        };
+        let valid_side = |side: f32| side.is_finite() && side > 0.0 && side <= MAX_PAGE_SIDE;
+        if !valid_side(size.width) || !valid_side(size.height) {
+            return Err(damaged(format!("page {number} has an invalid size")));
+        }
+        let mut page = Page::new(size);
+        page.paper = match file_page.paper {
+            FilePaper::Blank => Paper::Blank,
+            FilePaper::Lined => Paper::Lined,
+            FilePaper::Squared => Paper::Squared,
+            FilePaper::Dotted => Paper::Dotted,
+        };
+        page.background = file_page.background.map(|(pdf, page)| Background {
+            pdf: pdf as usize,
+            page: page as usize,
+        });
+        for file_text in file_page.texts {
+            let valid = file_text.x.is_finite()
+                && file_text.y.is_finite()
+                && file_text.width.is_finite()
+                && file_text.width > 0.0
+                && file_text.markdown.len() <= MAX_TEXT_LENGTH;
+            if !valid {
+                return Err(damaged(format!("page {number} has an invalid text box")));
+            }
+            page.texts.push(TextBox {
+                x: file_text.x,
+                y: file_text.y,
+                width: file_text.width,
+                markdown: file_text.markdown,
+            });
+        }
+        for file_stroke in file_page.strokes {
+            page.strokes
+                .push(stroke_from_file(file_stroke).ok_or_else(|| {
+                    damaged(format!("page {number} has a stroke with invalid values"))
+                })?);
+        }
+        pages.push(page);
+    }
+    Document::from_parts(pages, pdfs)
+        .ok_or_else(|| damaged("no pages, or a page shows a PDF that is missing"))
+}
+
+/// The stroke, or `None` if a number is not finite or out of range.
+fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
+    if !file.width.is_finite() || file.width < 0.0 {
+        return None;
+    }
+    let [red, green, blue] = file.color;
+    let mut stroke = Stroke::new(file.width, Color::rgb(red, green, blue));
+    stroke.brush = match file.brush {
+        FileBrush::Pen => Brush::Pen,
+        FileBrush::Highlighter => Brush::Highlighter,
+    };
+    stroke.started_at_ms = file.started_at_ms;
+    for (x, y, pressure, time_ms) in file.points {
+        if !(x.is_finite() && y.is_finite() && pressure.is_finite()) {
+            return None;
+        }
+        stroke.push(StrokePoint {
+            x,
+            y,
+            pressure: pressure.clamp(0.0, 1.0),
+            time_ms,
+        });
+    }
+    Some(stroke)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The document in the bytes of a `document.cbor` without attached PDFs.
+    fn parse_document(bytes: &[u8]) -> Result<Document, LoadError> {
+        from_file(parse(bytes)?, Vec::new())
+    }
+    use crate::test_dir::TestDir;
+
+    fn sample_document() -> Document {
+        let mut document = Document::with_paper(PageSize::A4, Paper::Squared);
+        let mut stroke = Stroke::new(3.0, Color::rgb(10, 20, 30));
+        stroke.started_at_ms = 1_700_000_000_000;
+        for (index, x) in [1.0, 2.0, 3.0].into_iter().enumerate() {
+            stroke.push(StrokePoint {
+                x,
+                y: 4.0,
+                pressure: 0.5,
+                time_ms: index as u32 * 8,
+            });
+        }
+        document.add_stroke(0, stroke);
+        let page = document.add_page();
+        let mut highlight = Stroke::new(14.0, Color::rgb(248, 228, 92));
+        highlight.brush = Brush::Highlighter;
+        document.add_stroke(page, highlight);
+        document.add_text(
+            page,
+            TextBox {
+                x: 20.0,
+                y: 30.0,
+                width: 200.0,
+                markdown: "# Notes\n- one".to_owned(),
+            },
+        );
+        document
+    }
+
+    #[test]
+    fn saved_notebook_opens_the_same() {
+        let dir = TestDir::new("roundtrip");
+        let path = dir.0.join("notes.kritzel");
+        let document = sample_document();
+        save(&document, Some(b"not really a PNG"), &path).unwrap();
+        assert_eq!(
+            read_preview(&path).as_deref(),
+            Some(&b"not really a PNG"[..])
+        );
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded.pages(), document.pages());
+        assert!(!loaded.can_undo());
+    }
+
+    #[test]
+    fn saving_replaces_the_old_file_and_leaves_nothing_behind() {
+        let dir = TestDir::new("replace");
+        let path = dir.0.join("notes.kritzel");
+        save(&Document::new(PageSize::A4), None, &path).unwrap();
+        save(&sample_document(), None, &path).unwrap();
+        assert_eq!(load(&path).unwrap().pages().len(), 2);
+        let names: Vec<_> = fs::read_dir(&dir.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["notes.kritzel"]);
+    }
+
+    #[test]
+    fn other_files_are_not_notebooks() {
+        let dir = TestDir::new("other");
+        let path = dir.0.join("text.kritzel");
+        fs::write(&path, "hello").unwrap();
+        assert!(matches!(load(&path), Err(LoadError::NotANotebook)));
+    }
+
+    #[test]
+    fn newer_versions_are_refused() {
+        let bytes = cbor(&FileVersion2 {
+            version: 2,
+            pages: "whatever".into(),
+        });
+        assert!(matches!(
+            parse_document(&bytes),
+            Err(LoadError::NewerVersion(2))
+        ));
+    }
+
+    #[test]
+    fn document_without_pages_is_damaged() {
+        let bytes = cbor(&FileDocument {
+            version: 1,
+            pages: Vec::new(),
+            pdfs: 0,
+        });
+        assert!(matches!(parse_document(&bytes), Err(LoadError::Damaged(_))));
+    }
+
+    #[test]
+    fn invalid_numbers_are_damaged() {
+        let mut file = to_file(&sample_document());
+        file.pages[0].strokes[0].points[1].0 = f32::NAN;
+        assert!(matches!(
+            parse_document(&cbor(&file)),
+            Err(LoadError::Damaged(_))
+        ));
+
+        let mut file = to_file(&sample_document());
+        file.pages[0].width = -1.0;
+        assert!(matches!(
+            parse_document(&cbor(&file)),
+            Err(LoadError::Damaged(_))
+        ));
+    }
+
+    #[test]
+    fn garbage_is_damaged_not_a_crash() {
+        assert!(matches!(
+            parse_document(&[0xff, 0x00, 0x13]),
+            Err(LoadError::Damaged(_))
+        ));
+    }
+
+    /// A file from a future version, with content this code cannot read.
+    #[derive(Serialize)]
+    struct FileVersion2 {
+        version: u32,
+        pages: String,
+    }
+
+    fn cbor(value: &impl Serialize) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        ciborium::into_writer(value, &mut bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn notebook_without_preview_has_none() {
+        let dir = TestDir::new("no-preview");
+        let path = dir.0.join("notes.kritzel");
+        save(&sample_document(), None, &path).unwrap();
+        assert_eq!(read_preview(&path), None);
+        assert_eq!(read_preview(&dir.0.join("missing.kritzel")), None);
+    }
+
+    #[test]
+    fn pages_without_paper_are_blank() {
+        #[derive(Serialize)]
+        struct OldPage {
+            width: f32,
+            height: f32,
+            strokes: Vec<FileStroke>,
+        }
+        #[derive(Serialize)]
+        struct OldDocument {
+            version: u32,
+            pages: Vec<OldPage>,
+        }
+        let old = OldDocument {
+            version: 1,
+            pages: vec![OldPage {
+                width: 100.0,
+                height: 100.0,
+                strokes: Vec::new(),
+            }],
+        };
+        let document = parse_document(&cbor(&old)).unwrap();
+        assert_eq!(document.pages()[0].paper, Paper::Blank);
+    }
+
+    /// A small random number generator (xorshift), so the mutation tests
+    /// below are the same on every run and need no extra crate.
+    struct Random(u64);
+
+    impl Random {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, limit: usize) -> usize {
+            (self.next() % limit.max(1) as u64) as usize
+        }
+    }
+
+    /// `bytes` with a few random changes: bytes overwritten, removed or
+    /// inserted, or the end cut off.
+    fn mutate(bytes: &[u8], random: &mut Random) -> Vec<u8> {
+        let mut bytes = bytes.to_vec();
+        for _ in 0..1 + random.below(4) {
+            let position = random.below(bytes.len());
+            match random.below(4) {
+                0 => {
+                    if let Some(byte) = bytes.get_mut(position) {
+                        *byte = random.next() as u8;
+                    }
+                }
+                1 if !bytes.is_empty() => {
+                    bytes.remove(position);
+                }
+                2 => bytes.insert(position, random.next() as u8),
+                _ => bytes.truncate(position),
+            }
+        }
+        bytes
+    }
+
+    /// Thousands of randomly broken notebooks must give an error, never a
+    /// crash. This is a cheap stand-in for real fuzzing (roadmap E4.4),
+    /// run with every `cargo test`.
+    #[test]
+    fn broken_files_never_crash_the_reader() {
+        let dir = TestDir::new("mutations");
+        let path = dir.0.join("notes.kritzel");
+        save(&sample_document(), Some(b"preview"), &path).unwrap();
+        let file = fs::read(&path).unwrap();
+        let mut cbor_bytes = Vec::new();
+        ciborium::into_writer(&to_file(&sample_document()), &mut cbor_bytes).unwrap();
+
+        let mut random = Random(0x4b72_6974_7a65_6c21);
+        for _ in 0..20_000 {
+            let _ = load_from(io::Cursor::new(mutate(&file, &mut random)));
+            let _ = parse_document(&mutate(&cbor_bytes, &mut random));
+        }
+    }
+
+    #[test]
+    fn attached_pdfs_are_saved_and_opened() {
+        let dir = TestDir::new("pdfs");
+        let path = dir.0.join("slides.kritzel");
+        let mut page = Page::new(PageSize::A4);
+        page.background = Some(Background { pdf: 0, page: 2 });
+        let pdf: Arc<[u8]> = Arc::from(&b"%PDF-1.7 pretend"[..]);
+        let document = Document::from_parts(vec![page], vec![pdf]).unwrap();
+
+        save(&document, None, &path).unwrap();
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded.pages(), document.pages());
+        assert_eq!(loaded.pdfs(), document.pdfs());
+    }
+
+    #[test]
+    fn missing_pdf_is_damaged() {
+        let mut file = to_file(&sample_document());
+        file.pages[0].background = Some((0, 0));
+        let result = from_file(parse(&cbor(&file)).unwrap(), Vec::new());
+        assert!(matches!(result, Err(LoadError::Damaged(_))));
+    }
+
+    #[test]
+    fn invalid_text_boxes_are_damaged() {
+        let mut file = to_file(&sample_document());
+        file.pages[1].texts[0].width = 0.0;
+        assert!(matches!(
+            parse_document(&cbor(&file)),
+            Err(LoadError::Damaged(_))
+        ));
+    }
+}

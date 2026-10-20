@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Kritzel app icon: a page with a handwritten stroke and a pen.
+     Copyright 2026 The Kritzel contributors, licensed under GPL-3.0-or-later. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- The page, slightly raised from its shadow. -->
+  <rect x="20" y="14" width="88" height="104" rx="8" fill="#deddda"/>
+  <rect x="20" y="10" width="88" height="104" rx="8" fill="#ffffff"/>
+  <!-- Ruled lines. -->
+  <g stroke="#c0cbd8" stroke-width="2" stroke-linecap="round">
+    <line x1="32" y1="36" x2="96" y2="36"/>
+    <line x1="32" y1="52" x2="96" y2="52"/>
+    <line x1="32" y1="68" x2="96" y2="68"/>
+    <line x1="32" y1="84" x2="96" y2="84"/>
+  </g>
+  <!-- A handwritten loop, thicker where the pen pressed harder. -->
+  <path d="M 34 62 C 40 44, 50 44, 52 56 C 54 68, 44 70, 46 60 C 48 50, 62 46, 66 58 C 68 64, 70 66, 76 60"
+        fill="none" stroke="#1c71d8" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- The pen. -->
+  <g transform="rotate(40 92 74)">
+    <rect x="86" y="30" width="12" height="56" rx="3" fill="#3d3846"/>
+    <rect x="86" y="30" width="12" height="10" rx="3" fill="#62a0ea"/>
+    <path d="M 86 86 L 98 86 L 92 100 Z" fill="#f6d32d"/>
+    <path d="M 90.3 96 L 93.7 96 L 92 100 Z" fill="#3d3846"/>
+  </g>
+</svg>

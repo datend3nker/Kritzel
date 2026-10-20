@@ -1,0 +1,368 @@
+//! Ink logic of Kritzel: how strokes look and behave. The stroke data itself
+//! is part of the document model in `kritzel-core`.
+//!
+//! Like every crate except `app-gtk`, this one knows nothing about GTK or the
+//! platform. Coordinates are plain numbers; which unit they use is up to the
+//! caller.
+
+use kritzel_core::{Brush, Stroke, StrokePoint};
+
+/// Share of the full stroke width that is left at zero pressure.
+///
+/// Without a minimum, a very light touch would draw an invisible line.
+/// The value is a first guess for the pen spike and still has to be tuned on
+/// real devices.
+const MIN_WIDTH_FACTOR: f32 = 0.3;
+
+/// Width of `stroke` at the given pressure.
+///
+/// A pen stroke grows linearly from `MIN_WIDTH_FACTOR * stroke.width` at no
+/// pressure to the full width at full pressure; pressure outside 0.0..=1.0
+/// is clamped. A highlighter, like a real marker, is always full width.
+pub fn width_at(stroke: &Stroke, pressure: f32) -> f32 {
+    if stroke.brush == Brush::Highlighter {
+        return stroke.width;
+    }
+    let pressure = pressure.clamp(0.0, 1.0);
+    stroke.width * (MIN_WIDTH_FACTOR + (1.0 - MIN_WIDTH_FACTOR) * pressure)
+}
+
+/// Longest piece of a smoothed curve, in the units of the points. Short
+/// enough that the pieces look like a curve at the largest zoom.
+const MAX_CURVE_STEP: f32 = 1.5;
+
+/// Most pieces one curve between two samples is split into, so a very fast
+/// stroke does not cost too much to draw.
+const MAX_CURVE_PIECES: usize = 32;
+
+/// Points along a smooth curve from `from` to `to`, both included.
+///
+/// The curve is a Catmull-Rom spline: it passes through every sample and
+/// bends according to the neighbors `before` and `after`. At the start or
+/// end of a stroke, pass `from` as `before` or `to` as `after`. Pressure
+/// and time change evenly along the curve.
+///
+/// The samples themselves stay as the pen delivered them; only drawing uses
+/// the curve, so smoothing adds no delay and loses no data.
+pub fn curve(
+    before: StrokePoint,
+    from: StrokePoint,
+    to: StrokePoint,
+    after: StrokePoint,
+) -> Vec<StrokePoint> {
+    let length = ((to.x - from.x).powi(2) + (to.y - from.y).powi(2)).sqrt();
+    let pieces = ((length / MAX_CURVE_STEP).ceil() as usize).clamp(1, MAX_CURVE_PIECES);
+    (0..=pieces)
+        .map(|step| {
+            let t = step as f32 / pieces as f32;
+            StrokePoint {
+                x: catmull_rom(before.x, from.x, to.x, after.x, t),
+                y: catmull_rom(before.y, from.y, to.y, after.y, t),
+                pressure: from.pressure + (to.pressure - from.pressure) * t,
+                time_ms: from.time_ms
+                    + ((to.time_ms.saturating_sub(from.time_ms)) as f32 * t).round() as u32,
+            }
+        })
+        .collect()
+}
+
+/// One coordinate of a uniform Catmull-Rom spline between `p1` (t = 0) and
+/// `p2` (t = 1).
+fn catmull_rom(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    0.5 * (2.0 * p1
+        + (p2 - p0) * t
+        + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+        + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3)
+}
+
+/// Whether a circle at (`x`, `y`) with `radius` touches the line of
+/// `stroke`, including the line's width. Used by the eraser.
+pub fn hits(stroke: &Stroke, x: f32, y: f32, radius: f32) -> bool {
+    let touches = |a: StrokePoint, b: StrokePoint| {
+        let half_width = width_at(stroke, (a.pressure + b.pressure) / 2.0) / 2.0;
+        distance_to_segment(x, y, a, b) <= radius + half_width
+    };
+    match stroke.points.as_slice() {
+        [] => false,
+        [only] => touches(*only, *only),
+        points => points.windows(2).any(|pair| touches(pair[0], pair[1])),
+    }
+}
+
+/// Distance from (`x`, `y`) to the straight line between `a` and `b`.
+fn distance_to_segment(x: f32, y: f32, a: StrokePoint, b: StrokePoint) -> f32 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let length_squared = dx * dx + dy * dy;
+    // How far along the segment the closest point lies, from 0.0 at `a` to
+    // 1.0 at `b`. A segment of length zero is just the point `a`.
+    let t = if length_squared == 0.0 {
+        0.0
+    } else {
+        (((x - a.x) * dx + (y - a.y) * dy) / length_squared).clamp(0.0, 1.0)
+    };
+    let (closest_x, closest_y) = (a.x + t * dx, a.y + t * dy);
+    ((x - closest_x).powi(2) + (y - closest_y).powi(2)).sqrt()
+}
+
+/// Whether a lasso drawn as the closed loop `lasso` captures `stroke`:
+/// more than half of the stroke's points lie inside the loop. A loosely
+/// drawn lasso then still catches a word, while a stroke that only crosses
+/// the loop stays out.
+pub fn lasso_captures(stroke: &Stroke, lasso: &[(f32, f32)]) -> bool {
+    let inside = stroke
+        .points
+        .iter()
+        .filter(|point| contains(lasso, point.x, point.y))
+        .count();
+    !stroke.points.is_empty() && inside * 2 > stroke.points.len()
+}
+
+/// Whether (`x`, `y`) lies inside the closed loop `polygon`.
+///
+/// Counts how often a ray from the point to the right crosses the loop;
+/// an odd count means inside. Works for loops that cross themselves too.
+fn contains(polygon: &[(f32, f32)], x: f32, y: f32) -> bool {
+    let mut inside = false;
+    let mut previous = match polygon.last() {
+        Some(&point) => point,
+        None => return false,
+    };
+    for &(px, py) in polygon {
+        let (qx, qy) = previous;
+        if (py > y) != (qy > y) && x < (qx - px) * (y - py) / (qy - py) + px {
+            inside = !inside;
+        }
+        previous = (px, py);
+    }
+    inside
+}
+
+/// A rectangle on the page, in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bounds {
+    pub min_x: f32,
+    pub min_y: f32,
+    pub max_x: f32,
+    pub max_y: f32,
+}
+
+impl Bounds {
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        (self.min_x..=self.max_x).contains(&x) && (self.min_y..=self.max_y).contains(&y)
+    }
+}
+
+/// The smallest rectangle around the lines of `strokes`, including their
+/// width, or `None` if there are no points.
+pub fn bounds<'a>(strokes: impl IntoIterator<Item = &'a Stroke>) -> Option<Bounds> {
+    let mut result: Option<Bounds> = None;
+    for stroke in strokes {
+        let half_width = stroke.width / 2.0;
+        for point in &stroke.points {
+            let around = Bounds {
+                min_x: point.x - half_width,
+                min_y: point.y - half_width,
+                max_x: point.x + half_width,
+                max_y: point.y + half_width,
+            };
+            result = Some(match result {
+                None => around,
+                Some(bounds) => Bounds {
+                    min_x: bounds.min_x.min(around.min_x),
+                    min_y: bounds.min_y.min(around.min_y),
+                    max_x: bounds.max_x.max(around.max_x),
+                    max_y: bounds.max_y.max(around.max_y),
+                },
+            });
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kritzel_core::Color;
+
+    #[test]
+    fn full_pressure_gives_full_width() {
+        let stroke = Stroke::new(4.0, Color::BLACK);
+        assert_eq!(width_at(&stroke, 1.0), 4.0);
+    }
+
+    #[test]
+    fn harder_pressure_gives_wider_line() {
+        let stroke = Stroke::new(4.0, Color::BLACK);
+        assert!(width_at(&stroke, 0.8) > width_at(&stroke, 0.2));
+    }
+
+    #[test]
+    fn no_pressure_still_gives_visible_line() {
+        let stroke = Stroke::new(4.0, Color::BLACK);
+        assert_eq!(width_at(&stroke, 0.0), 4.0 * MIN_WIDTH_FACTOR);
+    }
+
+    #[test]
+    fn pressure_out_of_range_is_clamped() {
+        let stroke = Stroke::new(4.0, Color::BLACK);
+        assert_eq!(width_at(&stroke, 1.5), width_at(&stroke, 1.0));
+        assert_eq!(width_at(&stroke, -0.5), width_at(&stroke, 0.0));
+    }
+
+    /// A horizontal stroke from (0, 0) to (10, 0), 2 wide at full pressure.
+    fn line() -> Stroke {
+        let mut stroke = Stroke::new(2.0, Color::BLACK);
+        for x in [0.0, 10.0] {
+            stroke.push(StrokePoint {
+                x,
+                y: 0.0,
+                pressure: 1.0,
+                time_ms: 0,
+            });
+        }
+        stroke
+    }
+
+    #[test]
+    fn eraser_on_the_line_hits() {
+        assert!(hits(&line(), 5.0, 0.0, 0.5));
+    }
+
+    #[test]
+    fn line_width_counts() {
+        // 1.0 is half the line width, 0.5 the eraser radius.
+        assert!(hits(&line(), 5.0, 1.4, 0.5));
+        assert!(!hits(&line(), 5.0, 1.6, 0.5));
+    }
+
+    #[test]
+    fn beyond_the_end_is_measured_to_the_end_point() {
+        assert!(hits(&line(), 11.0, 0.0, 0.5));
+        assert!(!hits(&line(), 12.0, 0.0, 0.5));
+    }
+
+    #[test]
+    fn single_point_stroke_can_be_hit() {
+        let mut stroke = Stroke::new(2.0, Color::BLACK);
+        stroke.push(StrokePoint {
+            x: 3.0,
+            y: 3.0,
+            pressure: 1.0,
+            time_ms: 0,
+        });
+        assert!(hits(&stroke, 3.0, 4.0, 0.5));
+        assert!(!hits(&stroke, 3.0, 5.0, 0.5));
+    }
+
+    #[test]
+    fn empty_stroke_is_never_hit() {
+        assert!(!hits(&Stroke::new(2.0, Color::BLACK), 0.0, 0.0, 10.0));
+    }
+
+    #[test]
+    fn highlighter_ignores_pressure() {
+        let mut stroke = Stroke::new(10.0, Color::BLACK);
+        stroke.brush = Brush::Highlighter;
+        assert_eq!(width_at(&stroke, 0.1), 10.0);
+    }
+
+    fn at(x: f32, y: f32) -> StrokePoint {
+        StrokePoint {
+            x,
+            y,
+            pressure: 0.5,
+            time_ms: 0,
+        }
+    }
+
+    #[test]
+    fn curve_starts_and_ends_at_the_samples() {
+        let points = curve(at(0.0, 0.0), at(10.0, 0.0), at(20.0, 10.0), at(30.0, 10.0));
+        assert_eq!(points.first(), Some(&at(10.0, 0.0)));
+        assert_eq!(points.last(), Some(&at(20.0, 10.0)));
+    }
+
+    #[test]
+    fn curve_on_a_straight_line_stays_straight() {
+        let points = curve(at(0.0, 0.0), at(10.0, 0.0), at(20.0, 0.0), at(30.0, 0.0));
+        assert!(points.iter().all(|point| point.y == 0.0));
+    }
+
+    #[test]
+    fn curve_bends_towards_its_neighbors() {
+        // Going up and coming back down: the middle of the curve between
+        // the two upper samples lies above them, not on the straight chord.
+        let points = curve(at(0.0, 0.0), at(10.0, 10.0), at(20.0, 10.0), at(30.0, 0.0));
+        let middle = points[points.len() / 2];
+        assert!(middle.y > 10.0);
+    }
+
+    #[test]
+    fn long_curves_are_split_into_short_pieces() {
+        let points = curve(at(0.0, 0.0), at(0.0, 0.0), at(15.0, 0.0), at(15.0, 0.0));
+        assert_eq!(points.len(), 11);
+    }
+
+    #[test]
+    fn pressure_changes_evenly() {
+        let mut to = at(3.0, 0.0);
+        to.pressure = 1.0;
+        let mut from = at(0.0, 0.0);
+        from.pressure = 0.0;
+        let points = curve(from, from, to, to);
+        assert_eq!(points[1].pressure, 0.5);
+    }
+
+    /// A square lasso from (0, 0) to (10, 10).
+    const SQUARE: [(f32, f32); 4] = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+
+    fn stroke_through(points: &[(f32, f32)]) -> Stroke {
+        let mut stroke = Stroke::new(2.0, Color::BLACK);
+        for &(x, y) in points {
+            stroke.push(at(x, y));
+        }
+        stroke
+    }
+
+    #[test]
+    fn lasso_captures_a_stroke_inside() {
+        let stroke = stroke_through(&[(2.0, 2.0), (5.0, 5.0), (8.0, 3.0)]);
+        assert!(lasso_captures(&stroke, &SQUARE));
+    }
+
+    #[test]
+    fn lasso_captures_a_stroke_mostly_inside() {
+        let stroke = stroke_through(&[(2.0, 2.0), (5.0, 5.0), (12.0, 5.0)]);
+        assert!(lasso_captures(&stroke, &SQUARE));
+    }
+
+    #[test]
+    fn lasso_leaves_a_stroke_mostly_outside() {
+        let stroke = stroke_through(&[(5.0, 5.0), (15.0, 5.0), (20.0, 5.0)]);
+        assert!(!lasso_captures(&stroke, &SQUARE));
+    }
+
+    #[test]
+    fn bounds_include_the_line_width() {
+        let stroke = stroke_through(&[(2.0, 3.0), (8.0, 5.0)]);
+        let bounds = bounds([&stroke]).unwrap();
+        assert_eq!(
+            bounds,
+            Bounds {
+                min_x: 1.0,
+                min_y: 2.0,
+                max_x: 9.0,
+                max_y: 6.0
+            }
+        );
+        assert!(bounds.contains(5.0, 4.0));
+        assert!(!bounds.contains(10.0, 4.0));
+    }
+
+    #[test]
+    fn no_strokes_have_no_bounds() {
+        assert_eq!(bounds([]), None);
+    }
+}
