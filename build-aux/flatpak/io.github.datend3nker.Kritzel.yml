@@ -35,6 +35,20 @@ build-options:
     CARGO_HOME: /run/build/kritzel/cargo
 
 modules:
+  # Spell checking in text boxes. GtkSourceView is part of the GNOME
+  # runtime, libspelling is not. Assumption, not built yet: the runtime
+  # also has enchant, which libspelling needs.
+  - name: libspelling
+    buildsystem: meson
+    config-opts:
+      - -Ddocs=false
+      - -Dintrospection=disabled
+      - -Dvapi=false
+    sources:
+      - type: git
+        url: https://gitlab.gnome.org/GNOME/libspelling.git
+        tag: "0.4.10"
+
   - name: kritzel
     buildsystem: simple
     build-options:

@@ -46,10 +46,6 @@ const MAX_PDFS: u32 = 256;
 /// Longest text of a text box that is read, in bytes.
 const MAX_TEXT_LENGTH: usize = 1024 * 1024;
 
-/// Largest page side accepted, in points: the largest a PDF page may be
-/// (about 5 m), so every imported PDF page fits.
-const MAX_PAGE_SIDE: f32 = 14_400.0;
-
 /// Why a file could not be opened.
 #[derive(Debug)]
 pub enum LoadError {
@@ -92,6 +88,11 @@ fn damaged(reason: impl Into<String>) -> LoadError {
 #[derive(Serialize, Deserialize)]
 struct FileDocument {
     version: u32,
+    /// Counts the saves of this notebook, so its journals can tell which
+    /// state they continue (ADR 0012). Missing in files from before
+    /// journals.
+    #[serde(default)]
+    generation: u64,
     pages: Vec<FilePage>,
     /// How many PDF files are attached, stored as `pdfs/0.pdf`, `pdfs/1.pdf`
     /// and so on. Missing in files from before PDF import.
@@ -100,7 +101,7 @@ struct FileDocument {
 }
 
 #[derive(Serialize, Deserialize)]
-struct FilePage {
+pub(crate) struct FilePage {
     width: f32,
     height: f32,
     /// Missing in files from before paper existed; those are blank.
@@ -114,10 +115,17 @@ struct FilePage {
     /// Missing in files from before text boxes.
     #[serde(default)]
     texts: Vec<FileText>,
+    /// Missing in files from before endless pages; those are not endless.
+    /// Older versions of Kritzel ignore it and keep the page's size.
+    #[serde(default)]
+    endless: bool,
+    /// Missing in files from before bookmarks.
+    #[serde(default)]
+    bookmarked: bool,
 }
 
 #[derive(Serialize, Deserialize)]
-struct FileText {
+pub(crate) struct FileText {
     x: f32,
     y: f32,
     width: f32,
@@ -126,16 +134,21 @@ struct FileText {
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
-enum FilePaper {
+pub(crate) enum FilePaper {
     #[default]
     Blank,
     Lined,
     Squared,
     Dotted,
+    Cornell,
+    Planner,
+    /// A paper of a newer Kritzel, read as blank so the notes still open.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Serialize, Deserialize)]
-struct FileStroke {
+pub(crate) struct FileStroke {
     brush: FileBrush,
     color: [u8; 3],
     width: f32,
@@ -147,7 +160,7 @@ struct FileStroke {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum FileBrush {
+pub(crate) enum FileBrush {
     Pen,
     Highlighter,
 }
@@ -159,16 +172,22 @@ struct FileVersion {
     version: u32,
 }
 
-/// Saves `document` to `path`, replacing any file there. `preview` is a PNG
-/// image of the first page for the library, see `read_preview`.
+/// Saves `document` to `path`, replacing any file there. `generation`
+/// counts the saves, see `crate::journal`. `preview` is a PNG image of the
+/// first page for the library, see `read_preview`.
 ///
 /// The new content is written to a temporary file in the same folder and
 /// then renamed over the old file, so `path` always holds a complete
 /// notebook, even if Kritzel crashes while saving.
-pub fn save(document: &Document, preview: Option<&[u8]>, path: &Path) -> io::Result<()> {
+pub fn save(
+    document: &Document,
+    generation: u64,
+    preview: Option<&[u8]>,
+    path: &Path,
+) -> io::Result<()> {
     let temporary = temporary_path(path);
-    let result =
-        write_file(document, preview, &temporary).and_then(|()| fs::rename(&temporary, path));
+    let result = write_file(document, generation, preview, &temporary)
+        .and_then(|()| fs::rename(&temporary, path));
     if result.is_err() {
         // Best effort: the error that matters is the one being returned.
         let _ = fs::remove_file(&temporary);
@@ -182,7 +201,12 @@ fn temporary_path(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{name}.saving"))
 }
 
-fn write_file(document: &Document, preview: Option<&[u8]>, path: &Path) -> io::Result<()> {
+fn write_file(
+    document: &Document,
+    generation: u64,
+    preview: Option<&[u8]>,
+    path: &Path,
+) -> io::Result<()> {
     let mut zip = ZipWriter::new(File::create(path)?);
     // The type comes first and uncompressed, so it can be read without
     // unpacking, as in OpenDocument files.
@@ -198,7 +222,7 @@ fn write_file(document: &Document, preview: Option<&[u8]>, path: &Path) -> io::R
         SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
     )
     .map_err(io::Error::other)?;
-    ciborium::into_writer(&to_file(document), &mut zip).map_err(io::Error::other)?;
+    ciborium::into_writer(&to_file(document, generation), &mut zip).map_err(io::Error::other)?;
 
     // PDF files are compressed inside already. Note that every save writes
     // them again, which takes time for large files.
@@ -248,11 +272,18 @@ pub fn read_preview(path: &Path) -> Option<Vec<u8>> {
 
 /// Opens the notebook at `path`.
 pub fn load(path: &Path) -> Result<Document, LoadError> {
+    load_with_generation(path).map(|(document, _)| document)
+}
+
+/// Reads the notebook at `path` and the generation it was saved with. Its
+/// journals are left alone; `crate::journal::open` replays them.
+pub fn load_with_generation(path: &Path) -> Result<(Document, u64), LoadError> {
     load_from(File::open(path)?)
 }
 
-/// Reads a notebook from `file`, the content of a `.kritzel` file.
-fn load_from(file: impl Read + io::Seek) -> Result<Document, LoadError> {
+/// Reads a notebook and its generation from `file`, the content of a
+/// `.kritzel` file.
+fn load_from(file: impl Read + io::Seek) -> Result<(Document, u64), LoadError> {
     let mut zip = ZipArchive::new(file).map_err(|_| LoadError::NotANotebook)?;
 
     let mut mimetype = String::new();
@@ -273,7 +304,8 @@ fn load_from(file: impl Read + io::Seek) -> Result<Document, LoadError> {
     let pdfs = (0..file.pdfs as usize)
         .map(|index| read_entry(&mut zip, &pdf_entry(index), MAX_PDF_SIZE).map(Arc::from))
         .collect::<Result<_, _>>()?;
-    from_file(file, pdfs)
+    let generation = file.generation;
+    Ok((from_file(file, pdfs)?, generation))
 }
 
 /// The name of the ZIP entry of the attached PDF at `index`.
@@ -320,43 +352,51 @@ fn parse(bytes: &[u8]) -> Result<FileDocument, LoadError> {
     ciborium::from_reader(bytes).map_err(|error| damaged(error.to_string()))
 }
 
-fn to_file(document: &Document) -> FileDocument {
-    let pages = document
-        .pages()
-        .iter()
-        .map(|page| FilePage {
-            width: page.size.width,
-            height: page.size.height,
-            paper: match page.paper {
-                Paper::Blank => FilePaper::Blank,
-                Paper::Lined => FilePaper::Lined,
-                Paper::Squared => FilePaper::Squared,
-                Paper::Dotted => FilePaper::Dotted,
-            },
-            background: page
-                .background
-                .map(|background| (background.pdf as u32, background.page as u32)),
-            strokes: page.strokes.iter().map(stroke_to_file).collect(),
-            texts: page
-                .texts
-                .iter()
-                .map(|text| FileText {
-                    x: text.x,
-                    y: text.y,
-                    width: text.width,
-                    markdown: text.markdown.clone(),
-                })
-                .collect(),
-        })
-        .collect();
+fn to_file(document: &Document, generation: u64) -> FileDocument {
     FileDocument {
         version: FORMAT_VERSION,
-        pages,
+        generation,
+        pages: document.pages().iter().map(page_to_file).collect(),
         pdfs: document.pdfs().len() as u32,
     }
 }
 
-fn stroke_to_file(stroke: &Stroke) -> FileStroke {
+pub(crate) fn page_to_file(page: &Page) -> FilePage {
+    FilePage {
+        width: page.size.width,
+        height: page.size.height,
+        paper: paper_to_file(page.paper),
+        background: page
+            .background
+            .map(|background| (background.pdf as u32, background.page as u32)),
+        strokes: page.strokes.iter().map(stroke_to_file).collect(),
+        texts: page.texts.iter().map(text_to_file).collect(),
+        endless: page.endless,
+        bookmarked: page.bookmarked,
+    }
+}
+
+pub(crate) fn paper_to_file(paper: Paper) -> FilePaper {
+    match paper {
+        Paper::Blank => FilePaper::Blank,
+        Paper::Lined => FilePaper::Lined,
+        Paper::Squared => FilePaper::Squared,
+        Paper::Dotted => FilePaper::Dotted,
+        Paper::Cornell => FilePaper::Cornell,
+        Paper::Planner => FilePaper::Planner,
+    }
+}
+
+pub(crate) fn text_to_file(text: &TextBox) -> FileText {
+    FileText {
+        x: text.x,
+        y: text.y,
+        width: text.width,
+        markdown: text.markdown.clone(),
+    }
+}
+
+pub(crate) fn stroke_to_file(stroke: &Stroke) -> FileStroke {
     FileStroke {
         brush: match stroke.brush {
             Brush::Pen => FileBrush::Pen,
@@ -376,57 +416,84 @@ fn stroke_to_file(stroke: &Stroke) -> FileStroke {
 /// Checks the file content and turns it into a document, with the attached
 /// PDF files in `pdfs`.
 fn from_file(file: FileDocument, pdfs: Vec<Arc<[u8]>>) -> Result<Document, LoadError> {
-    let mut pages = Vec::with_capacity(file.pages.len());
-    for (number, file_page) in file.pages.into_iter().enumerate() {
-        let size = PageSize {
-            width: file_page.width,
-            height: file_page.height,
-        };
-        let valid_side = |side: f32| side.is_finite() && side > 0.0 && side <= MAX_PAGE_SIDE;
-        if !valid_side(size.width) || !valid_side(size.height) {
-            return Err(damaged(format!("page {number} has an invalid size")));
-        }
-        let mut page = Page::new(size);
-        page.paper = match file_page.paper {
-            FilePaper::Blank => Paper::Blank,
-            FilePaper::Lined => Paper::Lined,
-            FilePaper::Squared => Paper::Squared,
-            FilePaper::Dotted => Paper::Dotted,
-        };
-        page.background = file_page.background.map(|(pdf, page)| Background {
-            pdf: pdf as usize,
-            page: page as usize,
-        });
-        for file_text in file_page.texts {
-            let valid = file_text.x.is_finite()
-                && file_text.y.is_finite()
-                && file_text.width.is_finite()
-                && file_text.width > 0.0
-                && file_text.markdown.len() <= MAX_TEXT_LENGTH;
-            if !valid {
-                return Err(damaged(format!("page {number} has an invalid text box")));
-            }
-            page.texts.push(TextBox {
-                x: file_text.x,
-                y: file_text.y,
-                width: file_text.width,
-                markdown: file_text.markdown,
-            });
-        }
-        for file_stroke in file_page.strokes {
-            page.strokes
-                .push(stroke_from_file(file_stroke).ok_or_else(|| {
-                    damaged(format!("page {number} has a stroke with invalid values"))
-                })?);
-        }
-        pages.push(page);
-    }
+    let pages = file
+        .pages
+        .into_iter()
+        .enumerate()
+        .map(|(number, page)| {
+            page_from_file(page).ok_or_else(|| damaged(format!("page {number} is invalid")))
+        })
+        .collect::<Result<_, _>>()?;
     Document::from_parts(pages, pdfs)
         .ok_or_else(|| damaged("no pages, or a page shows a PDF that is missing"))
 }
 
+/// The page, or `None` if its size, a text box or a stroke is invalid.
+/// Whether its PDF background exists is up to the document.
+pub(crate) fn page_from_file(file_page: FilePage) -> Option<Page> {
+    let size = PageSize {
+        width: file_page.width,
+        height: file_page.height,
+    };
+    if !is_valid_page_size(size) {
+        return None;
+    }
+    let mut page = Page::new(size);
+    page.endless = file_page.endless;
+    page.bookmarked = file_page.bookmarked;
+    page.paper = paper_from_file(file_page.paper);
+    page.background = file_page.background.map(|(pdf, page)| Background {
+        pdf: pdf as usize,
+        page: page as usize,
+    });
+    page.texts = file_page
+        .texts
+        .into_iter()
+        .map(text_from_file)
+        .collect::<Option<_>>()?;
+    page.strokes = file_page
+        .strokes
+        .into_iter()
+        .map(stroke_from_file)
+        .collect::<Option<_>>()?;
+    Some(page)
+}
+
+/// Whether both sides are positive numbers up to the largest page side.
+pub(crate) fn is_valid_page_size(size: PageSize) -> bool {
+    let valid_side = |side: f32| side.is_finite() && side > 0.0 && side <= PageSize::MAX_SIDE;
+    valid_side(size.width) && valid_side(size.height)
+}
+
+pub(crate) fn paper_from_file(paper: FilePaper) -> Paper {
+    match paper {
+        FilePaper::Blank => Paper::Blank,
+        FilePaper::Lined => Paper::Lined,
+        FilePaper::Squared => Paper::Squared,
+        FilePaper::Dotted => Paper::Dotted,
+        FilePaper::Cornell => Paper::Cornell,
+        FilePaper::Planner => Paper::Planner,
+        FilePaper::Unknown => Paper::Blank,
+    }
+}
+
+/// The text box, or `None` if a number is not usable or the text too long.
+pub(crate) fn text_from_file(file: FileText) -> Option<TextBox> {
+    let valid = file.x.is_finite()
+        && file.y.is_finite()
+        && file.width.is_finite()
+        && file.width > 0.0
+        && file.markdown.len() <= MAX_TEXT_LENGTH;
+    valid.then_some(TextBox {
+        x: file.x,
+        y: file.y,
+        width: file.width,
+        markdown: file.markdown,
+    })
+}
+
 /// The stroke, or `None` if a number is not finite or out of range.
-fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
+pub(crate) fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
     if !file.width.is_finite() || file.width < 0.0 {
         return None;
     }
@@ -495,7 +562,7 @@ mod tests {
         let dir = TestDir::new("roundtrip");
         let path = dir.0.join("notes.kritzel");
         let document = sample_document();
-        save(&document, Some(b"not really a PNG"), &path).unwrap();
+        save(&document, 0, Some(b"not really a PNG"), &path).unwrap();
         assert_eq!(
             read_preview(&path).as_deref(),
             Some(&b"not really a PNG"[..])
@@ -509,8 +576,8 @@ mod tests {
     fn saving_replaces_the_old_file_and_leaves_nothing_behind() {
         let dir = TestDir::new("replace");
         let path = dir.0.join("notes.kritzel");
-        save(&Document::new(PageSize::A4), None, &path).unwrap();
-        save(&sample_document(), None, &path).unwrap();
+        save(&Document::new(PageSize::A4), 0, None, &path).unwrap();
+        save(&sample_document(), 0, None, &path).unwrap();
         assert_eq!(load(&path).unwrap().pages().len(), 2);
         let names: Vec<_> = fs::read_dir(&dir.0)
             .unwrap()
@@ -543,6 +610,7 @@ mod tests {
     fn document_without_pages_is_damaged() {
         let bytes = cbor(&FileDocument {
             version: 1,
+            generation: 0,
             pages: Vec::new(),
             pdfs: 0,
         });
@@ -551,14 +619,14 @@ mod tests {
 
     #[test]
     fn invalid_numbers_are_damaged() {
-        let mut file = to_file(&sample_document());
+        let mut file = to_file(&sample_document(), 0);
         file.pages[0].strokes[0].points[1].0 = f32::NAN;
         assert!(matches!(
             parse_document(&cbor(&file)),
             Err(LoadError::Damaged(_))
         ));
 
-        let mut file = to_file(&sample_document());
+        let mut file = to_file(&sample_document(), 0);
         file.pages[0].width = -1.0;
         assert!(matches!(
             parse_document(&cbor(&file)),
@@ -591,7 +659,7 @@ mod tests {
     fn notebook_without_preview_has_none() {
         let dir = TestDir::new("no-preview");
         let path = dir.0.join("notes.kritzel");
-        save(&sample_document(), None, &path).unwrap();
+        save(&sample_document(), 0, None, &path).unwrap();
         assert_eq!(read_preview(&path), None);
         assert_eq!(read_preview(&dir.0.join("missing.kritzel")), None);
     }
@@ -667,10 +735,10 @@ mod tests {
     fn broken_files_never_crash_the_reader() {
         let dir = TestDir::new("mutations");
         let path = dir.0.join("notes.kritzel");
-        save(&sample_document(), Some(b"preview"), &path).unwrap();
+        save(&sample_document(), 0, Some(b"preview"), &path).unwrap();
         let file = fs::read(&path).unwrap();
         let mut cbor_bytes = Vec::new();
-        ciborium::into_writer(&to_file(&sample_document()), &mut cbor_bytes).unwrap();
+        ciborium::into_writer(&to_file(&sample_document(), 0), &mut cbor_bytes).unwrap();
 
         let mut random = Random(0x4b72_6974_7a65_6c21);
         for _ in 0..20_000 {
@@ -688,15 +756,45 @@ mod tests {
         let pdf: Arc<[u8]> = Arc::from(&b"%PDF-1.7 pretend"[..]);
         let document = Document::from_parts(vec![page], vec![pdf]).unwrap();
 
-        save(&document, None, &path).unwrap();
+        save(&document, 0, None, &path).unwrap();
         let loaded = load(&path).unwrap();
         assert_eq!(loaded.pages(), document.pages());
         assert_eq!(loaded.pdfs(), document.pdfs());
     }
 
     #[test]
+    fn unknown_papers_open_as_blank() {
+        let mut value = ciborium::Value::serialized(&to_file(&sample_document(), 0)).unwrap();
+        // Change the paper of the first page to one from the future.
+        if let ciborium::Value::Map(fields) = &mut value
+            && let Some((_, ciborium::Value::Array(pages))) = fields
+                .iter_mut()
+                .find(|(key, _)| key.as_text() == Some("pages"))
+            && let ciborium::Value::Map(page) = &mut pages[0]
+            && let Some((_, paper)) = page
+                .iter_mut()
+                .find(|(key, _)| key.as_text() == Some("paper"))
+        {
+            *paper = ciborium::Value::Text("hexagons".to_owned());
+        }
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&value, &mut bytes).unwrap();
+        let document = parse_document(&bytes).unwrap();
+        assert_eq!(document.pages()[0].paper, Paper::Blank);
+    }
+
+    #[test]
+    fn endless_pages_are_saved_and_opened() {
+        let dir = TestDir::new("endless");
+        let path = dir.0.join("roll.kritzel");
+        let document = Document::with_page(PageSize::A4, Paper::Lined, true);
+        save(&document, 0, None, &path).unwrap();
+        assert!(load(&path).unwrap().pages()[0].endless);
+    }
+
+    #[test]
     fn missing_pdf_is_damaged() {
-        let mut file = to_file(&sample_document());
+        let mut file = to_file(&sample_document(), 0);
         file.pages[0].background = Some((0, 0));
         let result = from_file(parse(&cbor(&file)).unwrap(), Vec::new());
         assert!(matches!(result, Err(LoadError::Damaged(_))));
@@ -704,7 +802,7 @@ mod tests {
 
     #[test]
     fn invalid_text_boxes_are_damaged() {
-        let mut file = to_file(&sample_document());
+        let mut file = to_file(&sample_document(), 0);
         file.pages[1].texts[0].width = 0.0;
         assert!(matches!(
             parse_document(&cbor(&file)),

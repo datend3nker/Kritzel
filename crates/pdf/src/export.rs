@@ -95,14 +95,55 @@ fn draw_page(surface: &mut Surface, page: &Page, pdfs: &[Option<Embedded>]) {
     }
 }
 
-/// Draws a text box by filling its glyph outlines in black.
+/// Draws a text box by filling its glyph outlines, black or, for
+/// highlighted code, in their color.
 fn draw_text(surface: &mut Surface, text: &TextBox) {
-    use kritzel_text::PathCommand;
-
     let layout = kritzel_text::layout(&text.markdown, text.width);
     let (left, top) = (text.x, text.y);
+    if !layout.highlights.is_empty() {
+        let marker = Color::TEXT_MARKER;
+        surface.set_stroke(None);
+        surface.set_fill(Some(Fill {
+            paint: rgb::Color::new(marker.red, marker.green, marker.blue).into(),
+            ..Default::default()
+        }));
+        surface.push_blend_mode(BlendMode::Multiply);
+        for area in &layout.highlights {
+            let mut builder = PathBuilder::new();
+            if let Some(rect) =
+                krilla::geom::Rect::from_xywh(left + area.x, top + area.y, area.width, area.height)
+            {
+                builder.push_rect(rect);
+            }
+            if let Some(path) = builder.finish() {
+                surface.draw_path(&path);
+            }
+        }
+        surface.pop();
+    }
+    surface.set_stroke(None);
+    let black = (layout.outline.as_slice(), (0, 0, 0));
+    let inked = layout
+        .inked
+        .iter()
+        .map(|(ink, outline)| (outline.as_slice(), ink.rgb()));
+    for (outline, (red, green, blue)) in std::iter::once(black).chain(inked) {
+        let Some(path) = text_path(outline, left, top) else {
+            continue;
+        };
+        surface.set_fill(Some(Fill {
+            paint: rgb::Color::new(red, green, blue).into(),
+            ..Default::default()
+        }));
+        surface.draw_path(&path);
+    }
+}
+
+/// A path from text outline commands, moved to (`left`, `top`).
+fn text_path(outline: &[kritzel_text::PathCommand], left: f32, top: f32) -> Option<Path> {
+    use kritzel_text::PathCommand;
     let mut builder = PathBuilder::new();
-    for command in &layout.outline {
+    for command in outline {
         match *command {
             PathCommand::MoveTo(x, y) => builder.move_to(left + x, top + y),
             PathCommand::LineTo(x, y) => builder.line_to(left + x, top + y),
@@ -115,15 +156,7 @@ fn draw_text(surface: &mut Surface, text: &TextBox) {
             PathCommand::Close => builder.close(),
         }
     }
-    let Some(path) = builder.finish() else {
-        return;
-    };
-    surface.set_stroke(None);
-    surface.set_fill(Some(Fill {
-        paint: rgb::Color::new(0, 0, 0).into(),
-        ..Default::default()
-    }));
-    surface.draw_path(&path);
+    builder.finish()
 }
 
 /// Draws the pattern of the paper, as `kritzel_render` does on screen.
@@ -172,7 +205,7 @@ fn draw_pen_stroke(surface: &mut Surface, stroke: &Stroke) {
         return;
     }
     for index in 1..points.len() {
-        let curve = curve_to(points, index);
+        let curve = kritzel_ink::curve_to(points, index);
         for piece in curve.windows(2) {
             draw_line(surface, stroke, piece[0], piece[1]);
         }
@@ -213,23 +246,14 @@ fn draw_highlighter(surface: &mut Surface, stroke: &Stroke) {
 
 /// The smoothed curve through all points, or `None` for fewer than two.
 fn smooth_path(points: &[StrokePoint]) -> Option<Path> {
-    let first = points.first()?;
+    let smoothed = kritzel_ink::smoothed(points);
+    let (first, rest) = smoothed.split_first()?;
     let mut builder = PathBuilder::new();
     builder.move_to(first.x, first.y);
-    for index in 1..points.len() {
-        for point in &curve_to(points, index)[1..] {
-            builder.line_to(point.x, point.y);
-        }
+    for point in rest {
+        builder.line_to(point.x, point.y);
     }
     builder.finish()
-}
-
-/// The smoothed curve from the point before `index` to the one at `index`,
-/// with the same neighbors as `kritzel_render` uses.
-fn curve_to(points: &[StrokePoint], index: usize) -> Vec<StrokePoint> {
-    let before = points[index.saturating_sub(2)];
-    let after = points.get(index + 1).copied().unwrap_or(points[index]);
-    kritzel_ink::curve(before, points[index - 1], points[index], after)
 }
 
 fn color(stroke: &Stroke) -> krilla::paint::Paint {

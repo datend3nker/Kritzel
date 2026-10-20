@@ -16,6 +16,25 @@ use tiny_skia::{
     PixmapPaint, PixmapRef, Transform,
 };
 
+/// A path from text outline commands, moved to (`left`, `top`).
+fn text_path(outline: &[PathCommand], left: f32, top: f32) -> Option<tiny_skia::Path> {
+    let mut builder = PathBuilder::new();
+    for command in outline {
+        match *command {
+            PathCommand::MoveTo(x, y) => builder.move_to(left + x, top + y),
+            PathCommand::LineTo(x, y) => builder.line_to(left + x, top + y),
+            PathCommand::QuadTo(cx, cy, x, y) => {
+                builder.quad_to(left + cx, top + cy, left + x, top + y)
+            }
+            PathCommand::CurveTo(ax, ay, bx, by, x, y) => {
+                builder.cubic_to(left + ax, top + ay, left + bx, top + by, left + x, top + y)
+            }
+            PathCommand::Close => builder.close(),
+        }
+    }
+    builder.finish()
+}
+
 /// Background color of the page.
 const PAPER: Color = Color::WHITE;
 
@@ -23,9 +42,14 @@ const PAPER: Color = Color::WHITE;
 ///
 /// Strokes are given in logical units (for GTK: logical pixels). The raster
 /// multiplies them by `scale`, so lines stay sharp on HiDPI screens.
+///
+/// A raster may hold only part of a page, starting at `origin`, so a long
+/// page needs only pixels for what is in view (roadmap E19.1).
 pub struct Raster {
     pixmap: Pixmap,
     scale: f32,
+    /// The point of the page at the raster's top left corner.
+    origin: (f32, f32),
 }
 
 impl Raster {
@@ -34,9 +58,16 @@ impl Raster {
     /// Returns `None` if a side is zero, which happens while a window is
     /// still being laid out.
     pub fn new(width: u32, height: u32, scale: f32) -> Option<Self> {
+        Self::for_area(width, height, scale, (0.0, 0.0))
+    }
+
+    /// Creates a blank raster of `width` × `height` device pixels that
+    /// shows the part of a page starting at `origin`, in page units.
+    pub fn for_area(width: u32, height: u32, scale: f32, origin: (f32, f32)) -> Option<Self> {
         let mut raster = Self {
             pixmap: Pixmap::new(width, height)?,
             scale,
+            origin,
         };
         raster.clear();
         Some(raster)
@@ -55,7 +86,7 @@ impl Raster {
         let height = height_for(page.size, width);
         let mut raster = Self::new(width, height, width as f32 / page.size.width)?;
         if let Some((pixels, width, height)) = background {
-            raster.draw_background(pixels, width, height);
+            raster.draw_background(pixels, width, height, page.size);
         }
         raster.draw_paper(page.size, page.paper);
         raster.draw_strokes(&page.strokes);
@@ -91,19 +122,19 @@ impl Raster {
         self.pixmap.fill(PAPER);
     }
 
-    /// Draws an image over the whole raster, stretched to fit, for example a
-    /// rendered PDF page as background. `pixels` are premultiplied RGBA,
-    /// 4 bytes per pixel, row by row. Does nothing if they do not match
-    /// `width` × `height`. Call right after `clear`, before paper and
-    /// strokes.
-    pub fn draw_background(&mut self, pixels: &[u8], width: u32, height: u32) {
+    /// Draws an image over the whole page of `size`, stretched to fit, for
+    /// example a rendered PDF page as background. `pixels` are
+    /// premultiplied RGBA, 4 bytes per pixel, row by row. Does nothing if
+    /// they do not match `width` × `height`. Call right after `clear`,
+    /// before paper and strokes.
+    pub fn draw_background(&mut self, pixels: &[u8], width: u32, height: u32, size: PageSize) {
         let Some(image) = PixmapRef::from_bytes(pixels, width, height) else {
             return;
         };
-        let transform = Transform::from_scale(
-            self.width() as f32 / width as f32,
-            self.height() as f32 / height as f32,
-        );
+        // Image pixels to page units, then to the raster.
+        let transform =
+            Transform::from_scale(size.width / width as f32, size.height / height as f32)
+                .post_concat(self.transform());
         let paint = PixmapPaint {
             quality: FilterQuality::Bilinear,
             ..Default::default()
@@ -148,30 +179,33 @@ impl Raster {
     pub fn draw_texts(&mut self, texts: &[TextBox]) {
         let mut paint = Paint::default();
         paint.set_color(Color::BLACK);
+        let mut marker = Paint::default();
+        let PageColor { red, green, blue } = PageColor::TEXT_MARKER;
+        marker.set_color_rgba8(red, green, blue, 255);
+        marker.blend_mode = BlendMode::Multiply;
         for text in texts {
             let layout = kritzel_text::layout(&text.markdown, text.width);
-            let mut builder = PathBuilder::new();
-            for command in &layout.outline {
-                match *command {
-                    PathCommand::MoveTo(x, y) => builder.move_to(text.x + x, text.y + y),
-                    PathCommand::LineTo(x, y) => builder.line_to(text.x + x, text.y + y),
-                    PathCommand::QuadTo(cx, cy, x, y) => {
-                        builder.quad_to(text.x + cx, text.y + cy, text.x + x, text.y + y)
-                    }
-                    PathCommand::CurveTo(ax, ay, bx, by, x, y) => builder.cubic_to(
-                        text.x + ax,
-                        text.y + ay,
-                        text.x + bx,
-                        text.y + by,
-                        text.x + x,
-                        text.y + y,
-                    ),
-                    PathCommand::Close => builder.close(),
+            for area in &layout.highlights {
+                if let Some(rect) = tiny_skia::Rect::from_xywh(
+                    text.x + area.x,
+                    text.y + area.y,
+                    area.width,
+                    area.height,
+                ) {
+                    self.pixmap.fill_rect(rect, &marker, self.transform(), None);
                 }
             }
-            if let Some(path) = builder.finish() {
-                self.pixmap
-                    .fill_path(&path, &paint, FillRule::Winding, self.transform(), None);
+            let black = (layout.outline.as_slice(), (0, 0, 0));
+            let inked = layout
+                .inked
+                .iter()
+                .map(|(ink, outline)| (outline.as_slice(), ink.rgb()));
+            for (outline, (red, green, blue)) in std::iter::once(black).chain(inked) {
+                paint.set_color_rgba8(red, green, blue, 255);
+                if let Some(path) = text_path(outline, text.x, text.y) {
+                    self.pixmap
+                        .fill_path(&path, &paint, FillRule::Winding, self.transform(), None);
+                }
             }
         }
     }
@@ -235,15 +269,10 @@ impl Raster {
     /// Draws the piece of `stroke` that ends at the point at `index`, as a
     /// smooth curve through the samples (see `kritzel_ink::curve`).
     fn draw_segment(&mut self, stroke: &Stroke, index: usize) {
-        let points = &stroke.points;
-        let from = points[index - 1];
-        let to = points[index];
         // While writing, the next sample is not known yet; the curve then
         // ends straight. Drawing the page again later uses the real
         // neighbor, which may differ a tiny bit.
-        let before = points[index.saturating_sub(2)];
-        let after = points.get(index + 1).copied().unwrap_or(to);
-        let curve = kritzel_ink::curve(before, from, to, after);
+        let curve = kritzel_ink::curve_to(&stroke.points, index);
 
         let paint = paint_for(stroke);
         for piece in curve.windows(2) {
@@ -277,20 +306,14 @@ impl Raster {
     /// Draws a highlighter as one smooth path of constant width. Drawn piece
     /// by piece, the see-through pieces would darken where they overlap.
     fn draw_highlighter(&mut self, stroke: &Stroke) {
-        let points = &stroke.points;
-        let Some(first) = points.first() else {
+        let smoothed = kritzel_ink::smoothed(&stroke.points);
+        let Some((first, rest)) = smoothed.split_first() else {
             return;
         };
         let mut builder = PathBuilder::new();
         builder.move_to(first.x, first.y);
-        for index in 1..points.len() {
-            let before = points[index.saturating_sub(2)];
-            let after = points.get(index + 1).copied().unwrap_or(points[index]);
-            let curve = kritzel_ink::curve(before, points[index - 1], points[index], after);
-            // The first point of each curve is the last of the one before.
-            for point in &curve[1..] {
-                builder.line_to(point.x, point.y);
-            }
+        for point in rest {
+            builder.line_to(point.x, point.y);
         }
         let Some(path) = builder.finish() else {
             // A single point, or all points in one place.
@@ -309,7 +332,15 @@ impl Raster {
 
     /// Converts logical units to device pixels.
     fn transform(&self) -> Transform {
-        Transform::from_scale(self.scale, self.scale)
+        let (x, y) = self.origin;
+        Transform::from_row(
+            self.scale,
+            0.0,
+            0.0,
+            self.scale,
+            -x * self.scale,
+            -y * self.scale,
+        )
     }
 }
 
@@ -349,6 +380,19 @@ mod tests {
     /// Whether the pixel at (`x`, `y`) in device pixels has any ink on it.
     fn has_ink(raster: &Raster, x: u32, y: u32) -> bool {
         raster.pixmap.pixel(x, y).unwrap().red() < 255
+    }
+
+    #[test]
+    fn a_raster_of_part_of_a_page_draws_that_part() {
+        // A dot at (60, 60) on the page lands at (10, 10) in a raster of
+        // the area from (50, 50).
+        let mut stroke = Stroke::new(4.0, PageColor::BLACK);
+        stroke.push(point(60.0, 60.0, 1.0));
+        let mut raster = Raster::for_area(20, 20, 1.0, (50.0, 50.0)).unwrap();
+        raster.draw_stroke(&stroke);
+        let pixel = |x: u32, y: u32| raster.pixmap.pixel(x, y).unwrap().red();
+        assert_eq!(pixel(10, 10), 0);
+        assert_eq!(pixel(2, 2), 255);
     }
 
     #[test]
@@ -515,11 +559,15 @@ mod tests {
     }
 
     #[test]
-    fn background_is_stretched_over_the_raster() {
+    fn background_is_stretched_over_the_page() {
         // A 2 × 1 image: red on the left, blue on the right.
         let pixels = [255, 0, 0, 255, 0, 0, 255, 255];
         let mut raster = Raster::new(20, 10, 1.0).unwrap();
-        raster.draw_background(&pixels, 2, 1);
+        let page = PageSize {
+            width: 20.0,
+            height: 10.0,
+        };
+        raster.draw_background(&pixels, 2, 1, page);
         let left = raster.pixmap.pixel(2, 5).unwrap();
         let right = raster.pixmap.pixel(17, 5).unwrap();
         assert_eq!((left.red(), left.blue()), (255, 0));
@@ -529,7 +577,7 @@ mod tests {
     #[test]
     fn background_of_the_wrong_size_is_ignored() {
         let mut raster = Raster::new(4, 4, 1.0).unwrap();
-        raster.draw_background(&[0; 7], 2, 1);
+        raster.draw_background(&[0; 7], 2, 1, PageSize::A4);
         assert!(!has_ink(&raster, 1, 1));
     }
 

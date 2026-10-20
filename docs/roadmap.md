@@ -45,6 +45,7 @@ Area labels name the crate or topic: `core`, `ink`, `render`, `pdf`, `text`,
 | **M0: Foundation** | E1, E2 | Workspace builds, pen input works, rendering backend chosen |
 | **M1: Usable notebook** (v0.1) | E3, E4, E5, E6, E7 | Write notes in notebooks organized in folders, annotate PDFs, install via Flatpak |
 | **M2: Rnote and text** (v0.2) | E8, E9, E10 | Open and save `.rnote`, Markdown text boxes |
+| **M2.5: Everyday comfort** (v0.2.x) | E14, E15, E16, E17, E18, E19 | Rich Markdown, tool settings, a tidy library, preferences, shapes and templates, fast large pages |
 | **M3: Recognition** (v0.3) | E11, E12 | Formula and handwriting recognition as suggestions |
 | **Later** | E13 | Windows |
 
@@ -93,14 +94,16 @@ measurements and decisions stay.
 
 **Tickets:**
 
-- [ ] **E2.1** Read pen position, pressure, tilt and eraser in GTK4 · `feature` `app-gtk`
+- [x] **E2.1** Read pen position, pressure, tilt and eraser in GTK4 · `feature` `app-gtk`
   - Pen values are logged per event via `GdkDeviceTool` and axes.
-- [ ] **E2.2** Draw strokes with pressure-dependent width · `feature` `render`
+- [x] **E2.2** Draw strokes with pressure-dependent width · `feature` `render`
   - Harder pressure gives visibly wider strokes.
 - [ ] **E2.3** Prototype rendering with vello/wgpu and tiny-skia · `research` `render`
   - Both prototypes draw the same strokes.
 - [ ] **E2.4** Measure latency from input event to frame · `research` `render`
   - Numbers for both prototypes are recorded in the ADR.
+  - `KRITZEL_DEBUG=latency` measures it (see development.md); numbers
+    from a real tablet are still missing.
 - [ ] **E2.5** Test pen input on native Linux and WSLg · `research` `app-gtk`
   - Results per environment are documented in [development.md](development.md).
 - [ ] **E2.6** Decide the rendering backend · `research` `docs`
@@ -127,17 +130,19 @@ view described in [ui.md](ui.md#notebook).
 **Tickets:**
 
 - [ ] **E3.1** Add document model with pages, layers and stroke objects · `feature` `core`
-- [ ] **E3.2** Smooth strokes and map pressure to width · `feature` `ink`
-- [ ] **E3.3** Erase whole strokes · `feature` `ink`
-- [ ] **E3.4** Add undo and redo · `feature` `core`
-- [ ] **E3.5** Select, move and delete strokes · `feature` `ink` `app-gtk`
-- [ ] **E3.6** Add, remove and scroll through pages · `feature` `app-gtk`
-- [ ] **E3.7** Draw with the pen, scroll and zoom with fingers · `feature` `app-gtk`
+  - Pages and strokes exist; layers do not yet.
+- [x] **E3.2** Smooth strokes and map pressure to width · `feature` `ink`
+- [x] **E3.3** Erase whole strokes · `feature` `ink`
+- [x] **E3.4** Add undo and redo · `feature` `core`
+- [x] **E3.5** Select, move and delete strokes · `feature` `ink` `app-gtk`
+- [x] **E3.6** Add, remove and scroll through pages · `feature` `app-gtk`
+  - Main Menu › Delete Page removes the page in the middle of the view; undo brings it back.
+- [x] **E3.7** Draw with the pen, scroll and zoom with fingers · `feature` `app-gtk`
   - Touching the page with a hand or finger never leaves ink.
-- [ ] **E3.8** Add a highlighter that draws behind the ink · `feature` `ink`
-- [ ] **E3.9** Add a tool bar with tools, colors and widths · `feature` `app-gtk`
+- [x] **E3.8** Add a highlighter that draws behind the ink · `feature` `ink`
+- [x] **E3.9** Add a tool bar with tools, colors and widths · `feature` `app-gtk`
   - Pen, highlighter, eraser and lasso; a few color and width presets.
-- [ ] **E3.10** Show page thumbnails in a sidebar · `feature` `app-gtk`
+- [x] **E3.10** Show page thumbnails in a sidebar · `feature` `app-gtk`
   - Clicking a thumbnail scrolls to that page.
 
 ### E4: Native file format
@@ -152,11 +157,14 @@ view described in [ui.md](ui.md#notebook).
 
 **Tickets:**
 
-- [ ] **E4.1** Decide the storage format (SQLite or ZIP with CBOR) · `research` `io`
-- [ ] **E4.2** Save and open documents in the native format · `feature` `io`
-- [ ] **E4.3** Add a format version field and migration plan · `feature` `io`
-- [ ] **E4.4** Fuzz test the native format reader · `test` `io`
-- [ ] **E4.5** Recover unsaved work after a crash · `feature` `app-gtk`
+- [x] **E4.1** Decide the storage format (SQLite or ZIP with CBOR) · `research` `io`
+- [x] **E4.2** Save and open documents in the native format · `feature` `io`
+- [x] **E4.3** Add a format version field and migration plan · `feature` `io`
+- [x] **E4.4** Fuzz test the native format reader · `test` `io`
+  - A test changes saved files at random; no coverage-guided fuzzing yet.
+- [x] **E4.5** Recover unsaved work after a crash · `feature` `app-gtk`
+  - Every change goes to a journal at once; opening after a crash replays
+    it, with the undo history ([ADR 0012](decisions/0012-journal-between-saves.md)).
 
 ### E5: Library with folders and notebooks
 
@@ -175,17 +183,17 @@ GoodNotes. See [ui.md](ui.md#library) and
 
 - [ ] **E5.1** Confirm storing the library as folders and files · `research` `docs`
   - [ADR 0007](decisions/0007-library-as-folders-and-files.md) accepted.
-- [ ] **E5.2** List folders and notebooks of a library folder · `feature` `io`
+- [x] **E5.2** List folders and notebooks of a library folder · `feature` `io`
   - Sorted by name or by last change; tested without a UI.
-- [ ] **E5.3** Show the library as a grid with a folder path · `feature` `app-gtk`
+- [x] **E5.3** Show the library as a grid with a folder path · `feature` `app-gtk`
   - Opening a folder shows its content, the path leads back up.
-- [ ] **E5.4** Create a notebook with title, paper and page size · `feature` `core` `app-gtk`
-  - Paper: blank, lined, squared or dotted. Page size: A4 or Letter.
-- [ ] **E5.5** Create, rename and move folders and notebooks · `feature` `io` `app-gtk`
-- [ ] **E5.6** Move deleted folders and notebooks to the trash · `feature` `io` `app-gtk`
+- [x] **E5.4** Create a notebook with title, paper and page size · `feature` `core` `app-gtk`
+  - Paper: blank, lined, squared or dotted. Page size: A4, Letter or endless.
+- [x] **E5.5** Create, rename and move folders and notebooks · `feature` `io` `app-gtk`
+- [x] **E5.6** Move deleted folders and notebooks to the trash · `feature` `io` `app-gtk`
   - Deleted items can be restored from the system trash.
-- [ ] **E5.7** Show the first page as notebook thumbnail · `feature` `render` `app-gtk`
-- [ ] **E5.8** Update the library when files change outside Kritzel · `feature` `app-gtk`
+- [x] **E5.7** Show the first page as notebook thumbnail · `feature` `render` `app-gtk`
+- [x] **E5.8** Update the library when files change outside Kritzel · `feature` `app-gtk`
 
 ### E6: PDF annotation
 
@@ -199,12 +207,13 @@ GoodNotes. See [ui.md](ui.md#library) and
 
 **Tickets:**
 
-- [ ] **E6.1** Choose a PDF library compatible with GPL-3.0 · `research` `pdf`
+- [x] **E6.1** Choose a PDF library compatible with GPL-3.0 · `research` `pdf`
   - ADR compares pdfium, MuPDF (AGPL) and others, including licenses.
-- [ ] **E6.2** Import PDF pages as page backgrounds · `feature` `pdf`
-- [ ] **E6.3** Cache rendered PDF pages for smooth scrolling · `feature` `pdf` `render`
-- [ ] **E6.4** Export PDF with annotations · `feature` `pdf`
-- [ ] **E6.5** Fuzz test PDF import · `test` `pdf`
+- [x] **E6.2** Import PDF pages as page backgrounds · `feature` `pdf`
+- [x] **E6.3** Cache rendered PDF pages for smooth scrolling · `feature` `pdf` `render`
+- [x] **E6.4** Export PDF with annotations · `feature` `pdf`
+- [x] **E6.5** Fuzz test PDF import · `test` `pdf`
+  - A test changes PDF files at random; no coverage-guided fuzzing yet.
 
 ### E7: First release
 
@@ -217,14 +226,16 @@ GoodNotes. See [ui.md](ui.md#library) and
 
 **Tickets:**
 
-- [ ] **E7.1** Add Flatpak manifest · `task` `packaging`
-- [ ] **E7.2** Add AppStream metadata, desktop file and icon · `task` `packaging`
-- [ ] **E7.3** Add German translation · `feature` `i18n`
+- [x] **E7.1** Add Flatpak manifest · `task` `packaging`
+- [x] **E7.2** Add AppStream metadata, desktop file and icon · `task` `packaging`
+- [x] **E7.3** Add German translation · `feature` `i18n`
 - [ ] **E7.4** Prepare the repository for going public · `docs`
   - [ADR 0005](decisions/0005-license-gpl-3.0.md) reviewed, code-of-conduct
     contact filled in, private vulnerability reporting enabled (GitHub offers
     it only for public repositories) and `main` protected.
 - [ ] **E7.5** Release v0.1.0 with release notes · `task`
+- [x] **E7.6** Write a log file and offer a debug report for issues · `feature` `app-gtk`
+  - The report holds versions, system, pen tools and recent log, never note content.
 
 ---
 
@@ -243,12 +254,13 @@ GoodNotes. See [ui.md](ui.md#library) and
 
 **Tickets:**
 
-- [ ] **E8.1** Collect `.rnote` test files from several Rnote versions · `test` `io`
+- [x] **E8.1** Collect `.rnote` test files from several Rnote versions · `test` `io`
   - Includes files from `compatibility` reports whose reporters allowed it.
-- [ ] **E8.2** Detect the `.rnote` format version · `feature` `io`
-- [ ] **E8.3** Import strokes, pages and backgrounds from `.rnote` · `feature` `io`
-- [ ] **E8.4** Show a clear error for unsupported `.rnote` content · `feature` `io` `app-gtk`
-- [ ] **E8.5** Fuzz test the Rnote importer · `test` `io`
+- [x] **E8.2** Detect the `.rnote` format version · `feature` `io`
+- [x] **E8.3** Import strokes, pages and backgrounds from `.rnote` · `feature` `io`
+- [x] **E8.4** Show a clear error for unsupported `.rnote` content · `feature` `io` `app-gtk`
+- [x] **E8.5** Fuzz test the Rnote importer · `test` `io`
+  - A test changes `.rnote` files at random; no coverage-guided fuzzing yet.
 
 ### E9: Markdown text boxes
 
@@ -262,12 +274,12 @@ GoodNotes. See [ui.md](ui.md#library) and
 
 **Tickets:**
 
-- [ ] **E9.1** Choose a portable text layout library · `research` `text`
+- [x] **E9.1** Choose a portable text layout library · `research` `text`
   - ADR compares `cosmic-text` and `parley`.
-- [ ] **E9.2** Add text objects to the document model · `feature` `core` `text`
-- [ ] **E9.3** Edit text with cursor, selection and IME · `feature` `text` `app-gtk`
-- [ ] **E9.4** Render Markdown headings, emphasis, lists and code · `feature` `text`
-- [ ] **E9.5** Store text boxes in the native format and PDF export · `feature` `io` `pdf`
+- [x] **E9.2** Add text objects to the document model · `feature` `core` `text`
+- [x] **E9.3** Edit text with cursor, selection and IME · `feature` `text` `app-gtk`
+- [x] **E9.4** Render Markdown headings, emphasis, lists and code · `feature` `text`
+- [x] **E9.5** Store text boxes in the native format and PDF export · `feature` `io` `pdf`
 
 ### E10: Rnote export
 
@@ -280,9 +292,133 @@ GoodNotes. See [ui.md](ui.md#library) and
 
 **Tickets:**
 
-- [ ] **E10.1** Export documents as `.rnote` · `feature` `io`
-- [ ] **E10.2** Add Rnote round-trip tests · `test` `io`
-- [ ] **E10.3** Document what is lost when exporting to Rnote · `docs`
+- [x] **E10.1** Export documents as `.rnote` · `feature` `io`
+- [x] **E10.2** Add Rnote round-trip tests · `test` `io`
+- [x] **E10.3** Document what is lost when exporting to Rnote · `docs`
+
+---
+
+## M2.5: Everyday comfort (v0.2.x)
+
+Wishes from the first round of testing on a real device. They make daily
+use pleasant and come before recognition, which needs larger decisions.
+
+### E14: Markdown like Obsidian
+
+`epic` · `feature` · `text`
+
+**Goal:** text boxes support what people know from Obsidian.
+
+**Acceptance criteria:**
+- Obsidian's standard Markdown renders in text boxes, on screen and in the
+  PDF export.
+- Typing in a text box is spell-checked.
+
+**Tickets:**
+
+- [x] **E14.1** Check spelling while typing in a text box · `feature` `app-gtk`
+  - Needs `libspelling` and GtkSourceView 5 as new system libraries, also in
+    development.md and the Flatpak manifest; decide first.
+- [x] **E14.2** Render tables, task lists, strikethrough, footnotes and links · `feature` `text`
+  - `pulldown-cmark` parses them already; task list boxes can be ticked.
+  - Done; with the text tool, task boxes tick and web links open.
+- [x] **E14.3** Highlight code blocks by language · `feature` `text`
+  - A small tokenizer: comments, strings, numbers and common keywords.
+- [x] **E14.4** Support `==highlight==`, `[[wiki links]]` and callouts · `feature` `text`
+  - Wiki links open another notebook or page.
+  - Done; wiki links open the notebook of that name.
+- [x] **E14.5** Choose a way to typeset formulas without a browser · `research` `math`
+  - ADR compares portable Rust options with GPL-compatible licenses; also
+    used for recognized formulas (E11.4).
+- [x] **E14.6** Render `$…$` and `$$…$$` formulas · `feature` `text` `math`
+- [x] **E14.8** Preview Markdown while typing, like Obsidian · `feature` `app-gtk`
+  - Formatting shows in the text field, signs only in the cursor's line;
+    the page updates live.
+- [x] **E14.7** Check whether Mermaid diagrams can be drawn without a browser · `research` `text`
+  - Mermaid itself is JavaScript; dropping it is a valid result.
+  - Drawn with merman, see ADR 0013.
+
+### E15: Pen and tool settings
+
+`epic` · `feature` · `app-gtk` · `ink`
+
+**Goal:** every tool can be set up the way the user writes.
+
+**Acceptance criteria:**
+- Width, color and palette can be chosen freely per tool and are kept.
+
+**Tickets:**
+
+- [x] **E15.1** Choose the pen width with a slider and preview · `feature` `app-gtk`
+- [x] **E15.2** Pick custom colors with a color chooser · `feature` `app-gtk`
+- [x] **E15.3** Give each tool its own palette and remember the last choice · `feature` `app-gtk`
+- [x] **E15.4** Choose what the pen's side button does · `feature` `app-gtk`
+  - Nothing or erase; a menu could follow.
+- [ ] **E15.5** Store pen tilt per point and shape strokes with it · `feature` `core` `ink`
+  - Only after testing that tilt arrives from the tablet (E2.1).
+- [x] **E15.6** Ship own icons for pen, highlighter, eraser, lasso and text · `task` `app-gtk`
+  - Icon themes such as Breeze lack some of the icons used now.
+
+### E16: A tidy library
+
+`epic` · `feature` · `app-gtk` · `io`
+
+**Goal:** many notebooks, for example a whole degree, stay easy to find.
+
+**Acceptance criteria:**
+- Notebooks can be found by folder tree, favorites and tags.
+
+**Tickets:**
+
+- [x] **E16.1** Show the folders as a tree in a sidebar · `feature` `app-gtk`
+  - Like the folders of a degree: semester, course, notebook. Can be hidden.
+- [x] **E16.2** Duplicate, export and show in the file manager from the menu · `feature` `app-gtk`
+- [x] **E16.3** Mark notebooks as favorites and pin them to the top · `feature` `app-gtk`
+- [ ] **E16.4** Add colors and tags to notebooks and filter by them · `feature` `io` `app-gtk`
+  - Stored in Kritzel's settings for now, like favorites; colors are open.
+- [x] **E16.5** Bookmark pages and list the bookmarks in the sidebar · `feature` `core` `app-gtk`
+
+### E17: Preferences
+
+`epic` · `feature` · `app-gtk`
+
+**Goal:** choices that are not part of a notebook have one place.
+
+**Tickets:**
+
+- [x] **E17.1** Add a preferences dialog · `feature` `app-gtk`
+- [x] **E17.2** Choose where the library is · `feature` `app-gtk`
+  - Today it is always `Kritzel` in the documents folder.
+- [x] **E17.3** Choose the default paper and page size of new notebooks · `feature` `app-gtk`
+- [x] **E17.4** Choose whether fingers may write · `feature` `app-gtk`
+
+### E18: Shapes and templates
+
+`epic` · `feature` · `ink` · `app-gtk`
+
+**Goal:** ready-made elements save drawing the same things by hand.
+
+**Tickets:**
+
+- [x] **E18.1** Decide which ready-made elements come first · `research` `docs`
+  - Shapes (line, arrow, rectangle, circle, axes), stamps, or page templates
+    (Cornell, planner, table).
+- [x] **E18.2** Add a shape tool · `feature` `ink` `app-gtk`
+- [x] **E18.3** Add page templates to new notebooks and pages · `feature` `core` `app-gtk`
+
+### E19: Fast large pages
+
+`epic` · `feature` · `render` · `app-gtk`
+
+**Goal:** endless pages and high zoom stay as fast as an A4 page.
+
+**Tickets:**
+
+- [x] **E19.1** Draw pages in tiles and only the visible ones · `feature` `render` `app-gtk`
+  - Each page draws only the part in view and a screen around it, again
+    after scrolling; pages far away hold no pixels. PDF backgrounds are
+    still rendered for the whole page.
+- [x] **E19.2** Grow an endless page while scrolling down · `feature` `app-gtk`
 
 ---
 
@@ -322,6 +458,38 @@ GoodNotes. See [ui.md](ui.md#library) and
 - [ ] **E12.2** Recognize handwritten text as a suggestion layer · `feature` `recognition`
 - [ ] **E12.3** Search in handwritten notes · `feature` `app-gtk`
 
+**Plan (draft, not yet an ADR):**
+
+- **Fully free and local.** Inference code, model weights and training data
+  must all be under free licenses compatible with GPL-3.0. Recognition runs
+  on the device, never in a cloud service. A model is out if any of the
+  three is unclear.
+- **Offline recognition first.** "Offline" means recognizing a rendered
+  image of the ink; "online" means recognizing the stroke sequence with
+  timestamps. Online would use the timestamps Kritzel already stores, but
+  the common training data (IAM-OnDB) is licensed for non-commercial use
+  only, so free online models are doubtful (not verified). Strokes stay
+  stored, so an online model can be added later.
+- **Pipeline:**
+  1. `ink` groups strokes into words and lines by distance and writing time.
+  2. `render` rasterizes a line as a grayscale image at the model's height.
+  3. `recognition` runs the model through ONNX on a background thread,
+     after a pause in writing, and caches results by a hash of the stroke
+     group. It shares the ONNX setup with E11.2. Runtime candidates:
+     `tract` (pure Rust, unsure it supports every operator) and `ort`
+     (onnxruntime, native library).
+  4. Results are a suggestion layer: text and confidence per stroke group,
+     stored in the notebook as derived data together with the model version,
+     so they can be dropped and recomputed.
+- **Search (E12.3)** reads this index. **Converting (E12.2)** turns strokes
+  into a text box only when the user accepts, as one undoable change.
+- **Models are not in the repository.** They are downloaded on request or
+  shipped as a Flatpak extension.
+- **E12.1 starts with a spike:** export line images from real German notes
+  and compare 2–3 candidates by character error rate. Candidates to check
+  (licenses of weights and data not verified): TrOCR (MIT code), Kraken
+  (Apache-2.0), PyLaia (MIT).
+
 ---
 
 ## Later
@@ -342,6 +510,25 @@ tablets may follow; the iPad is out of scope while Kritzel is GPL-licensed.
 - [ ] **E13.1** Build and package Kritzel for Windows · `task` `packaging`
 - [ ] **E13.2** Test pen input via Windows Ink · `research` `app-gtk`
 - [ ] **E13.3** Add Windows to CI · `task` `ci`
+
+**Plan (draft):**
+
+- **One codebase.** Windows uses the same GTK frontend as Linux, no second
+  frontend and no fork. Platform differences stay in a few small, commented
+  places in `app-gtk`, such as the location of translations.
+- **CI first (E13.3).** A Windows job builds and runs the tests with GTK
+  from MSYS2 (UCRT64) and the GNU Rust toolchain. Every pull request then
+  shows when code stops working on Windows.
+- **Packaging (E13.1).** Bundle the executable with the GTK libraries from
+  MSYS2 in the usual `bin/`, `lib/`, `share/` layout and wrap it in a free
+  installer with Inno Setup: `build-aux/windows/bundle.sh` and
+  `kritzel.iss`, built by CI. The release build sets `KRITZEL_LOCALEDIR`
+  to `../share/locale`.
+- **Pen input (E13.2).** GTK 4 reads pens through Windows Ink or Wintab
+  (not verified). Test on a real device: pressure, eraser, side buttons,
+  palm rejection, latency with the debug tool.
+- **To check on Windows:** moving to the trash, watching library folders,
+  fonts for text boxes and diagrams.
 
 ---
 

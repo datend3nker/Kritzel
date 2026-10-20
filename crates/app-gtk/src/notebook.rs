@@ -1,9 +1,10 @@
 //! The notebook view: the pages of one document, one below the other, with
 //! a header bar above them that holds the pen tools.
 //!
-//! A notebook is a file in the library and is saved automatically: shortly
-//! after a change, when the user leaves it and when the window closes.
-//! There is no save button.
+//! A notebook is a file in the library and is saved automatically. Every
+//! change goes to the notebook's journal at once (ADR 0012). The whole file
+//! is written in the background now and then (see `saving`), and when the
+//! user leaves the notebook or the window closes. There is no save button.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -18,6 +19,7 @@ use kritzel_core::{Changed, Document};
 
 use crate::canvas::Canvas;
 use crate::debug;
+use crate::saving::{Snapshot, Written};
 use crate::sidebar;
 use crate::toolbar::{self, Pen, Tool};
 
@@ -26,15 +28,28 @@ const PAGE_GAP: i32 = 24;
 
 /// Width of the preview stored in the notebook file, in pixels. Twice the
 /// size shown in the library, so it stays sharp on HiDPI screens.
-const FILE_PREVIEW_WIDTH: u32 = 2 * crate::library::PREVIEW_WIDTH as u32;
+pub const FILE_PREVIEW_WIDTH: u32 = 2 * crate::library::PREVIEW_WIDTH as u32;
 
-/// How long after a change the notebook is saved. Changes in between are
-/// saved together, so writing does not save after every stroke.
-const SAVE_DELAY: Duration = Duration::from_secs(1);
+/// How long after a change the whole notebook is saved. The journal holds
+/// the changes until then; changes in between are saved together.
+const SAVE_DELAY: Duration = Duration::from_secs(30);
+
+/// How long after a change the notebook is saved when the journal cannot
+/// be written, so changes are on disk soon anyway.
+const SAVE_DELAY_WITHOUT_JOURNAL: Duration = Duration::from_secs(1);
 
 thread_local! {
     /// Every open notebook, to save them all when the window closes.
     static OPEN_NOTEBOOKS: RefCell<Vec<Weak<Notebook>>> = RefCell::default();
+}
+
+/// Whether the notebook at `path` is open in a view.
+pub fn is_open(path: &std::path::Path) -> bool {
+    OPEN_NOTEBOOKS.with_borrow(|open| {
+        open.iter()
+            .filter_map(Weak::upgrade)
+            .any(|notebook| notebook.path == path)
+    })
 }
 
 /// Saves every open notebook that has unsaved changes. Called when the
@@ -47,9 +62,10 @@ pub fn save_all() {
     }
 }
 
-/// Smallest and largest zoom. The upper limit keeps memory in check: every
-/// page holds a pixel buffer of its full size on screen (about 32 MB for A4
-/// at zoom 2 on a HiDPI screen) until `render` gets a tile cache.
+/// Smallest and largest zoom. Ink is drawn only for the part of a page in
+/// view, but a PDF background is still rendered for the whole page (about
+/// 32 MB for A4 at zoom 2 on a HiDPI screen); the upper limit keeps that in
+/// check.
 const MIN_ZOOM: f64 = 0.5;
 const MAX_ZOOM: f64 = 2.0;
 
@@ -61,11 +77,17 @@ const ZOOM_STEP: f64 = 1.1;
 pub struct Notebook {
     pub document: RefCell<Document>,
     pub tool: Cell<Tool>,
+    /// What the shape tool draws.
+    pub shape: Cell<kritzel_ink::Shape>,
     pub pen: Cell<Pen>,
+    /// What the highlighter draws with.
+    pub highlighter: Cell<Pen>,
     /// Logical pixels per point on the page.
     pub zoom: Cell<f64>,
     /// Shows the latest pen sample, if the debug overlay is on.
     pub debug_overlay: Option<gtk::Label>,
+    /// Measures how long new ink takes to show, if that debug tool is on.
+    pub latency: Option<Rc<debug::LatencyMeter>>,
     /// The actions `notebook.undo` and `notebook.redo`. They are only
     /// enabled while there is something to undo or redo.
     undo_action: gio::SimpleAction,
@@ -73,6 +95,9 @@ pub struct Notebook {
     /// The action `notebook.delete-selection`, enabled while strokes are
     /// selected.
     delete_action: gio::SimpleAction,
+    /// The action `notebook.delete-page`, enabled while there is more than
+    /// one page.
+    delete_page_action: gio::SimpleAction,
     /// The page that holds the lasso selection. Only one page has a
     /// selection at a time.
     selection_owner: RefCell<Option<glib::WeakRef<Canvas>>>,
@@ -87,6 +112,19 @@ pub struct Notebook {
     unsaved: Cell<bool>,
     /// The pending delayed save, if one is scheduled.
     save_timer: RefCell<Option<glib::SourceId>>,
+    /// Generation of the latest snapshot taken for saving, see `saving`.
+    /// The journal continues it.
+    save_version: Cell<u64>,
+    /// The journal of steps since the latest snapshot. Started at the
+    /// first change after it.
+    journal: RefCell<Option<kritzel_io::journal::Journal>>,
+    /// Whether writing the journal failed; then the notebook is saved
+    /// sooner instead.
+    journal_failed: Cell<bool>,
+    /// The version last written to the file, shared with save threads.
+    written: Written,
+    /// Whether a save is running in the background.
+    saving_in_background: Cell<bool>,
     /// Where to tell the user that saving failed. Weak, because the window
     /// holds the pages, which hold the notebook.
     toasts: glib::WeakRef<adw::ToastOverlay>,
@@ -104,8 +142,8 @@ impl Drop for Notebook {
         if let Some(timer) = self.save_timer.take() {
             timer.remove();
         }
-        if self.unsaved.get()
-            && let Err(error) = save_with_preview(&self.document.borrow(), &self.pdfs, &self.path)
+        if (self.unsaved.get() || self.saving_in_background.get())
+            && let Err(error) = self.snapshot().write()
         {
             glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
         }
@@ -120,12 +158,38 @@ impl Notebook {
             let document = self.document.borrow();
             self.undo_action.set_enabled(document.can_undo());
             self.redo_action.set_enabled(document.can_redo());
+            self.delete_page_action
+                .set_enabled(document.pages().len() > 1);
         }
         for listener in self.listeners.borrow().iter() {
             listener(changed);
         }
         self.unsaved.set(true);
+        self.write_journal();
         self.schedule_save();
+    }
+
+    /// Appends the steps since the last call to the journal.
+    fn write_journal(&self) {
+        let steps = self.document.borrow_mut().take_steps();
+        if steps.is_empty() || self.journal_failed.get() {
+            return;
+        }
+        let mut journal = self.journal.borrow_mut();
+        let result = match &mut *journal {
+            Some(journal) => journal.append(&steps),
+            None => kritzel_io::journal::Journal::create(&self.path, self.save_version.get())
+                .and_then(|created| journal.insert(created).append(&steps)),
+        };
+        if let Err(error) = result {
+            glib::g_warning!(
+                "kritzel",
+                "Could not write the journal of {}, saving more often instead: {error}",
+                self.path.display()
+            );
+            self.journal_failed.set(true);
+            *journal = None;
+        }
     }
 
     /// The attached PDF at `index`, if it could be read.
@@ -138,43 +202,102 @@ impl Notebook {
         &self.pdfs
     }
 
-    /// Saves after `SAVE_DELAY`, unless a save is already scheduled.
+    /// Saves in the background after `SAVE_DELAY`, unless a save is
+    /// already scheduled.
     fn schedule_save(&self) {
         if self.save_timer.borrow().is_some() {
             return;
         }
+        let delay = if self.journal_failed.get() {
+            SAVE_DELAY_WITHOUT_JOURNAL
+        } else {
+            SAVE_DELAY
+        };
         let weak = self.weak_self.clone();
-        let timer = glib::timeout_add_local_once(SAVE_DELAY, move || {
+        let timer = glib::timeout_add_local_once(delay, move || {
             if let Some(notebook) = weak.upgrade() {
                 // The timer has fired and is gone; forget its ID before
                 // saving, so saving does not try to cancel it.
                 notebook.save_timer.take();
-                notebook.save_now();
+                notebook.save_in_background();
             }
         });
         self.save_timer.replace(Some(timer));
     }
 
-    /// Saves the notebook now if it has unsaved changes. If that fails, the
-    /// user is told, and the changes stay marked as unsaved.
+    /// The current state for saving, as the next generation. The journal
+    /// so far ends here; the next change starts one for the new generation.
+    fn snapshot(&self) -> Snapshot {
+        self.write_journal();
+        self.journal.replace(None);
+        let version = self.save_version.get() + 1;
+        self.save_version.set(version);
+        Snapshot::new(
+            &self.document.borrow(),
+            &self.pdfs,
+            self.path.clone(),
+            version,
+            self.written.clone(),
+        )
+    }
+
+    /// Writes unsaved changes on another thread, so writing on the pages
+    /// goes on meanwhile. One save runs at a time; changes made during it
+    /// are saved by the next one.
+    fn save_in_background(&self) {
+        if !self.unsaved.get() {
+            return;
+        }
+        if self.saving_in_background.get() {
+            self.schedule_save();
+            return;
+        }
+        let snapshot = self.snapshot();
+        self.unsaved.set(false);
+        self.saving_in_background.set(true);
+        let weak = self.weak_self.clone();
+        glib::spawn_future_local(async move {
+            let result = gio::spawn_blocking(move || snapshot.write())
+                .await
+                .unwrap_or_else(|_| Err(std::io::Error::other("the save thread panicked")));
+            let Some(notebook) = weak.upgrade() else {
+                return;
+            };
+            notebook.saving_in_background.set(false);
+            if let Err(error) = result {
+                notebook.save_failed(&error);
+            }
+        });
+    }
+
+    /// Saves the notebook now if it has unsaved changes, and waits until
+    /// it is written. For leaving the notebook and closing the window.
     pub fn save_now(&self) {
         if let Some(timer) = self.save_timer.take() {
             timer.remove();
         }
-        if !self.unsaved.get() {
+        // A save still running in the background may not finish before
+        // the app quits, so its state is written again here. The versions
+        // make sure the background save cannot overwrite it afterwards.
+        if !self.unsaved.get() && !self.saving_in_background.get() {
             return;
         }
-        match save_with_preview(&self.document.borrow(), &self.pdfs, &self.path) {
-            Ok(()) => self.unsaved.set(false),
-            Err(error) => {
-                glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
-                if let Some(toasts) = self.toasts.upgrade() {
-                    // Translators: {name} is the name of a notebook.
-                    let message = gettext("Could not save “{name}”")
-                        .replace("{name}", &file_title(&self.path));
-                    toasts.add_toast(adw::Toast::new(&message));
-                }
-            }
+        self.unsaved.set(false);
+        if let Err(error) = self.snapshot().write() {
+            self.save_failed(&error);
+        }
+    }
+
+    /// Tells the user that saving failed, and keeps the changes marked as
+    /// unsaved so the next change tries again.
+    fn save_failed(&self, error: &std::io::Error) {
+        glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
+        self.unsaved.set(true);
+        if let Some(toasts) = self.toasts.upgrade() {
+            // Translators: {name} is the name of a notebook.
+            let message =
+                gettext("Could not save “{name}”").replace("{name}", &file_title(&self.path));
+            toasts.add_toast(adw::Toast::new(&message));
         }
     }
 
@@ -217,16 +340,16 @@ impl Notebook {
 }
 
 /// Saves `document` to `path`, with a preview of its first page for the
-/// library. `pdfs` are the document's attached PDFs, as read by the
-/// notebook, for a first page with a PDF background.
+/// library, and waits until it is written. `pdfs` are the document's
+/// attached PDFs, as read by the notebook, for a first page with a PDF
+/// background.
 pub fn save_with_preview(
     document: &Document,
     pdfs: &[Option<kritzel_pdf::PdfFile>],
     path: &std::path::Path,
 ) -> std::io::Result<()> {
-    let preview =
-        draw_page(document, pdfs, 0, FILE_PREVIEW_WIDTH).map(|raster| raster.encode_png());
-    kritzel_io::native::save(document, preview.as_deref(), path)
+    // A new file: its first generation.
+    Snapshot::new(document, pdfs, path.to_path_buf(), 1, Written::default()).write()
 }
 
 /// The page at `index` drawn `width` pixels wide, including its PDF
@@ -264,9 +387,18 @@ pub fn file_title(path: &std::path::Path) -> String {
         .into_owned()
 }
 
-/// Builds the view for `document`, which is saved to `path`. Problems with
+/// Builds the view for `document`, which is saved to `path` and is at
+/// `generation` (see `kritzel_io::journal`). `recovered` says the document
+/// holds changes from a journal that are not in the file yet. Problems with
 /// saving are shown in `toasts`.
-pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw::ToolbarView {
+pub fn new(
+    mut document: Document,
+    path: PathBuf,
+    generation: u64,
+    recovered: bool,
+    toasts: &adw::ToastOverlay,
+) -> adw::ToolbarView {
+    document.record_steps();
     let pdfs = document
         .pdfs()
         .iter()
@@ -285,18 +417,27 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
     let notebook = Rc::new_cyclic(|weak_self| Notebook {
         document: RefCell::new(document),
         tool: Cell::new(Tool::Pen),
-        pen: Cell::new(Pen::DEFAULT),
+        shape: Cell::new(kritzel_ink::Shape::Line),
+        pen: Cell::new(Pen::from(crate::settings::get().pen)),
+        highlighter: Cell::new(Pen::from(crate::settings::get().highlighter)),
         zoom: Cell::new(1.0),
         debug_overlay: debug::options().overlay.then(debug::new_overlay_label),
+        latency: debug::options().latency.then(debug::LatencyMeter::new),
         undo_action: gio::SimpleAction::new("undo", None),
         redo_action: gio::SimpleAction::new("redo", None),
         delete_action: gio::SimpleAction::new("delete-selection", None),
+        delete_page_action: gio::SimpleAction::new("delete-page", None),
         selection_owner: RefCell::default(),
         listeners: RefCell::default(),
         pdfs,
         path,
-        unsaved: Cell::new(false),
+        unsaved: Cell::new(recovered),
         save_timer: RefCell::default(),
+        save_version: Cell::new(generation),
+        journal: RefCell::default(),
+        journal_failed: Cell::new(false),
+        written: Written::default(),
+        saving_in_background: Cell::new(false),
         toasts: toasts.downgrade(),
         weak_self: weak_self.clone(),
     });
@@ -307,6 +448,9 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
     notebook.undo_action.set_enabled(false);
     notebook.redo_action.set_enabled(false);
     notebook.delete_action.set_enabled(false);
+    notebook
+        .delete_page_action
+        .set_enabled(notebook.document.borrow().pages().len() > 1);
 
     let pages = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -329,8 +473,7 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
         let pages = pages.clone();
         move |_| {
             let index = notebook.document.borrow_mut().add_page();
-            pages.append(&Canvas::new(notebook.clone(), index));
-            notebook.changed(Changed::PageAdded(index));
+            show_change(&notebook, &pages, Some(Changed::PageAdded(index)));
         }
     });
 
@@ -354,40 +497,58 @@ pub fn new(document: Document, path: PathBuf, toasts: &adw::ToastOverlay) -> adw
         Some(&gettext("Export as PDF…")),
         Some("notebook.export-pdf"),
     );
+    main_menu.append(
+        Some(&gettext("Export as Rnote File…")),
+        Some("notebook.export-rnote"),
+    );
+    main_menu.append(
+        Some(&gettext("Bookmark Page")),
+        Some("notebook.bookmark-page"),
+    );
+    main_menu.append(Some(&gettext("Delete Page")), Some("notebook.delete-page"));
+    main_menu.append_section(None, &crate::app_menu_section());
     header_bar.pack_end(
         &gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
             .tooltip_text(gettext("Main Menu"))
             .menu_model(&main_menu)
+            .primary(true)
             .build(),
     );
     header_bar.pack_end(&add_page);
 
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header_bar);
-    add_actions(&notebook, &pages, &view);
     let scrolled = gtk::ScrolledWindow::builder()
         .child(&pages)
         .css_classes(["notebook-desk"])
         .build();
+    add_actions(&notebook, &pages, &scrolled, &view);
     add_zoom_controllers(&notebook, &pages, &scrolled);
     // Pages with a PDF background render it when they come into view.
+    // An endless last page grows when scrolling comes near its end.
     scrolled.vadjustment().connect_value_changed({
         let pages = pages.clone();
+        let notebook = notebook.clone();
+        let scrolled = scrolled.clone();
         move |_| {
-            let mut child = pages.first_child();
-            while let Some(widget) = child {
-                if let Some(canvas) = widget.downcast_ref::<Canvas>() {
-                    canvas.refresh_background();
-                }
-                child = widget.next_sibling();
-            }
+            make_room_at_end(&notebook, &pages, &scrolled);
+            update_pages_in_view(&pages);
         }
+    });
+    // Zoomed in, pages also scroll sideways.
+    scrolled.hadjustment().connect_value_changed({
+        let pages = pages.clone();
+        move |_| update_pages_in_view(&pages)
     });
     let content = gtk::Overlay::builder().child(&scrolled).build();
     content.add_overlay(&selection_bar(&notebook));
     if let Some(label) = &notebook.debug_overlay {
         content.add_overlay(label);
+    }
+    if let Some(latency) = &notebook.latency {
+        content.add_overlay(latency.label());
+        latency.attach(&content);
     }
 
     let page_list = sidebar::new(&notebook, {
@@ -460,7 +621,50 @@ fn history_button(icon_name: &str, label: &str, action: &str) -> gtk::Button {
 
 /// Connects the notebook's actions (undo, redo, delete, export) to the
 /// document and the pages, and adds their keyboard shortcuts to `view`.
-fn add_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::ToolbarView) {
+fn add_actions(
+    notebook: &Rc<Notebook>,
+    pages: &gtk::Box,
+    scrolled: &gtk::ScrolledWindow,
+    view: &adw::ToolbarView,
+) {
+    notebook.delete_page_action.connect_activate({
+        let notebook = notebook.clone();
+        let pages = pages.clone();
+        let scrolled = scrolled.clone();
+        move |_, _| {
+            let index = current_page(&pages, &scrolled);
+            // The selection would point at strokes of another page after.
+            notebook.clear_selection();
+            if notebook.document.borrow_mut().remove_page(index) {
+                show_change(&notebook, &pages, Some(Changed::PageRemoved(index)));
+                offer_undo(&notebook, &gettext("Page deleted"));
+            }
+        }
+    });
+    let bookmark = gio::SimpleAction::new("bookmark-page", None);
+    bookmark.connect_activate({
+        let notebook = notebook.clone();
+        let pages = pages.clone();
+        let scrolled = scrolled.clone();
+        move |_, _| {
+            let index = current_page(&pages, &scrolled);
+            let bookmarked = !notebook.document.borrow().pages()[index].bookmarked;
+            notebook
+                .document
+                .borrow_mut()
+                .set_bookmark(index, bookmarked);
+            notebook.changed(Changed::Page(index));
+            let number = (index + 1).to_string();
+            let message = if bookmarked {
+                // Translators: {number} is a page number.
+                gettext("Page {number} bookmarked")
+            } else {
+                // Translators: {number} is a page number.
+                gettext("Bookmark of page {number} removed")
+            };
+            offer_undo(&notebook, &message.replace("{number}", &number));
+        }
+    });
     notebook.delete_action.connect_activate({
         let notebook = notebook.clone();
         move |_, _| {
@@ -497,12 +701,31 @@ fn add_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::ToolbarVie
     actions.add_action(&notebook.undo_action);
     actions.add_action(&notebook.redo_action);
     actions.add_action(&notebook.delete_action);
-    let export = gio::SimpleAction::new("export-pdf", None);
-    export.connect_activate({
-        let notebook = notebook.clone();
-        move |_, _| ask_where_to_export(&notebook)
-    });
-    actions.add_action(&export);
+    actions.add_action(&notebook.delete_page_action);
+    actions.add_action(&bookmark);
+    for (name, format) in [
+        ("export-pdf", ExportFormat::Pdf),
+        ("export-rnote", ExportFormat::Rnote),
+    ] {
+        let export = gio::SimpleAction::new(name, None);
+        export.connect_activate({
+            let notebook = notebook.clone();
+            move |_, _| {
+                let Some(toasts) = notebook.toasts.upgrade() else {
+                    return;
+                };
+                // A copy of the pages as they are when the file is chosen,
+                // without the undo history.
+                let weak = Rc::downgrade(&notebook);
+                ask_where_to_export(&toasts, &file_title(&notebook.path), format, move || {
+                    let notebook = weak.upgrade()?;
+                    let document = notebook.document.borrow();
+                    Document::from_parts(document.pages().to_vec(), document.pdfs().to_vec())
+                })
+            }
+        });
+        actions.add_action(&export);
+    }
     view.insert_action_group("notebook", Some(&actions));
 
     // Global scope: the shortcuts work wherever the focus is in the window,
@@ -524,44 +747,97 @@ fn add_actions(notebook: &Rc<Notebook>, pages: &gtk::Box, view: &adw::ToolbarVie
     view.add_controller(shortcuts);
 }
 
-/// Asks where to save the notebook as PDF, then exports it there.
-fn ask_where_to_export(notebook: &Rc<Notebook>) {
-    let Some(toasts) = notebook.toasts.upgrade() else {
-        return;
-    };
+/// A file format a notebook can be exported to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportFormat {
+    Pdf,
+    Rnote,
+}
+
+impl ExportFormat {
+    fn dialog_title(self) -> String {
+        match self {
+            ExportFormat::Pdf => gettext("Export as PDF"),
+            ExportFormat::Rnote => gettext("Export as Rnote File"),
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            ExportFormat::Pdf => "pdf",
+            ExportFormat::Rnote => "rnote",
+        }
+    }
+
+    /// The file's content. Errors are details for the log.
+    fn export(self, document: &Document) -> Result<Vec<u8>, String> {
+        match self {
+            ExportFormat::Pdf => kritzel_pdf::export(document).map_err(|error| error.0),
+            ExportFormat::Rnote => Ok(kritzel_io::rnote::export(document)),
+        }
+    }
+}
+
+/// Asks where to save the notebook, then exports it there.
+/// Asks where to save the notebook titled `title` as `format`, then
+/// exports what `document` gives at that moment there. How it went is
+/// shown in `toasts`.
+pub fn ask_where_to_export(
+    toasts: &adw::ToastOverlay,
+    title: &str,
+    format: ExportFormat,
+    document: impl Fn() -> Option<Document> + 'static,
+) {
     let window = toasts.root().and_downcast::<gtk::Window>();
     let dialog = gtk::FileDialog::builder()
-        .title(gettext("Export as PDF"))
-        .initial_name(format!("{}.pdf", file_title(&notebook.path)))
+        .title(format.dialog_title())
+        .initial_name(format!("{title}.{}", format.extension()))
         .modal(true)
         .build();
-    let notebook = notebook.clone();
+    let toasts = toasts.downgrade();
     dialog.save(window.as_ref(), None::<&gio::Cancellable>, move |result| {
         // Cancelling the dialog is an error too; there is nothing to do.
-        if let Some(target) = result.ok().and_then(|file| file.path()) {
-            export_to(&notebook, &target);
-        }
+        let (Some(target), Some(toasts), Some(document)) = (
+            result.ok().and_then(|file| file.path()),
+            toasts.upgrade(),
+            document(),
+        ) else {
+            return;
+        };
+        export_to(&document, &toasts, format, &target);
     });
 }
 
-/// Exports the notebook as PDF to `target` and tells the user how it went.
-fn export_to(notebook: &Notebook, target: &std::path::Path) {
+/// Exports `document` to `target` and tells the user how it went.
+fn export_to(
+    document: &Document,
+    toasts: &adw::ToastOverlay,
+    format: ExportFormat,
+    target: &std::path::Path,
+) {
     let name = file_title(target);
-    let result = kritzel_pdf::export(&notebook.document.borrow())
-        .map_err(|error| error.0)
+    let result = format
+        .export(document)
         .and_then(|bytes| std::fs::write(target, bytes).map_err(|error| error.to_string()));
+    // Rnote files cannot hold PDF pages, see ADR 0011.
+    let has_pdf_pages = document
+        .pages()
+        .iter()
+        .any(|page| page.background.is_some());
     let message = match result {
-        // Translators: {name} is the name of the exported PDF file.
+        Ok(()) if format == ExportFormat::Rnote && has_pdf_pages => {
+            // Translators: {name} is the name of the exported Rnote file.
+            gettext("Exported “{name}” without the PDF pages underneath")
+        }
+        // Translators: {name} is the name of the exported file.
         Ok(()) => gettext("Exported “{name}”"),
         Err(error) => {
             glib::g_warning!("kritzel", "Could not export {}: {error}", target.display());
-            // Translators: {name} is the name of the PDF file to export to.
+            // Translators: {name} is the name of the file to export to.
             gettext("Could not export “{name}”")
         }
     };
-    if let Some(toasts) = notebook.toasts.upgrade() {
-        toasts.add_toast(adw::Toast::new(&message.replace("{name}", &name)));
-    }
+    toasts.add_toast(adw::Toast::new(&message.replace("{name}", &name)));
 }
 
 /// Updates the pages after undo or redo changed the document.
@@ -575,15 +851,104 @@ fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Change
                 canvas.redraw();
             }
         }
-        Changed::PageAdded(index) => pages.append(&Canvas::new(notebook.clone(), index)),
-        // Only the last page can be added or removed.
-        Changed::PageRemoved(_) => {
-            if let Some(last) = pages.last_child() {
-                pages.remove(&last);
-            }
+        // Every canvas knows its page by index, and the pages after this
+        // one moved, so their canvases are made anew.
+        Changed::PageAdded(index) | Changed::PageRemoved(index) => {
+            rebuild_pages_from(notebook, pages, index);
         }
     }
     notebook.changed(changed);
+}
+
+/// Replaces the canvases from page `index` on with new ones for the pages
+/// the document has now.
+fn rebuild_pages_from(notebook: &Rc<Notebook>, pages: &gtk::Box, index: usize) {
+    while let Some(canvas) = canvas_at(pages, index) {
+        pages.remove(&canvas);
+    }
+    for index in index..notebook.document.borrow().pages().len() {
+        pages.append(&Canvas::new(notebook.clone(), index));
+    }
+}
+
+/// The page whose middle is closest to the middle of the visible area.
+fn current_page(pages: &gtk::Box, scrolled: &gtk::ScrolledWindow) -> usize {
+    let middle = scrolled.height() as f32 / 2.0;
+    let mut closest = (0, f32::MAX);
+    let mut index = 0;
+    let mut child = pages.first_child();
+    while let Some(widget) = child {
+        if let Some(bounds) = widget.compute_bounds(scrolled) {
+            let distance = (bounds.y() + bounds.height() / 2.0 - middle).abs();
+            if distance < closest.1 {
+                closest = (index, distance);
+            }
+        }
+        index += 1;
+        child = widget.next_sibling();
+    }
+    closest.0
+}
+
+/// Lets every page draw what came into view after scrolling: its part of
+/// the page, and its PDF background.
+fn update_pages_in_view(pages: &gtk::Box) {
+    let mut child = pages.first_child();
+    while let Some(widget) = child {
+        if let Some(canvas) = widget.downcast_ref::<Canvas>() {
+            canvas.update_area();
+            canvas.refresh_background();
+        }
+        child = widget.next_sibling();
+    }
+}
+
+/// Grows an endless last page when the bottom of the view comes within half
+/// a page of its end, so scrolling down never runs out of paper.
+fn make_room_at_end(notebook: &Notebook, pages: &gtk::Box, scrolled: &gtk::ScrolledWindow) {
+    let Some(canvas) = pages.last_child().and_downcast::<Canvas>() else {
+        return;
+    };
+    let Some(bounds) = canvas.compute_bounds(scrolled) else {
+        return;
+    };
+    let (index, endless, size) = {
+        let document = notebook.document.borrow();
+        let index = document.pages().len() - 1;
+        let page = &document.pages()[index];
+        (index, page.endless, page.size)
+    };
+    if !endless {
+        return;
+    }
+    // The lowest point in view, in points on the page.
+    let zoom = notebook.zoom.get() as f32;
+    let bottom = (scrolled.height() as f32 - bounds.y()) / zoom;
+    let half_page = size.width * std::f32::consts::FRAC_1_SQRT_2;
+    if bottom + half_page < size.height {
+        return;
+    }
+    if notebook.document.borrow_mut().make_room(index, bottom) {
+        notebook.changed(Changed::Page(index));
+        canvas.redraw();
+    }
+}
+
+/// Shows `message` with an Undo button, for changes that are easy to make
+/// by accident.
+fn offer_undo(notebook: &Notebook, message: &str) {
+    let Some(toasts) = notebook.toasts.upgrade() else {
+        return;
+    };
+    let toast = adw::Toast::builder()
+        .title(message)
+        .button_label(gettext("Undo"))
+        .build();
+    // The toasts sit outside the notebook view, so the `notebook.undo`
+    // action name would not reach it; the action is activated directly.
+    let undo = notebook.undo_action.clone();
+    toast.connect_button_clicked(move |_| undo.activate(None));
+    toasts.add_toast(toast);
 }
 
 /// Scrolls so that the page at `index` starts at the top, with the gap

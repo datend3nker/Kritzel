@@ -23,8 +23,23 @@ pub fn width_at(stroke: &Stroke, pressure: f32) -> f32 {
     if stroke.brush == Brush::Highlighter {
         return stroke.width;
     }
+    stroke.width * width_factor(pressure)
+}
+
+/// Share of its full width a pen stroke has at the given pressure, see
+/// `width_at`.
+pub fn width_factor(pressure: f32) -> f32 {
     let pressure = pressure.clamp(0.0, 1.0);
-    stroke.width * (MIN_WIDTH_FACTOR + (1.0 - MIN_WIDTH_FACTOR) * pressure)
+    MIN_WIDTH_FACTOR + (1.0 - MIN_WIDTH_FACTOR) * pressure
+}
+
+/// The pressure at which a pen stroke has `factor` of its full width: the
+/// inverse of `width_factor`. Factors below the thinnest possible width
+/// give no pressure, factors above one full pressure.
+///
+/// Used to carry widths over from apps that map pressure differently.
+pub fn pressure_for_width_factor(factor: f32) -> f32 {
+    ((factor - MIN_WIDTH_FACTOR) / (1.0 - MIN_WIDTH_FACTOR)).clamp(0.0, 1.0)
 }
 
 /// Longest piece of a smoothed curve, in the units of the points. Short
@@ -66,6 +81,26 @@ pub fn curve(
         .collect()
 }
 
+/// The smoothed curve of a stroke from the point before `index` to the one
+/// at `index`, both included. The neighbors are the points around them;
+/// the last point, whose next one is not known yet while writing, ends
+/// straight. `index` must be at least 1.
+pub fn curve_to(points: &[StrokePoint], index: usize) -> Vec<StrokePoint> {
+    let before = points[index.saturating_sub(2)];
+    let after = points.get(index + 1).copied().unwrap_or(points[index]);
+    curve(before, points[index - 1], points[index], after)
+}
+
+/// All points along the smoothed curve through `points`, as drawn.
+pub fn smoothed(points: &[StrokePoint]) -> Vec<StrokePoint> {
+    let mut smoothed: Vec<StrokePoint> = points.first().copied().into_iter().collect();
+    for index in 1..points.len() {
+        // The first point of each curve is the last of the one before.
+        smoothed.extend_from_slice(&curve_to(points, index)[1..]);
+    }
+    smoothed
+}
+
 /// One coordinate of a uniform Catmull-Rom spline between `p1` (t = 0) and
 /// `p2` (t = 1).
 fn catmull_rom(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
@@ -75,6 +110,72 @@ fn catmull_rom(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
         + (p2 - p0) * t
         + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
         + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3)
+}
+
+/// Shapes the shape tool draws, from where the pen goes down to where it
+/// is lifted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    Line,
+    Arrow,
+    /// A rectangle with `from` and `to` as opposite corners.
+    Rectangle,
+    /// An ellipse inside the rectangle from `from` to `to`.
+    Ellipse,
+}
+
+/// Longest piece of a shape's edge. Strokes are drawn as smooth curves
+/// through their points; points this close keep edges straight and corners
+/// sharp.
+const SHAPE_STEP: f32 = 1.5;
+
+/// Points the outline of an ellipse is made of.
+const ELLIPSE_POINTS: usize = 72;
+
+/// The points of one stroke that draws `shape` from `from` to `to`. An
+/// arrow runs from the shaft's start to the tip, along one side of the
+/// head and back over the tip to the other side.
+pub fn shape_points(shape: Shape, from: (f32, f32), to: (f32, f32)) -> Vec<(f32, f32)> {
+    let corners = match shape {
+        Shape::Line => vec![from, to],
+        Shape::Arrow => {
+            let length = (to.0 - from.0).hypot(to.1 - from.1);
+            let head = (length * 0.25).clamp(4.0, 16.0);
+            let angle = (from.1 - to.1).atan2(from.0 - to.0);
+            let side = |turn: f32| {
+                (
+                    to.0 + head * (angle + turn).cos(),
+                    to.1 + head * (angle + turn).sin(),
+                )
+            };
+            let spread = std::f32::consts::FRAC_PI_6;
+            vec![from, to, side(spread), to, side(-spread)]
+        }
+        Shape::Rectangle => vec![from, (to.0, from.1), to, (from.0, to.1), from],
+        Shape::Ellipse => {
+            let center = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+            let radii = ((to.0 - from.0).abs() / 2.0, (to.1 - from.1).abs() / 2.0);
+            return (0..=ELLIPSE_POINTS)
+                .map(|step| {
+                    let angle = std::f32::consts::TAU * step as f32 / ELLIPSE_POINTS as f32;
+                    (
+                        center.0 + radii.0 * angle.cos(),
+                        center.1 + radii.1 * angle.sin(),
+                    )
+                })
+                .collect();
+        }
+    };
+    let mut points = vec![corners[0]];
+    for pair in corners.windows(2) {
+        let ((ax, ay), (bx, by)) = (pair[0], pair[1]);
+        let pieces = ((bx - ax).hypot(by - ay) / SHAPE_STEP).ceil().max(1.0) as usize;
+        points.extend((1..=pieces).map(|piece| {
+            let t = piece as f32 / pieces as f32;
+            (ax + (bx - ax) * t, ay + (by - ay) * t)
+        }));
+    }
+    points
 }
 
 /// Whether a circle at (`x`, `y`) with `radius` touches the line of
@@ -202,6 +303,59 @@ mod tests {
     fn no_pressure_still_gives_visible_line() {
         let stroke = Stroke::new(4.0, Color::BLACK);
         assert_eq!(width_at(&stroke, 0.0), 4.0 * MIN_WIDTH_FACTOR);
+    }
+
+    #[test]
+    fn shapes_pass_through_their_corners() {
+        let rectangle = shape_points(Shape::Rectangle, (0.0, 0.0), (30.0, 20.0));
+        for corner in [(0.0, 0.0), (30.0, 0.0), (30.0, 20.0), (0.0, 20.0)] {
+            assert!(rectangle.contains(&corner));
+        }
+        assert_eq!(rectangle.first(), rectangle.last());
+        // Edges are split into short pieces.
+        assert!(rectangle.windows(2).all(|pair| {
+            (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1) <= SHAPE_STEP + 1e-4
+        }));
+
+        let ellipse = shape_points(Shape::Ellipse, (0.0, 0.0), (40.0, 20.0));
+        assert!(ellipse.iter().all(|&(x, y)| {
+            let (dx, dy) = ((x - 20.0) / 20.0, (y - 10.0) / 10.0);
+            (dx * dx + dy * dy - 1.0).abs() < 1e-3
+        }));
+
+        let arrow = shape_points(Shape::Arrow, (0.0, 0.0), (100.0, 0.0));
+        assert_eq!(
+            arrow.iter().filter(|&&point| point == (100.0, 0.0)).count(),
+            2
+        );
+    }
+
+    #[test]
+    fn smoothed_curve_passes_through_every_sample() {
+        let points: Vec<StrokePoint> = [(0.0, 0.0), (10.0, 5.0), (20.0, 0.0)]
+            .map(|(x, y)| StrokePoint {
+                x,
+                y,
+                pressure: 1.0,
+                time_ms: 0,
+            })
+            .to_vec();
+        let smoothed = smoothed(&points);
+        assert!(smoothed.len() > points.len());
+        for point in &points {
+            assert!(smoothed.contains(point));
+        }
+        assert!(super::smoothed(&[]).is_empty());
+    }
+
+    #[test]
+    fn width_factor_and_pressure_are_inverse() {
+        for pressure in [0.0, 0.25, 0.5, 1.0] {
+            let factor = width_factor(pressure);
+            assert!((pressure_for_width_factor(factor) - pressure).abs() < 1e-6);
+        }
+        assert_eq!(pressure_for_width_factor(0.0), 0.0);
+        assert_eq!(pressure_for_width_factor(2.0), 1.0);
     }
 
     #[test]

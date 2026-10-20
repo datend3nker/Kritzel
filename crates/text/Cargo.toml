@@ -9,6 +9,11 @@ publish.workspace = true
 [dependencies]
 # Lays out text with the system fonts and gives glyph outlines (ADR 0010).
 cosmic-text = "0.19.0"
+# Typesets formulas as SVG, read back by usvg into outlines (ADR 0013).
+latex-rust = "2.1.1"
+# Draws Mermaid diagrams as SVG; usvg turns their text into shapes (ADR 0013).
+merman = { version = "0.9.0", default-features = false, features = ["all-diagrams", "svg", "layout-cytoscape"] }
+usvg = { version = "0.48.1", default-features = false, features = ["text", "system-fonts"] }
 # Reads Markdown. The default features only add a command-line tool.
 pulldown-cmark = { version = "0.13.4", default-features = false }
 # The path type of the glyph outlines, from cosmic-text's glyph scaler.

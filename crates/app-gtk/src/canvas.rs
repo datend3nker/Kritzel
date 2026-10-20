@@ -11,7 +11,7 @@
 use std::rc::Rc;
 
 use adw::gtk;
-use adw::gtk::{gdk, glib, graphene};
+use adw::gtk::{gdk, gio, glib, graphene};
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use kritzel_core::Changed;
@@ -81,6 +81,12 @@ impl Canvas {
         self.imp().refresh_background();
     }
 
+    /// Draws the page again for the part that came into view, if the
+    /// raster does not hold it yet. Call after scrolling.
+    pub fn update_area(&self) {
+        self.imp().update_area();
+    }
+
     /// Forgets the lasso selection on this page.
     pub fn clear_selection(&self) {
         self.imp().clear_selection();
@@ -97,6 +103,26 @@ const SELECTION_COLOR: (f64, f64, f64) = (0.21, 0.52, 0.89);
 
 /// Space between the selected strokes and their frame, in logical pixels.
 const SELECTION_PADDING: f64 = 6.0;
+
+/// Radius of the round handle that moves the selection, in logical pixels.
+/// Only the handle moves it; a lasso drawn anywhere else, even inside the
+/// selection, selects anew.
+const HANDLE_RADIUS: f64 = 9.0;
+
+/// How far above the selection frame the handle sits, in logical pixels.
+const HANDLE_GAP: f64 = 14.0;
+
+/// How close to the handle the pen must come to grab it, in logical
+/// pixels. More than the radius: a pen tip is hard to place exactly.
+const HANDLE_REACH: f64 = 20.0;
+
+/// How far the pen must move on a text box with the text tool before it
+/// moves the box instead of opening it for editing, in points.
+const TEXT_DRAG_THRESHOLD: f32 = 4.0;
+
+/// Width of the strip at the right edge of a text box that changes its
+/// width instead of moving it, in points.
+const TEXT_RESIZE_STRIP: f32 = 10.0;
 
 /// The widget's internals. GTK splits a custom widget into this part, which
 /// holds the state and implements the virtual methods, and the public
@@ -123,6 +149,8 @@ mod imp {
     struct State {
         /// The stroke being written right now, if the pen is down.
         current: Option<Stroke>,
+        /// With the shape tool: where the pen went down, in points.
+        shape_start: Option<(f32, f32)>,
         /// GTK's event time of the first sample of `current`, to give every
         /// point its time since the stroke started.
         current_started_ms: u32,
@@ -142,6 +170,8 @@ mod imp {
         drag: Option<Drag>,
         /// The text box being edited, if any.
         editor: Option<TextEditor>,
+        /// While the text tool holds a text box: which one and how.
+        text_drag: Option<TextDrag>,
         /// The page's PDF background, rendered at some size; stretched to the
         /// page until it is rendered again at the current size.
         background: Option<kritzel_pdf::Image>,
@@ -150,6 +180,13 @@ mod imp {
         /// Pixels of the page with everything drawn on it. `None` until the
         /// widget has a size.
         raster: Option<Raster>,
+        /// The page size the widget last got its size for. An endless page
+        /// grows; then the widget needs a new size.
+        allocated_for: Option<PageSize>,
+        /// The part of the widget the raster holds, in logical pixels.
+        /// Only what is in view and a screen around it is drawn, so long
+        /// pages and high zoom need little memory (roadmap E19.1).
+        area: Option<graphene::Rect>,
         /// The raster as a texture GTK can show. Reset whenever the raster
         /// changes and rebuilt on the next frame.
         texture: Option<gdk::Texture>,
@@ -165,6 +202,37 @@ mod imp {
         index: Option<usize>,
         /// The text box as it was when editing started.
         text: TextBox,
+    }
+
+    /// A text box held with the text tool. Lifting the pen without moving
+    /// opens it for editing.
+    #[derive(Debug, Clone)]
+    struct TextDrag {
+        index: usize,
+        /// The box as it was when the pen came down.
+        text: TextBox,
+        /// Whether the right edge was taken, which changes the width.
+        resize: bool,
+        start: (f32, f32),
+        offset: (f32, f32),
+    }
+
+    impl TextDrag {
+        fn moved(&self) -> bool {
+            self.offset.0.hypot(self.offset.1) >= TEXT_DRAG_THRESHOLD
+        }
+
+        /// The box at its new place or width.
+        fn result(&self) -> TextBox {
+            let mut text = self.text.clone();
+            if self.resize {
+                text.width = (text.width + self.offset.0).max(MIN_TEXT_BOX_WIDTH);
+            } else {
+                text.x += self.offset.0;
+                text.y += self.offset.1;
+            }
+            text
+        }
     }
 
     #[derive(Debug, Clone, Copy)]
@@ -214,13 +282,24 @@ mod imp {
                     // touch hands it to the scrolled window around the pages.
                     // This also keeps a hand resting on a touch screen from
                     // leaving ink.
-                    if pen::is_touch(gesture) {
+                    let settings = crate::settings::get();
+                    if pen::is_touch(gesture) && !settings.fingers_write {
                         gesture.set_state(gtk::EventSequenceState::Denied);
                         return;
                     }
-                    canvas
-                        .imp()
-                        .pen_down(&PenSample::from_gesture(gesture, x, y));
+                    let mut sample = PenSample::from_gesture(gesture, x, y);
+                    // Only the pen tip and the left mouse button write. The
+                    // pen's side buttons and the right mouse button come in
+                    // as other buttons: they erase if the user chose so,
+                    // else they are handed on. Without this they drew lines.
+                    if gesture.current_button() > gdk::BUTTON_PRIMARY {
+                        if !settings.side_button_erases {
+                            gesture.set_state(gtk::EventSequenceState::Denied);
+                            return;
+                        }
+                        sample.eraser = true;
+                    }
+                    canvas.imp().pen_down(&sample);
                 }
             ));
             stylus.connect_motion(glib::clone!(
@@ -272,17 +351,8 @@ mod imp {
         fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
             self.parent_size_allocate(width, height, baseline);
 
-            let scale = self.obj().scale_factor();
-            let zoom = self.notebook().zoom.get();
-            // Points on the page to device pixels: zoom to logical pixels,
-            // then the screen's scale factor to device pixels.
-            let raster = Raster::new(
-                (width * scale) as u32,
-                (height * scale) as u32,
-                (f64::from(scale) * zoom) as f32,
-            );
-            self.state.borrow_mut().raster = raster;
-            self.redraw();
+            self.state.borrow_mut().allocated_for = Some(self.page_size());
+            self.rebuild_raster();
             self.schedule_background();
             // Popovers are placed by their parent.
             if let Some(editor) = &self.state.borrow().editor {
@@ -291,16 +361,26 @@ mod imp {
         }
 
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            // While being laid out the first time, the page may not know
+            // yet where it is in view; drawing knows, and asks for the
+            // right raster once it is done.
+            if !self.raster_covers_view() {
+                glib::idle_add_local_once(glib::clone!(
+                    #[weak(rename_to = canvas)]
+                    self.obj(),
+                    move || canvas.imp().update_area()
+                ));
+            }
             let mut state = self.state.borrow_mut();
             let state = &mut *state;
-            let Some(raster) = &state.raster else {
+            let (Some(raster), Some(area)) = (&state.raster, state.area) else {
                 return;
             };
             let texture = state.texture.get_or_insert_with(|| texture_from(raster));
+            snapshot.append_texture(texture, &area);
 
             let obj = self.obj();
             let bounds = graphene::Rect::new(0.0, 0.0, obj.width() as f32, obj.height() as f32);
-            snapshot.append_texture(texture, &bounds);
 
             // The lasso and the selection frame are part of the interface,
             // not of the page, so they are drawn by GTK on top.
@@ -330,6 +410,14 @@ mod imp {
             }
             // Drawing into a snapshot cannot fail in a way we could handle.
             let _ = cr.stroke();
+            if let Some((x, y)) = frame.map(|frame| handle_center(frame, zoom)) {
+                cr.set_dash(&[], 0.0);
+                cr.arc(x, y, HANDLE_RADIUS, 0.0, std::f64::consts::TAU);
+                let _ = cr.fill_preserve();
+                cr.set_source_rgb(1.0, 1.0, 1.0);
+                cr.set_line_width(2.0);
+                let _ = cr.stroke();
+            }
         }
     }
 
@@ -351,8 +439,15 @@ mod imp {
                 raster.clear();
                 let document = self.document().borrow();
                 let page = &document.pages()[self.page_index.get()];
+                if state.allocated_for.is_some_and(|size| size != page.size) {
+                    // The page grew. Drawing waits for the new size, which
+                    // brings a new raster and draws again.
+                    state.allocated_for = None;
+                    self.obj().queue_resize();
+                    return;
+                }
                 if let Some(image) = &state.background {
-                    raster.draw_background(&image.pixels, image.width, image.height);
+                    raster.draw_background(&image.pixels, image.width, image.height, page.size);
                 }
                 raster.draw_paper(page.size, page.paper);
                 let erased = state.erased.as_deref().unwrap_or_default();
@@ -377,7 +472,30 @@ mod imp {
                     None => Vec::new(),
                 };
                 raster.draw_strokes(kept.chain(&moved).chain(&state.current));
-                raster.draw_texts(&page.texts);
+                match (&state.text_drag, &state.editor) {
+                    (Some(drag), _) if drag.moved() => {
+                        let mut texts = page.texts.clone();
+                        texts[drag.index] = drag.result();
+                        raster.draw_texts(&texts);
+                    }
+                    // While a box is edited, it shows what is typed.
+                    (_, Some(editor)) => {
+                        let buffer = editor.view.buffer();
+                        let typed = TextBox {
+                            markdown: buffer
+                                .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                                .to_string(),
+                            ..editor.text.clone()
+                        };
+                        let mut texts = page.texts.clone();
+                        match editor.index {
+                            Some(index) => texts[index] = typed,
+                            None => texts.push(typed),
+                        }
+                        raster.draw_texts(&texts);
+                    }
+                    _ => raster.draw_texts(&page.texts),
+                }
             }
             state.texture = None;
             self.obj().queue_draw();
@@ -405,15 +523,14 @@ mod imp {
             else {
                 return;
             };
-            let Some(size) = self
-                .state
-                .borrow()
-                .raster
-                .as_ref()
-                .map(|raster| (raster.width(), raster.height()))
-            else {
+            // The whole page at the screen's resolution; the raster may hold
+            // only part of it.
+            let obj = self.obj();
+            let scale = obj.scale_factor();
+            let size = ((obj.width() * scale) as u32, (obj.height() * scale) as u32);
+            if size.0 == 0 || size.1 == 0 {
                 return;
-            };
+            }
             let current = self
                 .state
                 .borrow()
@@ -431,6 +548,82 @@ mod imp {
             let image = pdf.render_page(background.page, size.0, size.1);
             self.state.borrow_mut().background = image;
             self.redraw();
+        }
+
+        /// The part of the widget to draw: what is in view, with `margin`
+        /// logical pixels around it, within the widget. `None` if nothing of
+        /// it is near the view.
+        fn visible_area(&self, margin: f32) -> Option<graphene::Rect> {
+            let canvas = self.obj();
+            let scrolled = canvas
+                .ancestor(gtk::ScrolledWindow::static_type())
+                .and_downcast::<gtk::ScrolledWindow>()?;
+            let origin = scrolled.compute_point(&*canvas, &graphene::Point::new(0.0, 0.0))?;
+            let view = graphene::Rect::new(
+                origin.x() - margin,
+                origin.y() - margin,
+                scrolled.width() as f32 + 2.0 * margin,
+                scrolled.height() as f32 + 2.0 * margin,
+            );
+            let widget =
+                graphene::Rect::new(0.0, 0.0, canvas.width() as f32, canvas.height() as f32);
+            let area = view.intersection(&widget)?;
+            // Whole pixels, so the raster lines up with the screen.
+            let left = area.x().floor();
+            let top = area.y().floor();
+            let width = (area.x() + area.width()).ceil() - left;
+            let height = (area.y() + area.height()).ceil() - top;
+            // Less than a pixel cannot get a raster; it counts as out of view.
+            (width >= 1.0 && height >= 1.0).then(|| graphene::Rect::new(left, top, width, height))
+        }
+
+        /// Makes a raster for the part of the page in view and a screen
+        /// around it, and draws the page into it; pages far from the view
+        /// get none.
+        fn rebuild_raster(&self) {
+            let margin = self
+                .obj()
+                .ancestor(gtk::ScrolledWindow::static_type())
+                .map_or(0.0, |scrolled| scrolled.height() as f32);
+            let area = self.visible_area(margin);
+            let scale = self.obj().scale_factor();
+            let zoom = self.notebook().zoom.get();
+            // Points on the page to device pixels: zoom to logical pixels,
+            // then the screen's scale factor to device pixels.
+            let raster = area.and_then(|area| {
+                Raster::for_area(
+                    (area.width() as i32 * scale) as u32,
+                    (area.height() as i32 * scale) as u32,
+                    (f64::from(scale) * zoom) as f32,
+                    (
+                        (f64::from(area.x()) / zoom) as f32,
+                        (f64::from(area.y()) / zoom) as f32,
+                    ),
+                )
+            });
+            let mut state = self.state.borrow_mut();
+            state.area = raster.as_ref().and(area);
+            state.raster = raster;
+            state.texture = None;
+            drop(state);
+            self.redraw();
+        }
+
+        /// Whether the raster holds everything of the page in view.
+        fn raster_covers_view(&self) -> bool {
+            let held = self.state.borrow().area;
+            match (self.visible_area(0.0), held) {
+                (None, _) => true,
+                (Some(needed), Some(held)) => held.contains_rect(&needed),
+                (Some(_), None) => false,
+            }
+        }
+
+        /// See `Canvas::update_area`.
+        pub(super) fn update_area(&self) {
+            if !self.raster_covers_view() {
+                self.rebuild_raster();
+            }
         }
 
         /// Whether any part of the page is inside the visible part of the
@@ -507,12 +700,17 @@ mod imp {
                 self.text_down(sample);
                 return;
             }
+            if tool == Tool::Shape {
+                self.state.borrow_mut().shape_start = Some(self.page_point(sample));
+                self.update_shape(sample);
+                return;
+            }
             if tool == Tool::Lasso {
                 self.lasso_down(sample);
                 return;
             }
             let mut stroke = if tool == Tool::Highlighter {
-                let pen = Pen::HIGHLIGHTER;
+                let pen = self.notebook().highlighter.get();
                 let mut stroke = Stroke::new(pen.width, pen.color);
                 stroke.brush = Brush::Highlighter;
                 stroke
@@ -543,12 +741,22 @@ mod imp {
                     self.redraw();
                     return;
                 }
+                if let Some(drag) = &mut state.text_drag {
+                    drag.offset = (point.0 - drag.start.0, point.1 - drag.start.1);
+                    drop(state);
+                    self.redraw();
+                    return;
+                }
                 if let Some(lasso) = &mut state.lasso {
                     lasso.push(point);
                     drop(state);
                     self.obj().queue_draw();
                     return;
                 }
+            }
+            if self.state.borrow().shape_start.is_some() {
+                self.update_shape(sample);
+                return;
             }
             // Motion is also reported while the pen hovers; only draw while
             // a stroke is in progress.
@@ -572,6 +780,36 @@ mod imp {
             if self.lasso_up() {
                 return;
             }
+            if self.state.borrow().shape_start.is_some() {
+                self.update_shape(sample);
+                self.state.borrow_mut().shape_start = None;
+                let shape = self.state.borrow_mut().current.take();
+                // A tap without moving leaves no shape.
+                if let Some(shape) = shape.filter(|shape| {
+                    kritzel_ink::bounds([shape])
+                        .is_some_and(|b| b.max_x - b.min_x + b.max_y - b.min_y > 1.0)
+                }) {
+                    let page = self.page_index.get();
+                    self.document().borrow_mut().add_stroke(page, shape);
+                    self.notebook().changed(Changed::Page(page));
+                }
+                self.redraw();
+                return;
+            }
+            let text_drag = self.state.borrow_mut().text_drag.take();
+            if let Some(drag) = text_drag {
+                if drag.moved() {
+                    let page = self.page_index.get();
+                    self.document()
+                        .borrow_mut()
+                        .set_text(page, drag.index, drag.result());
+                    self.notebook().changed(Changed::Page(page));
+                    self.redraw();
+                } else if !self.run_text_action(&drag) {
+                    self.open_editor(Some(drag.index), drag.text);
+                }
+                return;
+            }
             if self.state.borrow().current.is_none() {
                 return;
             }
@@ -584,6 +822,79 @@ mod imp {
                 self.notebook()
                     .changed(Changed::Page(self.page_index.get()));
             }
+            if let Some(latency) = &self.notebook().latency {
+                latency.stroke_finished();
+            }
+        }
+
+        /// A tap on a task box ticks it, a tap on a web link opens it.
+        /// Returns whether the tap hit one; else it edits the text box.
+        fn run_text_action(&self, drag: &TextDrag) -> bool {
+            let text = &drag.text;
+            let action = kritzel_text::action_at(
+                &text.markdown,
+                text.width,
+                drag.start.0 - text.x,
+                drag.start.1 - text.y,
+            );
+            match action {
+                Some(kritzel_text::Action::ToggleTask { range }) => {
+                    let page = self.page_index.get();
+                    let ticked = TextBox {
+                        markdown: kritzel_text::toggle_task(&text.markdown, range),
+                        ..text.clone()
+                    };
+                    self.document()
+                        .borrow_mut()
+                        .set_text(page, drag.index, ticked);
+                    self.notebook().changed(Changed::Page(page));
+                    self.redraw();
+                    true
+                }
+                Some(kritzel_text::Action::OpenLink { url }) => {
+                    let window = self.obj().root().and_downcast::<gtk::Window>();
+                    gtk::UriLauncher::new(&url).launch(
+                        window.as_ref(),
+                        None::<&gio::Cancellable>,
+                        move |result| {
+                            if let Err(error) = result {
+                                glib::g_warning!(LOG_DOMAIN, "Could not open {url}: {error}");
+                            }
+                        },
+                    );
+                    true
+                }
+                Some(kritzel_text::Action::OpenNote { name }) => {
+                    let _ = self
+                        .obj()
+                        .activate_action("app.open-note", Some(&name.to_variant()));
+                    true
+                }
+                None => false,
+            }
+        }
+
+        /// With the shape tool: makes the shape from where the pen went
+        /// down to the sample the stroke being drawn, shown at once.
+        fn update_shape(&self, sample: &PenSample) {
+            let Some(start) = self.state.borrow().shape_start else {
+                return;
+            };
+            let end = self.page_point(sample);
+            let notebook = self.notebook();
+            let pen = notebook.pen.get();
+            let mut stroke = Stroke::new(pen.width, pen.color);
+            stroke.started_at_ms = now_ms();
+            for (x, y) in kritzel_ink::shape_points(notebook.shape.get(), start, end) {
+                stroke.push(StrokePoint {
+                    x,
+                    y,
+                    pressure: 1.0,
+                    time_ms: 0,
+                });
+            }
+            self.state.borrow_mut().current = Some(stroke);
+            self.redraw();
         }
 
         /// Sets a cursor that previews the chosen tool at the current zoom:
@@ -591,22 +902,22 @@ mod imp {
         /// eraser.
         fn update_cursor(&self) {
             let notebook = self.notebook();
-            let key = (notebook.tool.get(), notebook.pen.get(), notebook.zoom.get());
+            let tool = notebook.tool.get();
+            let pen = match tool {
+                Tool::Highlighter => notebook.highlighter.get(),
+                _ => notebook.pen.get(),
+            };
+            let key = (tool, pen, notebook.zoom.get());
             if self.state.borrow().cursor_for == Some(key) {
                 return;
             }
             let (tool, pen, zoom) = key;
             let cursor = match tool {
-                Tool::Pen => cursor::new(Shape::Dot(pen.color), f64::from(pen.width) * zoom),
-                Tool::Highlighter => {
-                    let highlighter = Pen::HIGHLIGHTER;
-                    cursor::new(
-                        Shape::Dot(highlighter.color),
-                        f64::from(highlighter.width) * zoom,
-                    )
+                Tool::Pen | Tool::Highlighter => {
+                    cursor::new(Shape::Dot(pen.color), f64::from(pen.width) * zoom)
                 }
                 Tool::Eraser => cursor::new(Shape::Ring, ERASER_RADIUS * 2.0),
-                Tool::Lasso => gdk::Cursor::from_name("crosshair", None)
+                Tool::Lasso | Tool::Shape => gdk::Cursor::from_name("crosshair", None)
                     .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
                 Tool::Text => gdk::Cursor::from_name("text", None)
                     .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
@@ -653,6 +964,18 @@ mod imp {
                     (text.x..=text.x + text.width).contains(&x)
                         && (text.y..=text.y + height).contains(&y)
                 });
+                if let Some((index, text)) = hit {
+                    // Moving the pen moves the box, or changes its width at
+                    // the right edge; lifting it at once opens the editor.
+                    self.state.borrow_mut().text_drag = Some(TextDrag {
+                        index,
+                        text: text.clone(),
+                        resize: x >= text.x + text.width - TEXT_RESIZE_STRIP,
+                        start: (x, y),
+                        offset: (0.0, 0.0),
+                    });
+                    return;
+                }
                 match hit {
                     Some((index, text)) => (Some(index), text.clone()),
                     None => {
@@ -671,31 +994,29 @@ mod imp {
         }
 
         fn open_editor(&self, index: Option<usize>, text: TextBox) {
-            let view = gtk::TextView::builder()
-                .wrap_mode(gtk::WrapMode::WordChar)
-                .monospace(true)
-                .top_margin(6)
-                .bottom_margin(6)
-                .left_margin(6)
-                .right_margin(6)
-                .build();
-            view.buffer().set_text(&text.markdown);
-            let scrolled = gtk::ScrolledWindow::builder()
-                .child(&view)
-                .min_content_width(320)
-                .min_content_height(160)
-                .build();
-
-            let canvas = self.obj();
             let zoom = self.notebook().zoom.get();
+            let editor =
+                crate::markdown_editor::new(&text.markdown, (f64::from(text.width) * zoom) as i32);
+            let view = editor.view.clone();
+            // The page shows the result while typing.
+            view.buffer().connect_changed(glib::clone!(
+                #[weak(rename_to = canvas)]
+                self.obj(),
+                move |_| canvas.imp().redraw()
+            ));
+            let canvas = self.obj();
+            // Below the text box, so the box stays in view while typing.
+            let height = kritzel_text::layout(&text.markdown, text.width)
+                .height
+                .max(kritzel_text::BODY_SIZE * 1.3);
             let popover = gtk::Popover::builder()
-                .child(&scrolled)
+                .child(&editor.widget)
                 .position(gtk::PositionType::Bottom)
                 .pointing_to(&gdk::Rectangle::new(
                     (f64::from(text.x) * zoom) as i32,
                     (f64::from(text.y) * zoom) as i32,
-                    1,
-                    1,
+                    (f64::from(text.width) * zoom) as i32,
+                    (f64::from(height) * zoom) as i32,
                 ))
                 .build();
             popover.set_parent(&*canvas);
@@ -760,16 +1081,18 @@ mod imp {
             self.redraw();
         }
 
-        /// With the lasso tool: a touch inside the selection starts dragging
-        /// it, anywhere else starts a new lasso.
+        /// With the lasso tool: a touch on the selection's handle starts
+        /// dragging it, anywhere else starts a new lasso.
         fn lasso_down(&self, sample: &PenSample) {
             let point = self.page_point(sample);
-            let inside_selection = {
+            let on_handle = {
                 let state = self.state.borrow();
+                let zoom = self.notebook().zoom.get();
                 self.selection_bounds_in(&state)
-                    .is_some_and(|bounds| bounds.contains(point.0, point.1))
+                    .map(|bounds| handle_center(bounds, zoom))
+                    .is_some_and(|(x, y)| (sample.x - x).hypot(sample.y - y) <= HANDLE_REACH)
             };
-            if inside_selection {
+            if on_handle {
                 self.state.borrow_mut().drag = Some(Drag {
                     start: point,
                     offset: (0.0, 0.0),
@@ -881,6 +1204,9 @@ mod imp {
                     _ => false,
                 }
             };
+            if let Some(latency) = &self.notebook().latency {
+                latency.drawn(sample.time_ms);
+            }
             if drawn_piece {
                 self.obj().queue_draw();
             } else {
@@ -891,6 +1217,20 @@ mod imp {
             }
         }
     }
+}
+
+/// Where the handle of a selection with `bounds` (in points) sits, in
+/// logical pixels: centered above its frame, or below it when the frame
+/// touches the top of the page.
+fn handle_center(bounds: kritzel_ink::Bounds, zoom: f64) -> (f64, f64) {
+    let x = f64::from(bounds.min_x + bounds.max_x) / 2.0 * zoom;
+    let above = f64::from(bounds.min_y) * zoom - SELECTION_PADDING - HANDLE_GAP;
+    let y = if above >= HANDLE_RADIUS {
+        above
+    } else {
+        f64::from(bounds.max_y) * zoom + SELECTION_PADDING + HANDLE_GAP
+    };
+    (x, y)
 }
 
 /// Copies the raster into a texture GTK can show.

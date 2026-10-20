@@ -14,6 +14,10 @@ pub struct Color {
 impl Color {
     pub const BLACK: Color = Color::rgb(0, 0, 0);
 
+    /// The yellow of `==highlighted==` text in text boxes, multiplied with
+    /// the page like a highlighter.
+    pub const TEXT_MARKER: Color = Color::rgb(0xf8, 0xe4, 0x5c);
+
     pub const fn rgb(red: u8, green: u8, blue: u8) -> Self {
         Self { red, green, blue }
     }

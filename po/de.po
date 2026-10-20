@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-14 01:43+0200\n"
+"POT-Creation-Date: 2026-10-15 00:43+0200\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -17,43 +17,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: crates/app-gtk/src/library.rs
-msgid "New Notebook"
-msgstr "Neues Notizbuch"
-
-#. Translators: the name of a new folder in the library.
-#: crates/app-gtk/src/library.rs
-msgid "New Folder"
-msgstr "Neuer Ordner"
-
-#: crates/app-gtk/src/library.rs
-msgid "Import PDF…"
-msgstr "PDF importieren …"
-
-#: crates/app-gtk/src/library.rs
-msgid "New"
-msgstr "Neu"
-
-#: crates/app-gtk/src/library.rs
-msgid "Could Not Open Folder"
-msgstr "Ordner konnte nicht geöffnet werden"
-
-#: crates/app-gtk/src/library.rs
-msgid "No Notebooks Yet"
-msgstr "Noch keine Notizbücher"
-
-#: crates/app-gtk/src/library.rs
-msgid "Create a new notebook to start writing."
-msgstr "Erstellen Sie ein neues Notizbuch, um mit dem Schreiben zu beginnen."
-
-#. Translators: the name of a new notebook, also its file name.
-#: crates/app-gtk/src/library.rs
-msgid "Untitled Notebook"
-msgstr "Unbenanntes Notizbuch"
-
-#: crates/app-gtk/src/library.rs
-msgid "Name"
-msgstr "Name"
+#. Translators: the top folder of the library, shown as its title.
+#: crates/app-gtk/src/folder_tree.rs crates/app-gtk/src/library.rs
+#: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs
+msgid "Library"
+msgstr "Bibliothek"
 
 #: crates/app-gtk/src/library.rs
 msgid "Blank"
@@ -72,21 +40,103 @@ msgid "Dotted"
 msgstr "Gepunktet"
 
 #: crates/app-gtk/src/library.rs
-msgid "Paper"
-msgstr "Papier"
+msgid "Cornell Notes"
+msgstr "Cornell-Notizen"
 
-#. Translators: the US paper size.
+#: crates/app-gtk/src/library.rs
+msgid "Weekly Planner"
+msgstr "Wochenplan"
+
 #: crates/app-gtk/src/library.rs
 msgid "Letter"
 msgstr "US-Letter"
 
+#. Translators: a page size: one page that grows downwards while
+#. writing, like a roll of paper.
 #: crates/app-gtk/src/library.rs
-msgid "Page Size"
-msgstr "Seitengröße"
+msgid "Endless"
+msgstr "Endlos"
+
+#: crates/app-gtk/src/library.rs
+msgid "New Notebook"
+msgstr "Neues Notizbuch"
+
+#. Translators: the name of a new folder in the library.
+#: crates/app-gtk/src/library.rs
+msgid "New Folder"
+msgstr "Neuer Ordner"
+
+#: crates/app-gtk/src/library.rs
+msgid "Import PDF…"
+msgstr "PDF importieren …"
+
+#: crates/app-gtk/src/library.rs
+msgid "Import Rnote File…"
+msgstr "Rnote-Datei importieren …"
+
+#: crates/app-gtk/src/library.rs
+msgid "New"
+msgstr "Neu"
+
+#: crates/app-gtk/src/library.rs
+msgid "Folders"
+msgstr "Ordner"
+
+#: crates/app-gtk/src/library.rs crates/app-gtk/src/notebook.rs
+msgid "Main Menu"
+msgstr "Hauptmenü"
+
+#: crates/app-gtk/src/library.rs
+msgid "Could Not Open Folder"
+msgstr "Ordner konnte nicht geöffnet werden"
+
+#: crates/app-gtk/src/library.rs
+msgid "No Notebooks Yet"
+msgstr "Noch keine Notizbücher"
+
+#: crates/app-gtk/src/library.rs
+msgid "Create a new notebook to start writing."
+msgstr "Erstellen Sie ein neues Notizbuch, um mit dem Schreiben zu beginnen."
+
+#: crates/app-gtk/src/library.rs
+msgid "Favorites"
+msgstr "Favoriten"
+
+#. Translators: heading of everything in the library's top
+#. folder, below the favorites.
+#: crates/app-gtk/src/library.rs
+msgid "All"
+msgstr "Alle"
+
+#. Translators: example tags, separated by commas.
+#: crates/app-gtk/src/library.rs
+msgid "exam, semester 3"
+msgstr "Klausur, Semester 3"
+
+#: crates/app-gtk/src/library.rs
+msgid "Tags"
+msgstr "Tags"
+
+#: crates/app-gtk/src/library.rs
+msgid "Separate tags with commas."
+msgstr "Tags mit Kommas trennen."
 
 #: crates/app-gtk/src/library.rs
 msgid "Cancel"
 msgstr "Abbrechen"
+
+#: crates/app-gtk/src/library.rs
+msgid "Save"
+msgstr "Speichern"
+
+#. Translators: the name of a new notebook, also its file name.
+#: crates/app-gtk/src/library.rs
+msgid "Untitled Notebook"
+msgstr "Unbenanntes Notizbuch"
+
+#: crates/app-gtk/src/library.rs
+msgid "Name"
+msgstr "Name"
 
 #: crates/app-gtk/src/library.rs
 msgid "Create"
@@ -101,9 +151,29 @@ msgid "Import PDF"
 msgstr "PDF importieren"
 
 #. Translators: {name} is the name of a PDF file.
+#. Translators: {name} is the name of an Rnote file.
 #: crates/app-gtk/src/library.rs
 msgid "Could not read “{name}”"
 msgstr "„{name}“ konnte nicht gelesen werden"
+
+#: crates/app-gtk/src/library.rs
+msgid "Rnote Files"
+msgstr "Rnote-Dateien"
+
+#: crates/app-gtk/src/library.rs
+msgid "Import Rnote File"
+msgstr "Rnote-Datei importieren"
+
+#. Translators: {name} is the name of an Rnote file.
+#: crates/app-gtk/src/library.rs
+msgid "Images in “{name}” were left out; Kritzel cannot show them yet"
+msgstr ""
+"Bilder in „{name}“ wurden weggelassen; Kritzel kann sie noch nicht anzeigen"
+
+#. Translators: {name} is the name of an Rnote file.
+#: crates/app-gtk/src/library.rs
+msgid "Some objects in “{name}” could not be read and were left out"
+msgstr "Einige Objekte in „{name}“ waren nicht lesbar und wurden weggelassen"
 
 #: crates/app-gtk/src/library.rs
 msgid "Could not create a notebook"
@@ -125,6 +195,20 @@ msgstr "Verschieben nach"
 msgid "Move Here"
 msgstr "Hierher verschieben"
 
+#. Translators: the name of a copy of the notebook {name}.
+#: crates/app-gtk/src/library.rs
+msgid "{name} (Copy)"
+msgstr "{name} (Kopie)"
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "Could not copy “{name}”"
+msgstr "„{name}“ konnte nicht kopiert werden"
+
+#: crates/app-gtk/src/library.rs
+msgid "Could not open the file manager"
+msgstr "Dateimanager konnte nicht geöffnet werden"
+
 #. Translators: {name} is the name of a folder or notebook.
 #: crates/app-gtk/src/library.rs
 msgid "“{name}” moved to the trash"
@@ -141,6 +225,7 @@ msgid "“{name}” is not a Kritzel notebook"
 msgstr "„{name}“ ist kein Kritzel-Notizbuch"
 
 #. Translators: {name} is the name of a notebook.
+#. Translators: {name} is the name of an Rnote file.
 #: crates/app-gtk/src/library.rs
 msgid "“{name}” needs a newer version of Kritzel"
 msgstr "„{name}“ benötigt eine neuere Version von Kritzel"
@@ -154,6 +239,14 @@ msgstr "„{name}“ ist beschädigt und kann nicht geöffnet werden"
 #: crates/app-gtk/src/library.rs
 msgid "Could not open “{name}”"
 msgstr "„{name}“ konnte nicht geöffnet werden"
+
+#: crates/app-gtk/src/library.rs
+msgid "Paper"
+msgstr "Papier"
+
+#: crates/app-gtk/src/library.rs
+msgid "Page Size"
+msgstr "Seitengröße"
 
 #. Translators: {name} is the name of a PDF file.
 #: crates/app-gtk/src/library.rs
@@ -170,6 +263,21 @@ msgstr "„{name}“ ist geschützt und kann nicht geöffnet werden"
 msgid "“{name}” has no pages"
 msgstr "„{name}“ hat keine Seiten"
 
+#. Translators: {name} is the name of a file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is not an Rnote file"
+msgstr "„{name}“ ist keine Rnote-Datei"
+
+#. Translators: {name} is the name of an Rnote file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is from an Rnote version older than 0.5"
+msgstr "„{name}“ stammt aus einer Rnote-Version vor 0.5"
+
+#. Translators: {name} is the name of an Rnote file.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is damaged and cannot be imported"
+msgstr "„{name}“ ist beschädigt und kann nicht importiert werden"
+
 #. Translators: {name} is the name of a folder or notebook.
 #: crates/app-gtk/src/library.rs
 msgid "“{name}” already exists here"
@@ -185,6 +293,35 @@ msgstr "„{name}“ kann hier nicht verwendet werden"
 msgid "Could not change “{name}”"
 msgstr "„{name}“ konnte nicht geändert werden"
 
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "“{name}” is open already"
+msgstr "„{name}“ ist bereits geöffnet"
+
+#. Translators: {name} is the name of a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "Some recent changes to “{name}” could not be recovered"
+msgstr ""
+"Einige der letzten Änderungen an „{name}“ konnten nicht wiederhergestellt "
+"werden"
+
+#. Translators: {name} is the name in a link to a notebook.
+#: crates/app-gtk/src/library.rs
+msgid "There is no notebook “{name}”"
+msgstr "Es gibt kein Notizbuch „{name}“"
+
+#: crates/app-gtk/src/library.rs
+msgid "Remove from Favorites"
+msgstr "Aus Favoriten entfernen"
+
+#: crates/app-gtk/src/library.rs
+msgid "Add to Favorites"
+msgstr "Zu Favoriten hinzufügen"
+
+#: crates/app-gtk/src/library.rs
+msgid "Tags…"
+msgstr "Tags …"
+
 #: crates/app-gtk/src/library.rs
 msgid "Rename…"
 msgstr "Umbenennen …"
@@ -194,6 +331,22 @@ msgid "Move To…"
 msgstr "Verschieben nach …"
 
 #: crates/app-gtk/src/library.rs
+msgid "Duplicate"
+msgstr "Duplizieren"
+
+#: crates/app-gtk/src/library.rs crates/app-gtk/src/notebook.rs
+msgid "Export as PDF…"
+msgstr "Als PDF exportieren …"
+
+#: crates/app-gtk/src/library.rs crates/app-gtk/src/notebook.rs
+msgid "Export as Rnote File…"
+msgstr "Als Rnote-Datei exportieren …"
+
+#: crates/app-gtk/src/library.rs
+msgid "Show in File Manager"
+msgstr "Im Dateimanager zeigen"
+
+#: crates/app-gtk/src/library.rs
 msgid "Move to Trash"
 msgstr "In den Papierkorb verschieben"
 
@@ -201,10 +354,21 @@ msgstr "In den Papierkorb verschieben"
 msgid "More"
 msgstr "Mehr"
 
-#. Translators: the top folder of the library, shown as its title.
+#: crates/app-gtk/src/library.rs
+msgid "Favorite"
+msgstr "Favorit"
+
+#: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs
+msgid "Preferences"
+msgstr "Einstellungen"
+
 #: crates/app-gtk/src/main.rs
-msgid "Library"
-msgstr "Bibliothek"
+msgid "Detailed Logging"
+msgstr "Ausführliches Protokoll"
+
+#: crates/app-gtk/src/main.rs
+msgid "About Kritzel"
+msgstr "Über Kritzel"
 
 #. Translators: the name of the app, usually left untranslated.
 #: crates/app-gtk/src/main.rs data/io.github.datend3nker.Kritzel.desktop
@@ -212,7 +376,17 @@ msgstr "Bibliothek"
 msgid "Kritzel"
 msgstr "Kritzel"
 
-#. Translators: {name} is the name of a notebook.
+#. Translators: a mode of the text field that shows Markdown formatted,
+#. with its signs only where the cursor is, as in Obsidian.
+#: crates/app-gtk/src/markdown_editor.rs
+msgid "Live Preview"
+msgstr "Live-Vorschau"
+
+#. Translators: a mode of the text field that shows plain Markdown.
+#: crates/app-gtk/src/markdown_editor.rs
+msgid "Source"
+msgstr "Quelltext"
+
 #: crates/app-gtk/src/notebook.rs
 msgid "Could not save “{name}”"
 msgstr "„{name}“ konnte nicht gespeichert werden"
@@ -230,12 +404,12 @@ msgid "Redo"
 msgstr "Wiederholen"
 
 #: crates/app-gtk/src/notebook.rs
-msgid "Export as PDF…"
-msgstr "Als PDF exportieren …"
+msgid "Bookmark Page"
+msgstr "Lesezeichen setzen/entfernen"
 
 #: crates/app-gtk/src/notebook.rs
-msgid "Main Menu"
-msgstr "Hauptmenü"
+msgid "Delete Page"
+msgstr "Seite löschen"
 
 #: crates/app-gtk/src/notebook.rs
 msgid "Show Pages"
@@ -246,53 +420,105 @@ msgid "Delete"
 msgstr "Löschen"
 
 #: crates/app-gtk/src/notebook.rs
+msgid "Page deleted"
+msgstr "Seite gelöscht"
+
+#. Translators: {number} is a page number.
+#: crates/app-gtk/src/notebook.rs
+msgid "Page {number} bookmarked"
+msgstr "Lesezeichen auf Seite {number} gesetzt"
+
+#. Translators: {number} is a page number.
+#: crates/app-gtk/src/notebook.rs
+msgid "Bookmark of page {number} removed"
+msgstr "Lesezeichen von Seite {number} entfernt"
+
+#: crates/app-gtk/src/notebook.rs
 msgid "Export as PDF"
 msgstr "Als PDF exportieren"
 
-#. Translators: {name} is the name of the exported PDF file.
+#: crates/app-gtk/src/notebook.rs
+msgid "Export as Rnote File"
+msgstr "Als Rnote-Datei exportieren"
+
+#. Translators: {name} is the name of the exported Rnote file.
+#: crates/app-gtk/src/notebook.rs
+msgid "Exported “{name}” without the PDF pages underneath"
+msgstr "„{name}“ wurde ohne die darunterliegenden PDF-Seiten exportiert"
+
+#. Translators: {name} is the name of the exported file.
 #: crates/app-gtk/src/notebook.rs
 msgid "Exported “{name}”"
 msgstr "„{name}“ wurde exportiert"
 
-#. Translators: {name} is the name of the PDF file to export to.
+#. Translators: {name} is the name of the file to export to.
 #: crates/app-gtk/src/notebook.rs
 msgid "Could not export “{name}”"
 msgstr "„{name}“ konnte nicht exportiert werden"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Folder"
+msgstr "Ordner"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Choose…"
+msgstr "Auswählen …"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Use the Default Folder"
+msgstr "Standardordner verwenden"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Choose the Library Folder"
+msgstr "Ordner der Bibliothek wählen"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "New Notebooks"
+msgstr "Neue Notizbücher"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Input"
+msgstr "Eingabe"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Write with Fingers"
+msgstr "Mit den Fingern schreiben"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Otherwise fingers scroll and zoom, and a resting hand leaves no ink"
+msgstr ""
+"Sonst scrollen und zoomen Finger, und eine aufliegende Hand hinterlässt "
+"keine Tinte"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Side Button Erases"
+msgstr "Seitentaste radiert"
+
+#: crates/app-gtk/src/preferences.rs
+msgid "Holding the pen's side button, or the right mouse button, erases"
+msgstr "Mit gedrückter Seitentaste des Stifts oder rechter Maustaste radieren"
+
+#: crates/app-gtk/src/sidebar.rs
+msgid "Bookmarks Only"
+msgstr "Nur Lesezeichen"
 
 #. Translators: below the preview of a page; {number} is the page number.
 #: crates/app-gtk/src/sidebar.rs
 msgid "Page {number}"
 msgstr "Seite {number}"
 
-#. Translators: a pen color.
+#. Translators: tooltip of a color button; {color} is like #1c71d8.
 #: crates/app-gtk/src/toolbar.rs
-msgid "Black"
-msgstr "Schwarz"
+msgid "Color {color}"
+msgstr "Farbe {color}"
 
-#. Translators: a pen color.
 #: crates/app-gtk/src/toolbar.rs
-msgid "Blue"
-msgstr "Blau"
+msgid "Other Color…"
+msgstr "Andere Farbe …"
 
-#. Translators: a pen color.
 #: crates/app-gtk/src/toolbar.rs
-msgid "Red"
-msgstr "Rot"
-
-#. Translators: a pen width.
-#: crates/app-gtk/src/toolbar.rs
-msgid "Fine"
-msgstr "Fein"
-
-#. Translators: a pen width.
-#: crates/app-gtk/src/toolbar.rs
-msgid "Medium"
-msgstr "Mittel"
-
-#. Translators: a pen width.
-#: crates/app-gtk/src/toolbar.rs
-msgid "Thick"
-msgstr "Dick"
+msgid "Choose a Color"
+msgstr "Farbe wählen"
 
 #: crates/app-gtk/src/toolbar.rs
 msgid "Pen"
@@ -313,6 +539,34 @@ msgstr "Lasso"
 #: crates/app-gtk/src/toolbar.rs
 msgid "Text"
 msgstr "Text"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Shapes"
+msgstr "Formen"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Line"
+msgstr "Linie"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Arrow"
+msgstr "Pfeil"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Rectangle"
+msgstr "Rechteck"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Ellipse"
+msgstr "Ellipse"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Choose Shape"
+msgstr "Form wählen"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Width"
+msgstr "Breite"
 
 #: data/io.github.datend3nker.Kritzel.desktop
 #: data/io.github.datend3nker.Kritzel.metainfo.xml

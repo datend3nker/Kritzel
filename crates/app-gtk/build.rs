@@ -5,6 +5,8 @@
 //! `<out dir>/locale/<language>/LC_MESSAGES/kritzel.mo`. A broken `.po` file
 //! fails the build, so it is noticed before anyone runs the app.
 //!
+//! It also records the Git commit Kritzel is built from, for bug reports.
+//!
 //! The app looks for translations in `KRITZEL_LOCALEDIR`. If that is not set
 //! while building, it points to the files compiled here. Packages set it to
 //! the directory they install the `.mo` files into.
@@ -29,12 +31,48 @@ fn main() {
         compile(&po_file, &target_dir.join("kritzel.mo"));
     }
 
+    println!(
+        "cargo::rustc-env=KRITZEL_COMMIT={}",
+        git_commit(&manifest_dir)
+    );
+
     if env::var_os("KRITZEL_LOCALEDIR").is_none() {
         println!(
             "cargo::rustc-env=KRITZEL_LOCALEDIR={}",
             locale_dir.display()
         );
     }
+}
+
+/// The Git commit being built, with `-dirty` if there are uncommitted
+/// changes. "unknown" when building outside a Git checkout, such as from a
+/// release tarball.
+fn git_commit(manifest_dir: &Path) -> String {
+    // Rebuild when a commit is made or files are staged. Git tells where
+    // these files are; in a worktree they are not below `.git` of the
+    // checkout.
+    for file in ["HEAD", "index"] {
+        if let Some(path) = git(manifest_dir, &["rev-parse", "--git-path", file]) {
+            println!(
+                "cargo::rerun-if-changed={}",
+                manifest_dir.join(path).display()
+            );
+        }
+    }
+    git(manifest_dir, &["describe", "--always", "--dirty"]).unwrap_or_else(|| "unknown".to_owned())
+}
+
+/// Runs `git` with `args` in `dir` and returns its trimmed output, or `None`
+/// if it fails, for example outside a Git checkout.
+fn git(dir: &Path, args: &[&str]) -> Option<String> {
+    Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|text| text.trim().to_owned())
 }
 
 /// All `.po` files in `po_dir`, sorted so the build output is stable.

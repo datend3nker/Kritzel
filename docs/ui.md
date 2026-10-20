@@ -29,12 +29,28 @@ The library shows the content of one folder as a grid:
   are and leads back up. Clicking a folder opens it.
 - A **New** button offers: new notebook, new folder, import PDF. Importing a
   PDF creates a notebook whose pages show the PDF.
-- Each tile has a **menu** with rename, move to folder and delete. Deleting
-  moves to the system trash, so nothing is lost by accident.
+- Each tile has a **menu** with favorite, rename, move to folder,
+  duplicate and export as PDF or Rnote file (for notebooks), show in the
+  file manager and delete, behind
+  the ⋮ button, a right click or a long press. Deleting moves to the system
+  trash, so nothing is lost by accident.
+- **Favorites:** any folder or notebook can be added to the favorites
+  from its menu. It gets a star, and the library's top folder lists the
+  favorites first, wherever they are.
+- **Tags:** *Tags…* in a tile's menu gives a folder or notebook tags,
+  shown on its tile. The library's top folder lists all tags as buttons;
+  choosing one shows everything with that tag, from any folder.
 - **Sorting** by name or by last change.
+- A **folder tree** beside the grid shows every folder of the library at
+  once, like semester › course › notebook. Choosing a folder opens it;
+  the button at the top left hides or shows the tree, and Kritzel keeps
+  that choice.
 
 Creating a notebook asks for a title, the paper (blank, lined, squared,
-dotted) and the page size (A4, Letter).
+dotted, or the templates Cornell notes and weekly planner) and the page size (A4, Letter or endless). An endless page, like in
+OneNote, has the width of the regional paper size and grows downwards while
+writing: it starts two pages tall and always keeps a whole page free below
+the lowest ink. Scrolling down near its end makes room too.
 
 Each folder in the library is a real folder on disk and each notebook one
 file, see [ADR 0007](decisions/0007-library-as-folders-and-files.md). The
@@ -47,15 +63,39 @@ The page takes up as much space as possible. Around it:
 - **Header bar:** back to the library, undo and redo, and a button to show
   or hide the page sidebar. The notebook title is the window title.
 - **Tools** sit in the middle of the header bar, so there is only one bar
-  above the page: pen, highlighter, eraser and lasso, plus a few presets for
-  color and width. The selected tool stays selected until you choose another.
+  above the page: pen, highlighter, eraser, lasso, text and shapes (line,
+  arrow, rectangle, ellipse, chosen with the small arrow next to it, drawn
+  by dragging in the pen's color and width). Pen and
+  highlighter each have their own palette, color and width: the colors next
+  to the tools and a slider behind the width button belong to whichever of
+  the two is chosen. *+* picks any color and adds it to the front of that
+  palette. These choices are kept for the next notebook and the next start.
+  The selected tool stays selected until you choose another.
   Buttons are at least 40 pixels, large enough for a finger or a pen tip.
-- **Lasso:** circling strokes selects them. Dragging inside the dashed frame
-  moves them; a floating *Delete* button below the pages (or the Delete key)
-  removes them.
+- **Bookmarks:** *Main Menu › Bookmark Page* bookmarks the page in the
+  middle of the view, or removes its bookmark. Bookmarked pages show a star
+  in the page sidebar, whose *Bookmarks Only* switch lists only them.
+- **Lasso:** circling strokes selects them. Dragging the round handle above
+  the dashed frame moves them; a lasso drawn anywhere else, even inside the
+  frame, selects anew. A floating *Delete* button below the pages (or the
+  Delete key) removes them.
 - **Text:** tapping the page with the text tool opens a small text field
-  for Markdown there; tapping a text box edits it. The page shows the
-  formatted text. An emptied text box disappears.
+  for Markdown below it; tapping a text box edits it. The field previews
+  like Obsidian: headings, emphasis, code, links and highlights look
+  formatted, and their Markdown signs show only in the line with the
+  cursor. A switch above the field changes to source mode, plain Markdown
+  in a monospace font; Kritzel keeps the choice. Misspelled words are
+  underlined in both; their context menu offers corrections. The page above shows the
+  full result while typing. Dragging a text box
+  moves it, dragging its right edge changes its width. The page shows the
+  formatted text: besides headings, emphasis, lists and code also tables,
+  task lists, ~~strikethrough~~, ==highlight==, links, `[[wiki links]]`,
+  footnotes, quotes, callouts, LaTeX formulas (`$…$`, `$$…$$`) and
+  code blocks with colors for their language (```` ```rust ````) and
+  Mermaid diagrams (```` ```mermaid ````), as in Obsidian. With the text tool, a
+  tap on a task box ticks it, a tap on a web link opens it, and a tap on
+  a `[[wiki link]]` opens the notebook of that name from anywhere in the
+  library; *Back* returns. An emptied text box disappears.
 - **Page sidebar:** thumbnails of all pages. Clicking one scrolls there; new
   pages are added at the end or after the current page.
 - **Pages** scroll vertically and continuously.
@@ -67,6 +107,22 @@ Input:
 - **Fingers** scroll (one finger) and zoom (pinch). A hand resting on the
   screen never leaves ink.
 - Without a touch screen, **Ctrl and the scroll wheel** zoom.
+
+## Preferences
+
+*Main Menu › Preferences* (`Ctrl+,`) holds what is not part of a notebook.
+Every change applies at once and is kept for the next start:
+
+- **Library folder:** where the library is. Choosing another folder shows
+  it right away; a button goes back to `Kritzel` in the documents folder.
+  In the Flatpak, a folder outside the documents folder is only reachable
+  through the file chooser's permission and may need choosing again.
+- **New notebooks:** the paper and page size the dialog suggests. Creating
+  a notebook also remembers its choices.
+- **Write with fingers:** off by default, so fingers scroll and zoom and a
+  resting hand leaves no ink.
+- **Side button erases:** holding the pen's side button, or the right
+  mouse button, erases. Off by default; then the button does nothing.
 
 ## Later
 
