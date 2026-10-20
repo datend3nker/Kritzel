@@ -88,6 +88,94 @@ pub fn new_notebook_path(dir: &Path, name: &str) -> PathBuf {
         .expect("the numbers do not run out")
 }
 
+/// Creates a folder called `name` in `dir`, or `name 2`, `name 3` and so on
+/// if that exists, and returns its path.
+pub fn create_folder(dir: &Path, name: &str) -> io::Result<PathBuf> {
+    check_name(name)?;
+    fs::create_dir_all(dir)?;
+    for number in 1.. {
+        let path = match number {
+            1 => dir.join(name),
+            _ => dir.join(format!("{name} {number}")),
+        };
+        match fs::create_dir(&path) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            result => return result.map(|()| path),
+        }
+    }
+    unreachable!("the numbers do not run out")
+}
+
+/// Renames the folder or notebook at `path` to `new_name`, as shown to the
+/// user: a notebook keeps its extension. Returns the new path.
+///
+/// Fails with `AlreadyExists` instead of replacing something, and with
+/// `InvalidInput` for names that cannot be a file name.
+pub fn rename(path: &Path, new_name: &str) -> io::Result<PathBuf> {
+    check_name(new_name)?;
+    let file_name = if path.is_dir() {
+        new_name.to_owned()
+    } else {
+        format!("{new_name}.{}", native::EXTENSION)
+    };
+    let target = path.with_file_name(file_name);
+    move_without_replacing(path, &target)?;
+    Ok(target)
+}
+
+/// Moves the folder or notebook at `path` into the folder `dir`. Returns
+/// the new path. Fails with `AlreadyExists` if `dir` has an entry of the
+/// same name, and with `InvalidInput` when moving a folder into itself.
+pub fn move_into(path: &Path, dir: &Path) -> io::Result<PathBuf> {
+    if dir.starts_with(path) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a folder cannot be moved into itself",
+        ));
+    }
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
+    let target = dir.join(name);
+    move_without_replacing(path, &target)?;
+    Ok(target)
+}
+
+/// Renames `from` to `to`, but never over an existing file or folder.
+///
+/// There is a short moment between the check and the rename in which
+/// another program could create `to`; the rename would then replace it.
+/// Avoiding that needs `renameat2`, which is Linux-only.
+fn move_without_replacing(from: &Path, to: &Path) -> io::Result<()> {
+    if from == to {
+        return Ok(());
+    }
+    if to.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("{} exists", to.display()),
+        ));
+    }
+    fs::rename(from, to)
+}
+
+/// Checks that `name` can be used as a file or folder name: not empty, not
+/// hidden and without a slash.
+fn check_name(name: &str) -> io::Result<()> {
+    let valid = !name.trim().is_empty()
+        && !name.starts_with('.')
+        && !name.contains('/')
+        && !name.contains('\0');
+    if valid {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a valid name",
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,5 +239,59 @@ mod tests {
             new_notebook_path(&dir.0, "Notes"),
             dir.0.join("Notes 2.kritzel")
         );
+    }
+
+    #[test]
+    fn new_folders_get_free_names() {
+        let dir = TestDir::new("create-folder");
+        assert_eq!(create_folder(&dir.0, "Math").unwrap(), dir.0.join("Math"));
+        assert_eq!(create_folder(&dir.0, "Math").unwrap(), dir.0.join("Math 2"));
+    }
+
+    #[test]
+    fn renaming_a_notebook_keeps_the_extension() {
+        let dir = TestDir::new("rename");
+        let path = dir.0.join("Old.kritzel");
+        fs::write(&path, "").unwrap();
+        let renamed = rename(&path, "New").unwrap();
+        assert_eq!(renamed, dir.0.join("New.kritzel"));
+        assert!(renamed.exists() && !path.exists());
+    }
+
+    #[test]
+    fn renaming_never_replaces() {
+        let dir = TestDir::new("rename-taken");
+        fs::create_dir(dir.0.join("A")).unwrap();
+        fs::create_dir(dir.0.join("B")).unwrap();
+        let error = rename(&dir.0.join("A"), "B").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    }
+
+    #[test]
+    fn invalid_names_are_refused() {
+        let dir = TestDir::new("rename-invalid");
+        fs::create_dir(dir.0.join("A")).unwrap();
+        for name in ["", "  ", ".hidden", "a/b"] {
+            let error = rename(&dir.0.join("A"), name).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn move_into_a_folder() {
+        let dir = TestDir::new("move");
+        fs::create_dir(dir.0.join("Target")).unwrap();
+        fs::write(dir.0.join("Notes.kritzel"), "").unwrap();
+        let moved = move_into(&dir.0.join("Notes.kritzel"), &dir.0.join("Target")).unwrap();
+        assert_eq!(moved, dir.0.join("Target/Notes.kritzel"));
+        assert!(moved.exists());
+    }
+
+    #[test]
+    fn a_folder_cannot_move_into_itself() {
+        let dir = TestDir::new("move-into-self");
+        fs::create_dir_all(dir.0.join("A/B")).unwrap();
+        let error = move_into(&dir.0.join("A"), &dir.0.join("A/B")).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     }
 }

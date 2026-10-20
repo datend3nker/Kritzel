@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use adw::gtk;
-use adw::gtk::glib;
+use adw::gtk::{gio, glib};
 use adw::prelude::*;
 use gettextrs::gettext;
 use kritzel_core::{Document, PageSize};
@@ -46,37 +46,40 @@ pub fn page(
     path: Vec<String>,
 ) -> adw::NavigationPage {
     let title = path.last().cloned().unwrap_or_default();
+    // The content is listed again every time the page is shown and after
+    // every change made here, so it includes notebooks created or renamed
+    // since. Watching the folder for changes made outside Kritzel comes
+    // with roadmap E5.8.
+    let content = adw::Bin::new();
     let place = Rc::new(Place {
         navigation: navigation.downgrade(),
         toasts: toasts.downgrade(),
+        content: content.downgrade(),
         dir: dir.to_path_buf(),
         path: path.clone(),
     });
 
-    let new_notebook = gtk::Button::builder()
-        .icon_name("document-new-symbolic")
-        .tooltip_text(gettext("New Notebook"))
+    let new_menu = gio::Menu::new();
+    new_menu.append(Some(&gettext("New Notebook")), Some("library.new-notebook"));
+    new_menu.append(Some(&gettext("New Folder")), Some("library.new-folder"));
+    let new_button = gtk::MenuButton::builder()
+        .icon_name("list-add-symbolic")
+        .tooltip_text(gettext("New"))
+        .menu_model(&new_menu)
         .build();
-    new_notebook.connect_clicked({
-        let place = place.clone();
-        move |_| place.create_notebook()
-    });
 
     let header_bar = adw::HeaderBar::builder()
         .title_widget(&adw::WindowTitle::new(&title, &path.join(" › ")))
         .build();
-    header_bar.pack_start(&new_notebook);
+    header_bar.pack_start(&new_button);
 
-    // The content is listed again every time the page is shown, so it
-    // includes notebooks created or renamed since. Watching the folder for
-    // changes made outside Kritzel comes with roadmap E5.8.
-    let content = adw::Bin::new();
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header_bar);
     view.set_content(Some(&content));
+    view.insert_action_group("library", Some(&place.actions()));
 
     let page = adw::NavigationPage::new(&view, &title);
-    page.connect_showing(move |_| content.set_child(Some(&place.content())));
+    page.connect_showing(move |_| place.refresh());
     page
 }
 
@@ -85,11 +88,44 @@ pub fn page(
 struct Place {
     navigation: glib::WeakRef<adw::NavigationView>,
     toasts: glib::WeakRef<adw::ToastOverlay>,
+    /// Where the grid goes.
+    content: glib::WeakRef<adw::Bin>,
     dir: PathBuf,
     path: Vec<String>,
 }
 
 impl Place {
+    /// The actions of the page, in the group `library`. Actions on one
+    /// folder or notebook take its path as a string.
+    fn actions(self: &Rc<Self>) -> gio::SimpleActionGroup {
+        let actions = gio::SimpleActionGroup::new();
+        let add = |name: &str, with_path: bool, run: fn(&Rc<Place>, &Path)| {
+            let action = gio::SimpleAction::new(name, with_path.then_some(glib::VariantTy::STRING));
+            let place = self.clone();
+            action.connect_activate(move |_, parameter| {
+                let path = parameter
+                    .and_then(|parameter| parameter.get::<String>())
+                    .map(PathBuf::from)
+                    .unwrap_or_default();
+                run(&place, &path);
+            });
+            actions.add_action(&action);
+        };
+        add("new-notebook", false, |place, _| place.create_notebook());
+        add("new-folder", false, |place, _| place.create_folder());
+        add("rename", true, |place, path| place.ask_new_name(path));
+        add("move", true, |place, path| place.ask_target_folder(path));
+        add("trash", true, |place, path| place.trash(path));
+        actions
+    }
+
+    /// Lists the folder again and shows the result.
+    fn refresh(self: &Rc<Self>) {
+        if let Some(content) = self.content.upgrade() {
+            content.set_child(Some(&self.content()));
+        }
+    }
+
     /// The grid of folders and notebooks, or a status page if there is
     /// nothing to show.
     fn content(self: &Rc<Self>) -> gtk::Widget {
@@ -129,15 +165,17 @@ impl Place {
             .column_spacing(12)
             .build();
         for folder in listing.folders {
-            let tile = tile("folder-symbolic", &folder.name);
             let place = self.clone();
-            tile.connect_clicked(move |_| place.open_folder(&folder));
+            let tile = tile("folder-symbolic", &folder, move |folder| {
+                place.open_folder(folder)
+            });
             grid.append(&tile);
         }
         for notebook in listing.notebooks {
-            let tile = tile("x-office-document-symbolic", &notebook.name);
             let place = self.clone();
-            tile.connect_clicked(move |_| place.open_notebook(&notebook.path));
+            let tile = tile("x-office-document-symbolic", &notebook, move |notebook| {
+                place.open_notebook(&notebook.path)
+            });
             grid.append(&tile);
         }
         gtk::ScrolledWindow::builder().child(&grid).build().upcast()
@@ -180,6 +218,121 @@ impl Place {
         }
     }
 
+    /// Creates a folder named "New Folder" here; the user renames it with
+    /// its menu.
+    fn create_folder(self: &Rc<Self>) {
+        // Translators: the name of a new folder in the library.
+        match kritzel_io::create_folder(&self.dir, &gettext("New Folder")) {
+            Ok(_) => self.refresh(),
+            Err(error) => {
+                glib::g_warning!(
+                    "kritzel",
+                    "Could not create a folder in {}: {error}",
+                    self.dir.display()
+                );
+                self.toast(&gettext("Could not create a folder"));
+            }
+        }
+    }
+
+    /// Asks for a new name for the folder or notebook at `path`, then
+    /// renames it.
+    fn ask_new_name(self: &Rc<Self>, path: &Path) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let old_name = notebook::file_title(path);
+        let entry = gtk::Entry::builder()
+            .text(&old_name)
+            .activates_default(true)
+            .build();
+        let dialog = adw::MessageDialog::builder()
+            .transient_for(&window)
+            .modal(true)
+            .heading(gettext("Rename"))
+            .extra_child(&entry)
+            .default_response("rename")
+            .close_response("cancel")
+            .build();
+        dialog.add_responses(&[
+            ("cancel", &gettext("Cancel")),
+            ("rename", &gettext("Rename")),
+        ]);
+        dialog.set_response_appearance("rename", adw::ResponseAppearance::Suggested);
+        let place = self.clone();
+        let path = path.to_path_buf();
+        dialog.connect_response(None, move |_, response| {
+            if response != "rename" {
+                return;
+            }
+            let new_name = entry.text().trim().to_owned();
+            if new_name == old_name {
+                return;
+            }
+            match kritzel_io::rename(&path, &new_name) {
+                Ok(_) => place.refresh(),
+                Err(error) => {
+                    glib::g_warning!("kritzel", "Could not rename {}: {error}", path.display());
+                    place.toast(&file_error_message(&error, &new_name));
+                }
+            }
+        });
+        dialog.present();
+    }
+
+    /// Asks for a folder to move the folder or notebook at `path` into,
+    /// starting in the library, then moves it there.
+    fn ask_target_folder(self: &Rc<Self>, path: &Path) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let dialog = gtk::FileDialog::builder()
+            .title(gettext("Move To"))
+            .accept_label(gettext("Move Here"))
+            .initial_folder(&gio::File::for_path(library_dir()))
+            .modal(true)
+            .build();
+        let place = self.clone();
+        let path = path.to_path_buf();
+        dialog.select_folder(Some(&window), None::<&gio::Cancellable>, move |result| {
+            // Cancelling the dialog is an error too; there is nothing to do.
+            let Some(target) = result.ok().and_then(|folder| folder.path()) else {
+                return;
+            };
+            match kritzel_io::move_into(&path, &target) {
+                Ok(_) => place.refresh(),
+                Err(error) => {
+                    glib::g_warning!("kritzel", "Could not move {}: {error}", path.display());
+                    place.toast(&file_error_message(&error, &notebook::file_title(&path)));
+                }
+            }
+        });
+    }
+
+    /// Moves the folder or notebook at `path` to the system trash, from
+    /// where the user can restore it with the file manager.
+    fn trash(self: &Rc<Self>, path: &Path) {
+        let name = notebook::file_title(path);
+        match gio::File::for_path(path).trash(None::<&gio::Cancellable>) {
+            Ok(()) => {
+                self.refresh();
+                // Translators: {name} is the name of a folder or notebook.
+                self.toast(&gettext("“{name}” moved to the trash").replace("{name}", &name));
+            }
+            Err(error) => {
+                glib::g_warning!("kritzel", "Could not trash {}: {error}", path.display());
+                // Translators: {name} is the name of a folder or notebook.
+                let message = gettext("Could not move “{name}” to the trash");
+                self.toast(&message.replace("{name}", &name));
+            }
+        }
+    }
+
+    /// The window the page is shown in, as parent for dialogs.
+    fn window(&self) -> Option<gtk::Window> {
+        self.toasts.upgrade()?.root()?.downcast().ok()
+    }
+
     fn show_notebook(&self, document: Document, path: PathBuf) {
         let (Some(navigation), Some(toasts)) = (self.navigation.upgrade(), self.toasts.upgrade())
         else {
@@ -216,8 +369,62 @@ fn load_error_message(error: &LoadError, name: &str) -> String {
     message.replace("{name}", name)
 }
 
-/// A tile: a card with a large icon and the name below.
-fn tile(icon_name: &str, name: &str) -> gtk::Button {
+/// What to tell the user when renaming or moving to `name` failed.
+fn file_error_message(error: &std::io::Error, name: &str) -> String {
+    let message = match error.kind() {
+        // Translators: {name} is the name of a folder or notebook.
+        std::io::ErrorKind::AlreadyExists => gettext("“{name}” already exists here"),
+        // Translators: {name} is what the user typed as a new name.
+        std::io::ErrorKind::InvalidInput => gettext("“{name}” cannot be used here"),
+        // Translators: {name} is the name of a folder or notebook.
+        _ => gettext("Could not change “{name}”"),
+    };
+    message.replace("{name}", name)
+}
+
+/// A tile for `entry`: a card with a large icon and the name below, which
+/// calls `open` when tapped, and a menu button in its corner with rename,
+/// move and trash.
+fn tile(
+    icon_name: &str,
+    entry: &kritzel_io::Entry,
+    open: impl Fn(&kritzel_io::Entry) + 'static,
+) -> gtk::Overlay {
+    let card = card(icon_name, &entry.name);
+    let opened = entry.clone();
+    card.connect_clicked(move |_| open(&opened));
+
+    let path = entry.path.to_string_lossy().into_owned();
+    let menu = gio::Menu::new();
+    for (label, action) in [
+        (gettext("Rename…"), "library.rename"),
+        (gettext("Move To…"), "library.move"),
+        (gettext("Move to Trash"), "library.trash"),
+    ] {
+        let item = gio::MenuItem::new(Some(&label), None);
+        item.set_action_and_target_value(Some(action), Some(&path.to_variant()));
+        menu.append_item(&item);
+    }
+    let menu_button = gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .tooltip_text(gettext("More"))
+        .menu_model(&menu)
+        .css_classes(["flat", "circular"])
+        .halign(gtk::Align::End)
+        .valign(gtk::Align::Start)
+        .margin_top(4)
+        .margin_end(4)
+        .build();
+
+    // A button cannot contain another button, so the menu button lies on
+    // top of the card.
+    let tile = gtk::Overlay::builder().child(&card).build();
+    tile.add_overlay(&menu_button);
+    tile
+}
+
+/// The card of a tile: a large icon with the name below.
+fn card(icon_name: &str, name: &str) -> gtk::Button {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(6)
