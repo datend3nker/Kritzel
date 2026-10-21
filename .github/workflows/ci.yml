@@ -17,7 +17,7 @@ jobs:
     # The same Ubuntu release as in docs/development.md.
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Install GTK, libadwaita, spell checking, gettext and the desktop file tools
         run: |
@@ -61,7 +61,7 @@ jobs:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
       options: --privileged
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Build the Flatpak
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
@@ -80,7 +80,7 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # UCRT64, because MSYS2 builds libadwaita, GtkSourceView and
       # libspelling only for UCRT64 and CLANG64, not for MINGW64.
@@ -124,7 +124,7 @@ jobs:
 
       # For trying the build on a Windows machine without building it.
       - name: Keep the installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kritzel-windows-setup
           path: dist-installer/*.exe
