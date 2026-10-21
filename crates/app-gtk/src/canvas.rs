@@ -154,6 +154,9 @@ mod imp {
         /// GTK's event time of the first sample of `current`, to give every
         /// point its time since the stroke started.
         current_started_ms: u32,
+        /// Whether something shown lies above the layer of `current`, so
+        /// its newest piece cannot simply be drawn on top.
+        current_covered: bool,
         /// While the eraser is down: indices of the strokes it touched. They
         /// are hidden at once and removed from the document when the eraser
         /// lifts, so one eraser stroke is one undo step.
@@ -471,13 +474,9 @@ mod imp {
                         .collect(),
                     None => Vec::new(),
                 };
-                raster.draw_strokes(kept.chain(&moved).chain(&state.current));
+                let mut texts = page.texts.clone();
                 match (&state.text_drag, &state.editor) {
-                    (Some(drag), _) if drag.moved() => {
-                        let mut texts = page.texts.clone();
-                        texts[drag.index] = drag.result();
-                        raster.draw_texts(&texts);
-                    }
+                    (Some(drag), _) if drag.moved() => texts[drag.index] = drag.result(),
                     // While a box is edited, it shows what is typed.
                     (_, Some(editor)) => {
                         let buffer = editor.view.buffer();
@@ -487,15 +486,18 @@ mod imp {
                                 .to_string(),
                             ..editor.text.clone()
                         };
-                        let mut texts = page.texts.clone();
                         match editor.index {
                             Some(index) => texts[index] = typed,
                             None => texts.push(typed),
                         }
-                        raster.draw_texts(&texts);
                     }
-                    _ => raster.draw_texts(&page.texts),
+                    _ => {}
                 }
+                raster.draw_layers(
+                    document.layers(),
+                    kept.chain(&moved).chain(&state.current),
+                    &texts,
+                );
             }
             state.texture = None;
             self.obj().queue_draw();
@@ -732,10 +734,16 @@ mod imp {
                 let pen = self.notebook().pen.get();
                 Stroke::new(pen.width, pen.color)
             };
+            stroke.layer = self.notebook().layer.get();
             stroke.started_at_ms = now_ms();
+            let covered = {
+                let document = self.document().borrow();
+                covers(&document, self.page_index.get(), stroke.layer)
+            };
             let mut state = self.state.borrow_mut();
             state.current = Some(stroke);
             state.current_started_ms = sample.time_ms;
+            state.current_covered = covered;
             drop(state);
             self.add_point(sample);
         }
@@ -898,6 +906,7 @@ mod imp {
             let notebook = self.notebook();
             let pen = notebook.pen.get();
             let mut stroke = Stroke::new(pen.width, pen.color);
+            stroke.layer = notebook.layer.get();
             stroke.started_at_ms = now_ms();
             for (x, y) in kritzel_ink::shape_points(notebook.shape.get(), start, end) {
                 stroke.push(StrokePoint {
@@ -971,7 +980,12 @@ mod imp {
             let (index, text) = {
                 let document = self.document().borrow();
                 let page = &document.pages()[self.page_index.get()];
-                let hit = page.texts.iter().enumerate().rev().find(|(_, text)| {
+                // The box on top: on the highest layer, and of those the
+                // last one, as they are drawn.
+                let hit = page.texts.iter().enumerate().filter(|(_, text)| {
+                    if !document.layer_shown(text.layer) {
+                        return false;
+                    }
                     // An empty box still has the height of one line.
                     let height = kritzel_text::layout(&text.markdown, text.width)
                         .height
@@ -979,6 +993,7 @@ mod imp {
                     (text.x..=text.x + text.width).contains(&x)
                         && (text.y..=text.y + height).contains(&y)
                 });
+                let hit = hit.max_by_key(|(index, text)| (text.layer, *index));
                 if let Some((index, text)) = hit {
                     // Moving the pen moves the box, or changes its width at
                     // the right edge; lifting it at once opens the editor.
@@ -1000,6 +1015,7 @@ mod imp {
                             y,
                             width: room.clamp(MIN_TEXT_BOX_WIDTH, TEXT_BOX_WIDTH),
                             markdown: String::new(),
+                            layer: self.notebook().layer.get(),
                         };
                         (None, new)
                     }
@@ -1144,11 +1160,14 @@ mod imp {
             };
             let selection: Vec<usize> = {
                 let document = self.document().borrow();
+                let on_current_layer = self.notebook().on_current_layer(&document);
                 document.pages()[page]
                     .strokes
                     .iter()
                     .enumerate()
-                    .filter(|(_, stroke)| kritzel_ink::lasso_captures(stroke, &lasso))
+                    .filter(|(_, stroke)| {
+                        on_current_layer(stroke) && kritzel_ink::lasso_captures(stroke, &lasso)
+                    })
                     .map(|(index, _)| index)
                     .collect()
             };
@@ -1171,10 +1190,14 @@ mod imp {
                     return;
                 };
                 let document = self.document().borrow();
+                let on_current_layer = self.notebook().on_current_layer(&document);
                 let page = &document.pages()[self.page_index.get()];
                 let before = erased.len();
                 for (index, stroke) in page.strokes.iter().enumerate() {
-                    if !erased.contains(&index) && kritzel_ink::hits(stroke, x, y, radius) {
+                    if on_current_layer(stroke)
+                        && !erased.contains(&index)
+                        && kritzel_ink::hits(stroke, x, y, radius)
+                    {
                         erased.push(index);
                     }
                 }
@@ -1212,7 +1235,7 @@ mod imp {
                 };
                 stroke.push(point);
                 match (&mut state.raster, stroke.brush) {
-                    (Some(raster), Brush::Pen) => {
+                    (Some(raster), Brush::Pen) if !state.current_covered => {
                         raster.draw_stroke_end(stroke);
                         state.texture = None;
                         true
@@ -1226,13 +1249,24 @@ mod imp {
             if drawn_piece {
                 self.obj().queue_draw();
             } else {
-                // A highlighter lies behind the ink, so the whole page is
-                // drawn again. Costlier than drawing the newest piece;
-                // whether it is fast enough is part of E2.4.
+                // A highlighter lies behind the ink, and ink below an upper
+                // layer lies behind that layer, so the whole page is drawn
+                // again. Costlier than drawing the newest piece; whether it
+                // is fast enough is part of E2.4.
                 self.redraw();
             }
         }
     }
+}
+
+/// Whether a stroke or text box on a shown layer above `layer` lies on the
+/// page at `page`, so ink on `layer` goes below it.
+fn covers(document: &kritzel_core::Document, page: usize, layer: usize) -> bool {
+    let page = &document.pages()[page];
+    let strokes = page.strokes.iter().map(|stroke| stroke.layer);
+    strokes
+        .chain(page.texts.iter().map(|text| text.layer))
+        .any(|other| other > layer && document.layer_shown(other))
 }
 
 /// Where the handle of a selection with `bounds` (in points) sits, in
@@ -1281,4 +1315,30 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_millis() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kritzel_core::{Color, Document, Layer, PageSize, Stroke};
+
+    #[test]
+    fn only_shown_content_above_covers_new_ink() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_layer();
+        document.add_layer();
+        let mut stroke = Stroke::new(2.0, Color::BLACK);
+        stroke.layer = 1;
+        document.add_stroke(0, stroke);
+
+        assert!(covers(&document, 0, 0));
+        assert!(!covers(&document, 0, 1));
+        assert!(!covers(&document, 0, 2));
+        let hidden = Layer {
+            visible: false,
+            ..Layer::default()
+        };
+        document.set_layer(1, hidden);
+        assert!(!covers(&document, 0, 0));
+    }
 }

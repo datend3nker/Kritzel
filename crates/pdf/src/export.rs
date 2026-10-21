@@ -5,6 +5,7 @@
 //! vectors, in the same order and with the same shapes as on screen. Text
 //! boxes are glyph outlines, so their text cannot be selected (ADR 0010).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use hayro::hayro_syntax::Pdf;
@@ -16,7 +17,7 @@ use krilla::paint::{Fill, LineCap, LineJoin};
 use krilla::pdf::PdfDocument;
 use krilla::surface::Surface;
 use kritzel_core::{
-    Brush, Color, Document, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Page,
+    Brush, Color, Document, Layer, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Page,
     PageSize, Paper, Stroke, StrokePoint, TextBox,
 };
 
@@ -48,7 +49,7 @@ pub fn export(document: &Document) -> Result<Vec<u8>, ExportError> {
             .ok_or_else(|| ExportError(format!("invalid page size {:?}", page.size)))?;
         let mut pdf_page = output.start_page_with(settings);
         let mut surface = pdf_page.surface();
-        draw_page(&mut surface, page, &pdfs);
+        draw_page(&mut surface, page, document.layers(), &pdfs);
         surface.finish();
         pdf_page.finish();
     }
@@ -65,7 +66,8 @@ struct Embedded {
     page_count: usize,
 }
 
-fn draw_page(surface: &mut Surface, page: &Page, pdfs: &[Option<Embedded>]) {
+/// Draws `page` with what lies on its shown `layers`, as on screen.
+fn draw_page(surface: &mut Surface, page: &Page, layers: &[Layer], pdfs: &[Option<Embedded>]) {
     if let Some(background) = page.background
         && let Some(Some(pdf)) = pdfs.get(background.pdf)
         && background.page < pdf.page_count
@@ -75,23 +77,51 @@ fn draw_page(surface: &mut Surface, page: &Page, pdfs: &[Option<Embedded>]) {
     }
     draw_paper(surface, page.size, page.paper);
 
-    // Highlighters first, so they lie behind the ink, as in `render`.
-    let (highlighters, pens): (Vec<&Stroke>, Vec<&Stroke>) = page
+    // Layer by layer from the bottom, in the same order as `render`: in each
+    // layer its strokes, then its text boxes.
+    let in_use: BTreeSet<usize> = page
         .strokes
         .iter()
-        .partition(|stroke| stroke.brush == Brush::Highlighter);
-    if !highlighters.is_empty() {
-        surface.push_blend_mode(BlendMode::Multiply);
-        for stroke in highlighters {
-            draw_highlighter(surface, stroke);
+        .map(|stroke| stroke.layer)
+        .chain(page.texts.iter().map(|text| text.layer))
+        .collect();
+    for layer in in_use {
+        if !kritzel_core::shown(layers, layer) {
+            continue;
         }
+        draw_strokes(
+            surface,
+            page.strokes.iter().filter(|stroke| stroke.layer == layer),
+        );
+        for text in page.texts.iter().filter(|text| text.layer == layer) {
+            draw_text(surface, text);
+        }
+    }
+}
+
+/// Draws `strokes` of one layer, highlighters first. Each run of
+/// highlighters is multiplied with what lies below it, so it marks the ink
+/// without covering it.
+fn draw_strokes<'a>(surface: &mut Surface, strokes: impl IntoIterator<Item = &'a Stroke>) {
+    let mut highlighting = false;
+    for stroke in kritzel_ink::drawing_order(strokes) {
+        let highlighter = stroke.brush == Brush::Highlighter;
+        if highlighter != highlighting {
+            if highlighter {
+                surface.push_blend_mode(BlendMode::Multiply);
+            } else {
+                surface.pop();
+            }
+            highlighting = highlighter;
+        }
+        if highlighter {
+            draw_highlighter(surface, stroke);
+        } else {
+            draw_pen_stroke(surface, stroke);
+        }
+    }
+    if highlighting {
         surface.pop();
-    }
-    for stroke in pens {
-        draw_pen_stroke(surface, stroke);
-    }
-    for text in &page.texts {
-        draw_text(surface, text);
     }
 }
 
@@ -358,6 +388,7 @@ mod tests {
                 y: 10.0,
                 width: 180.0,
                 markdown: "# MMMMMMMM".to_owned(),
+                layer: 0,
             },
         );
         let exported = PdfFile::open(&export(&document).unwrap()).unwrap();

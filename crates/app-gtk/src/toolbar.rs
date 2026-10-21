@@ -410,7 +410,7 @@ fn shape_controls(
 /// An 18 pixel icon drawn by `draw` in the text color, like a symbolic
 /// icon. Kritzel draws its tool icons itself, since icon themes such as
 /// Adwaita and Breeze lack some of them.
-fn drawn_icon(draw: fn(&gtk::cairo::Context)) -> gtk::DrawingArea {
+pub fn drawn_icon(draw: fn(&gtk::cairo::Context)) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::builder()
         .content_width(18)
         .content_height(18)

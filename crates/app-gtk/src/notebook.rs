@@ -19,6 +19,7 @@ use kritzel_core::{Changed, Document};
 
 use crate::canvas::Canvas;
 use crate::debug;
+use crate::layers;
 use crate::saving::{Snapshot, Written};
 use crate::sidebar;
 use crate::toolbar::{self, Pen, Tool};
@@ -82,6 +83,9 @@ pub struct Notebook {
     pub pen: Cell<Pen>,
     /// What the highlighter draws with.
     pub highlighter: Cell<Pen>,
+    /// The layer new strokes and text boxes go on. Kept on a shown layer
+    /// whenever there is one, so new ink does not vanish.
+    pub layer: Cell<usize>,
     /// Logical pixels per point on the page.
     pub zoom: Cell<f64>,
     /// Shows the latest pen sample, if the debug overlay is on.
@@ -156,6 +160,9 @@ impl Notebook {
     pub fn changed(&self, changed: Changed) {
         {
             let document = self.document.borrow();
+            if let Some(layer) = layer_after(&document, self.layer.get(), changed) {
+                self.layer.set(layer);
+            }
             self.undo_action.set_enabled(document.can_undo());
             self.redo_action.set_enabled(document.can_redo());
             self.delete_page_action
@@ -329,6 +336,15 @@ impl Notebook {
         self.delete_action.set_enabled(has_selection);
     }
 
+    /// Whether a stroke lies on the layer new ink goes on, while it is
+    /// shown. Only those strokes can be erased or selected, so the eraser
+    /// and the lasso never touch other layers.
+    pub fn on_current_layer(&self, document: &Document) -> impl Fn(&kritzel_core::Stroke) -> bool {
+        let layer = self.layer.get();
+        let shown = document.layer_shown(layer);
+        move |stroke| shown && stroke.layer == layer
+    }
+
     /// Calls `listener` after every change to the document.
     ///
     /// The notebook keeps the listener as long as it lives, so a listener
@@ -371,11 +387,43 @@ pub fn draw_page(
     });
     kritzel_render::Raster::for_page(
         page,
+        document.layers(),
         width,
         background
             .as_ref()
             .map(|image| (image.pixels.as_slice(), image.width, image.height)),
     )
+}
+
+/// The layer new ink goes on after `changed`, if the layers changed: the
+/// same one as `layer` before, which may have moved, or another one if it
+/// was removed or hidden.
+fn layer_after(document: &Document, layer: usize, changed: Changed) -> Option<usize> {
+    let moved = match changed {
+        Changed::LayerAdded(index) if index <= layer => layer + 1,
+        Changed::LayerRemoved(index) if index < layer => layer - 1,
+        Changed::LayersSwapped(lower) if layer == lower => lower + 1,
+        Changed::LayersSwapped(lower) if layer == lower + 1 => lower,
+        Changed::Layers
+        | Changed::LayerAdded(_)
+        | Changed::LayerRemoved(_)
+        | Changed::LayersSwapped(_) => layer,
+        Changed::Page(_) | Changed::PageAdded(_) | Changed::PageRemoved(_) => return None,
+    };
+    Some(fitting_layer(document, moved))
+}
+
+/// `layer` if it is a shown layer of `document`; else the topmost shown
+/// layer, or, with every layer hidden, the topmost one.
+pub fn fitting_layer(document: &Document, layer: usize) -> usize {
+    let layers = document.layers();
+    if layer < layers.len() && layers[layer].visible {
+        return layer;
+    }
+    layers
+        .iter()
+        .rposition(|layer| layer.visible)
+        .unwrap_or(layers.len() - 1)
 }
 
 /// The name of a notebook as shown to the user: its file name without the
@@ -414,12 +462,15 @@ pub fn new(
                 .ok()
         })
         .collect();
+    // New ink goes on the topmost shown layer.
+    let layer = fitting_layer(&document, usize::MAX);
     let notebook = Rc::new_cyclic(|weak_self| Notebook {
         document: RefCell::new(document),
         tool: Cell::new(Tool::Pen),
         shape: Cell::new(kritzel_ink::Shape::Line),
         pen: Cell::new(Pen::from(crate::settings::get().pen)),
         highlighter: Cell::new(Pen::from(crate::settings::get().highlighter)),
+        layer: Cell::new(layer),
         zoom: Cell::new(1.0),
         debug_overlay: debug::options().overlay.then(debug::new_overlay_label),
         latency: debug::options().latency.then(debug::LatencyMeter::new),
@@ -516,6 +567,11 @@ pub fn new(
             .build(),
     );
     header_bar.pack_end(&add_page);
+    header_bar.pack_end(&layers::button(&notebook, {
+        let notebook = notebook.clone();
+        let pages = pages.clone();
+        move |changed| show_change(&notebook, &pages, Some(changed))
+    }));
 
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header_bar);
@@ -856,6 +912,19 @@ fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Change
         Changed::PageAdded(index) | Changed::PageRemoved(index) => {
             rebuild_pages_from(notebook, pages, index);
         }
+        // Showing or hiding a layer changes every page.
+        Changed::Layers
+        | Changed::LayerAdded(_)
+        | Changed::LayerRemoved(_)
+        | Changed::LayersSwapped(_) => {
+            let mut child = pages.first_child();
+            while let Some(widget) = child {
+                if let Some(canvas) = widget.downcast_ref::<Canvas>() {
+                    canvas.redraw();
+                }
+                child = widget.next_sibling();
+            }
+        }
     }
     notebook.changed(changed);
 }
@@ -1071,4 +1140,64 @@ fn zoom_to(
         hadjustment.set_value(x);
         vadjustment.set_value(y);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kritzel_core::{Layer, PageSize};
+
+    #[test]
+    fn new_ink_goes_on_a_shown_layer() {
+        let mut document = Document::new(PageSize {
+            width: 100.0,
+            height: 100.0,
+        });
+        document.add_layer();
+        document.add_layer();
+        let hidden = Layer {
+            visible: false,
+            ..Layer::default()
+        };
+        document.set_layer(2, hidden.clone());
+
+        assert_eq!(fitting_layer(&document, 1), 1);
+        // Hidden or gone: the topmost shown layer instead.
+        assert_eq!(fitting_layer(&document, 2), 1);
+        assert_eq!(fitting_layer(&document, 7), 1);
+        // With every layer hidden, the topmost.
+        document.set_layer(0, hidden.clone());
+        document.set_layer(1, hidden);
+        assert_eq!(fitting_layer(&document, 0), 2);
+    }
+
+    #[test]
+    fn new_ink_stays_on_its_layer_when_layers_below_come_and_go() {
+        let mut document = Document::new(PageSize {
+            width: 100.0,
+            height: 100.0,
+        });
+        document.add_layer();
+        document.add_layer();
+        // Ink goes on layer 2. Removing layer 0 moves it to 1, and undo
+        // moves it back.
+        assert!(document.remove_layer(0));
+        assert_eq!(layer_after(&document, 2, Changed::LayerRemoved(0)), Some(1));
+        assert_eq!(document.undo(), Some(Changed::LayerAdded(0)));
+        assert_eq!(layer_after(&document, 1, Changed::LayerAdded(0)), Some(2));
+        // Undoing the layer the ink goes on picks the topmost one left.
+        document.add_layer();
+        assert_eq!(document.undo(), Some(Changed::LayerRemoved(3)));
+        assert_eq!(layer_after(&document, 3, Changed::LayerRemoved(3)), Some(2));
+        // Swapped, it moves along.
+        assert_eq!(
+            layer_after(&document, 1, Changed::LayersSwapped(1)),
+            Some(2)
+        );
+        assert_eq!(
+            layer_after(&document, 2, Changed::LayersSwapped(1)),
+            Some(1)
+        );
+        assert_eq!(layer_after(&document, 2, Changed::Page(0)), None);
+    }
 }

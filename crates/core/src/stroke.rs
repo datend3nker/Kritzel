@@ -60,6 +60,8 @@ pub struct Stroke {
     /// Zero if unknown.
     pub started_at_ms: u64,
     pub points: Vec<StrokePoint>,
+    /// Index of the layer the stroke is on, see `Document::layers`.
+    pub layer: usize,
 }
 
 impl Stroke {
@@ -71,6 +73,7 @@ impl Stroke {
             color,
             brush: Brush::Pen,
             started_at_ms: 0,
+            layer: 0,
             points: Vec::new(),
         }
     }

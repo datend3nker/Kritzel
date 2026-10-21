@@ -228,6 +228,7 @@ mod tests {
             y: 100.0,
             width: 200.0,
             markdown: "Hello".to_owned(),
+            layer: 0,
         });
         let mut second = Page::new(PageSize::A4);
         second.paper = Paper::Squared;

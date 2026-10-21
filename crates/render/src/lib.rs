@@ -6,9 +6,11 @@
 //! (roadmap E2.3); the backend is decided in ADR 0006
 //! (`docs/decisions/0006-platforms-and-portable-rendering.md`).
 
+use std::collections::BTreeSet;
+
 use kritzel_core::{
-    Brush, Color as PageColor, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Page,
-    PageSize, Paper, Stroke, StrokePoint, TextBox,
+    Brush, Color as PageColor, Layer, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR,
+    Page, PageSize, Paper, Stroke, StrokePoint, TextBox,
 };
 use kritzel_text::PathCommand;
 use tiny_skia::{
@@ -78,8 +80,10 @@ impl Raster {
     ///
     /// `background` is the page's PDF background, already rendered, as for
     /// `draw_background`: pixels, width and height.
+    /// Only what lies on shown `layers` is drawn.
     pub fn for_page(
         page: &Page,
+        layers: &[Layer],
         width: u32,
         background: Option<(&[u8], u32, u32)>,
     ) -> Option<Self> {
@@ -89,8 +93,7 @@ impl Raster {
             raster.draw_background(pixels, width, height, page.size);
         }
         raster.draw_paper(page.size, page.paper);
-        raster.draw_strokes(&page.strokes);
-        raster.draw_texts(&page.texts);
+        raster.draw_layers(layers, &page.strokes, &page.texts);
         Some(raster)
     }
 
@@ -175,8 +178,39 @@ impl Raster {
         }
     }
 
+    /// Draws the strokes and text boxes that lie on shown `layers`, layer by
+    /// layer from the bottom: in each layer first its strokes, then its text
+    /// boxes. So a text box covers the ink of lower layers, and the ink of
+    /// upper layers covers it.
+    pub fn draw_layers<'a>(
+        &mut self,
+        layers: &[Layer],
+        strokes: impl IntoIterator<Item = &'a Stroke>,
+        texts: impl IntoIterator<Item = &'a TextBox>,
+    ) {
+        let strokes: Vec<&Stroke> = strokes.into_iter().collect();
+        let texts: Vec<&TextBox> = texts.into_iter().collect();
+        let in_use: BTreeSet<usize> = strokes
+            .iter()
+            .map(|stroke| stroke.layer)
+            .chain(texts.iter().map(|text| text.layer))
+            .collect();
+        for layer in in_use {
+            if !kritzel_core::shown(layers, layer) {
+                continue;
+            }
+            self.draw_strokes(
+                strokes
+                    .iter()
+                    .copied()
+                    .filter(|stroke| stroke.layer == layer),
+            );
+            self.draw_texts(texts.iter().copied().filter(|text| text.layer == layer));
+        }
+    }
+
     /// Draws text boxes in ink black, on top of everything drawn so far.
-    pub fn draw_texts(&mut self, texts: &[TextBox]) {
+    pub fn draw_texts<'a>(&mut self, texts: impl IntoIterator<Item = &'a TextBox>) {
         let mut paint = Paint::default();
         paint.set_color(Color::BLACK);
         let mut marker = Paint::default();
@@ -210,13 +244,9 @@ impl Raster {
         }
     }
 
-    /// Draws the strokes of a page: highlighters first, so they lie behind
-    /// the ink, then pen strokes in their order.
+    /// Draws the strokes of a page in `kritzel_ink::drawing_order`.
     pub fn draw_strokes<'a>(&mut self, strokes: impl IntoIterator<Item = &'a Stroke>) {
-        let (highlighters, pens): (Vec<&Stroke>, Vec<&Stroke>) = strokes
-            .into_iter()
-            .partition(|stroke| stroke.brush == Brush::Highlighter);
-        for stroke in highlighters.into_iter().chain(pens) {
+        for stroke in kritzel_ink::drawing_order(strokes) {
             self.draw_stroke(stroke);
         }
     }
@@ -514,9 +544,76 @@ mod tests {
         stroke.push(point(50.0, 100.0, 1.0));
         page.strokes.push(stroke);
 
-        let raster = Raster::for_page(&page, 50, None).unwrap();
+        let raster = Raster::for_page(&page, &[], 50, None).unwrap();
         assert_eq!((raster.width(), raster.height()), (50, 100));
         assert!(has_ink(&raster, 25, 50));
+    }
+
+    #[test]
+    fn hidden_layers_are_not_drawn() {
+        let mut page = Page::new(kritzel_core::PageSize {
+            width: 100.0,
+            height: 100.0,
+        });
+        let mut stroke = Stroke::new(10.0, kritzel_core::Color::BLACK);
+        stroke.layer = 1;
+        stroke.push(point(50.0, 50.0, 1.0));
+        page.strokes.push(stroke);
+        let shown = Layer {
+            name: None,
+            visible: true,
+        };
+        let hidden = Layer {
+            visible: false,
+            ..shown.clone()
+        };
+
+        let raster = Raster::for_page(&page, &[shown.clone(), hidden], 100, None).unwrap();
+        assert!(!has_ink(&raster, 50, 50));
+        let raster = Raster::for_page(&page, &[shown.clone(), shown], 100, None).unwrap();
+        assert!(has_ink(&raster, 50, 50));
+    }
+
+    #[test]
+    fn text_boxes_lie_between_the_ink_of_lower_and_upper_layers() {
+        let mut page = Page::new(kritzel_core::PageSize {
+            width: 200.0,
+            height: 60.0,
+        });
+        // A wide stroke right through the text, once below and once above.
+        let stroke_on = |layer| {
+            let mut stroke = Stroke::new(40.0, kritzel_core::Color::rgb(0, 0, 255));
+            stroke.layer = layer;
+            stroke.push(point(0.0, 30.0, 1.0));
+            stroke.push(point(200.0, 30.0, 1.0));
+            stroke
+        };
+        page.texts.push(TextBox {
+            x: 10.0,
+            y: 10.0,
+            width: 180.0,
+            markdown: "# MMMM".to_owned(),
+            layer: 1,
+        });
+        let layers = [Layer::default(), Layer::default(), Layer::default()];
+        // Black text shows as pixels without any blue.
+        let has_black = |raster: &Raster| {
+            (0..200)
+                .flat_map(|x| (0..60).map(move |y| (x, y)))
+                .any(|(x, y)| {
+                    let pixel = raster.pixmap.pixel(x, y).unwrap();
+                    pixel.blue() < 100
+                })
+        };
+
+        page.strokes = vec![stroke_on(0)];
+        assert!(has_black(
+            &Raster::for_page(&page, &layers, 200, None).unwrap()
+        ));
+        page.strokes = vec![stroke_on(2)];
+        assert!(!has_black(
+            &Raster::for_page(&page, &layers, 200, None).unwrap()
+        ));
     }
 
     #[test]
@@ -590,6 +687,7 @@ mod tests {
             y: 10.0,
             width: 180.0,
             markdown: "# MMMM".to_owned(),
+            layer: 0,
         }]);
         let inked = (0..200)
             .flat_map(|x| (0..60).map(move |y| (x, y)))

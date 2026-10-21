@@ -263,6 +263,7 @@ fn paginate(
                     y,
                     width: (width * scale) as f32,
                     markdown: escape_markdown(&text),
+                    layer: 0,
                 });
             }
         }
