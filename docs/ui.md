@@ -136,5 +136,4 @@ Ideas from GoodNotes that are not planned for a milestone yet:
 - Favorites and recently opened notebooks
 - Search in titles; search in handwriting comes with
   [E12](roadmap.md#e12-handwriting-recognition)
-- Shapes tool, images, stickers
-- Page templates beyond the four basic papers (planners, Cornell notes)
+- Shapes tool, stickers

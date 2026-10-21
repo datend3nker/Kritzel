@@ -47,6 +47,7 @@ Area labels name the crate or topic: `core`, `ink`, `render`, `pdf`, `text`,
 | **M2: Rnote and text** (v0.2) | E8, E9, E10 | Open and save `.rnote`, Markdown text boxes |
 | **M2.5: Everyday comfort** (v0.2.x) | E14, E15, E16, E17, E18, E19 | Rich Markdown, tool settings, a tidy library, preferences, shapes and templates, fast large pages |
 | **M3: Recognition** (v0.3) | E11, E12 | Formula and handwriting recognition as suggestions |
+| **M4: Rich notes** (v0.4) | E14, E15 | Tags, links between pages, page templates; images and pasting from other apps |
 | **Later** | E13 | Windows |
 
 ---
@@ -147,6 +148,8 @@ view described in [ui.md](ui.md#notebook).
   - Pen, highlighter, eraser and lasso; a few color and width presets.
 - [x] **E3.10** Show page thumbnails in a sidebar · `feature` `app-gtk`
   - Clicking a thumbnail scrolls to that page.
+- [ ] **E3.11** Show the selected color and width in the pen cursor · `feature` `app-gtk`
+  - Hovering pen or mouse shows a dot in the color and size of the next stroke.
 
 ### E4: Native file format
 
@@ -496,6 +499,65 @@ use pleasant and come before recognition, which needs larger decisions.
   and compare 2–3 candidates by character error rate. Candidates to check
   (licenses of weights and data not verified): TrOCR (MIT code), Kraken
   (Apache-2.0), PyLaia (MIT).
+
+---
+
+## M4: Rich notes (v0.4)
+
+### E14: Organizing pages
+
+`epic` · `feature` · `core` · `app-gtk`
+
+**Goal:** find and connect pages across notebooks, and start pages from
+more than a blank sheet.
+
+**Acceptance criteria:**
+- Pages can be tagged, and all pages with a tag can be listed across the
+  library.
+- A page can link to another page; the link survives renaming and moving
+  notebooks.
+- New pages can start from a template.
+
+**Tickets:**
+
+- [ ] **E14.1** Tag pages · `feature` `core` `app-gtk`
+  - Add and remove tags on a page; tags are stored in the notebook file.
+- [ ] **E14.2** List all pages with a tag across the library · `feature` `io` `app-gtk`
+  - Clicking a result opens the notebook at that page.
+- [ ] **E14.3** Give pages stable IDs for links · `feature` `core` `io`
+  - IDs stay the same when pages, notebooks or folders are moved or renamed.
+- [ ] **E14.4** Link from a page to another page · `feature` `core` `app-gtk`
+  - Following a link opens the target page; the back button returns.
+- [ ] **E14.5** Show a clear message for links whose target is gone · `feature` `app-gtk`
+- [ ] **E14.6** Add page templates beyond the basic papers · `feature` `core` `render`
+  - For example planner, Cornell notes and music staff.
+- [ ] **E14.7** Save a page as a template · `feature` `io` `app-gtk`
+
+### E15: Images and clipboard
+
+`epic` · `feature` · `core` · `app-gtk`
+
+**Goal:** bring pictures and text from other apps into notes, and take them
+out again.
+
+**Acceptance criteria:**
+- Images can be added from a file or the clipboard, then moved and resized.
+- Formatted text pasted from a browser or office app keeps headings,
+  emphasis and lists.
+- Selected content can be copied into other apps.
+
+**Tickets:**
+
+- [ ] **E15.1** Add image objects to the document model · `feature` `core`
+  - Images are stored inside the notebook file (ADR 0007).
+- [ ] **E15.2** Insert an image from a file · `feature` `app-gtk`
+- [ ] **E15.3** Move, resize and delete images · `feature` `app-gtk`
+- [ ] **E15.4** Paste images from the clipboard · `feature` `app-gtk`
+- [ ] **E15.5** Paste formatted text as a text box · `feature` `text` `app-gtk`
+  - HTML from the clipboard becomes Markdown in a text box (needs E9).
+- [ ] **E15.6** Copy selected images and text to the clipboard · `feature` `app-gtk`
+  - Other apps receive an image or formatted text.
+- [ ] **E15.7** Include images in PDF export · `feature` `pdf`
 
 ---
 
