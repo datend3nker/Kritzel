@@ -52,6 +52,24 @@ jobs:
           desktop-file-validate data/io.github.datend3nker.Kritzel.desktop
           appstreamcli validate --no-net data/io.github.datend3nker.Kritzel.metainfo.xml
 
+  # Builds the Flatpak from build-aux/flatpak, as people will install it
+  # (roadmap E7). The container brings flatpak-builder and the GNOME SDK.
+  # Assumption: the image tag matches the runtime version in the manifest.
+  flatpak:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build the Flatpak
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: kritzel.flatpak
+          manifest-path: build-aux/flatpak/io.github.datend3nker.Kritzel.yml
+          cache-key: flatpak-builder-${{ github.sha }}
+
   # One codebase for Linux and Windows: this job builds and tests the same
   # code with GTK from MSYS2 and the GNU Rust toolchain. Formatting, lints
   # and metadata are checked on Linux only; they do not depend on the

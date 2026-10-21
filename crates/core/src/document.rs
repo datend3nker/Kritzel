@@ -1089,6 +1089,7 @@ mod tests {
                 y,
                 pressure: 1.0,
                 time_ms: 0,
+                tilt: None,
             });
         }
         stroke
@@ -1288,6 +1289,7 @@ mod tests {
             y: 2.0,
             pressure: 1.0,
             time_ms: 0,
+            tilt: None,
         });
         document.add_stroke(0, moved);
         document.move_strokes(0, &[0], 10.0, 20.0);

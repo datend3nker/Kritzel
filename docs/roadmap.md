@@ -358,7 +358,9 @@ use pleasant and come before recognition, which needs larger decisions.
 - [x] **E15.4** Choose what the pen's side button does · `feature` `app-gtk`
   - Nothing or erase; a menu could follow.
 - [ ] **E15.5** Store pen tilt per point and shape strokes with it · `feature` `core` `ink`
-  - Only after testing that tilt arrives from the tablet (E2.1).
+  - Tilt is stored per point. Shaping depends on the tool: a fineliner
+    ignores tilt, a fountain pen would use it. Comes after testing that tilt
+    arrives from the tablet (E2.1).
 - [x] **E15.6** Ship own icons for pen, highlighter, eraser, lasso and text · `task` `app-gtk`
   - Icon themes such as Breeze lack some of the icons used now.
 
@@ -377,8 +379,8 @@ use pleasant and come before recognition, which needs larger decisions.
   - Like the folders of a degree: semester, course, notebook. Can be hidden.
 - [x] **E16.2** Duplicate, export and show in the file manager from the menu · `feature` `app-gtk`
 - [x] **E16.3** Mark notebooks as favorites and pin them to the top · `feature` `app-gtk`
-- [ ] **E16.4** Add colors and tags to notebooks and filter by them · `feature` `io` `app-gtk`
-  - Stored in Kritzel's settings for now, like favorites; colors are open.
+- [x] **E16.4** Add colors and tags to notebooks and filter by them · `feature` `io` `app-gtk`
+  - Stored in Kritzel's settings for now, like favorites.
 - [x] **E16.5** Bookmark pages and list the bookmarks in the sidebar · `feature` `core` `app-gtk`
 
 ### E17: Preferences
@@ -458,6 +460,8 @@ use pleasant and come before recognition, which needs larger decisions.
 **Tickets:**
 
 - [ ] **E12.1** Choose a handwriting model with good German support · `research` `recognition`
+  - `cargo run -p kritzel-render --example export_lines` exports the lines
+    of a notebook as images, next to text files for what they say.
 - [ ] **E12.2** Recognize handwritten text as a suggestion layer · `feature` `recognition`
 - [ ] **E12.3** Search in handwritten notes · `feature` `app-gtk`
 

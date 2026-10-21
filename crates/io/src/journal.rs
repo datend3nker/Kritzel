@@ -500,6 +500,7 @@ mod tests {
                 y,
                 pressure: 0.5,
                 time_ms: 0,
+                tilt: None,
             });
         }
         stroke

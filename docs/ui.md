@@ -40,6 +40,9 @@ The library shows the content of one folder as a grid:
 - **Tags:** *Tags…* in a tile's menu gives a folder or notebook tags,
   shown on its tile. The library's top folder lists all tags as buttons;
   choosing one shows everything with that tag, from any folder.
+- **Colors:** *Color…* in a tile's menu gives a folder or notebook one of
+  seven colors, shown as a stripe on its tile. The used colors join the
+  tags as filters in the library's top folder.
 - **Sorting** by name or by last change.
 - A **folder tree** beside the grid shows every folder of the library at
   once, like semester › course › notebook. Choosing a folder opens it;

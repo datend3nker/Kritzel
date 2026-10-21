@@ -405,6 +405,7 @@ impl Line {
                 pressure: pressure.clamp(0.0, 1.0) as f32,
                 // Rnote does not store when points were made.
                 time_ms: 0,
+                tilt: None,
             });
         }
         stroke

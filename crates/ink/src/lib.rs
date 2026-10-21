@@ -86,6 +86,7 @@ pub fn curve(
                 pressure: from.pressure + (to.pressure - from.pressure) * t,
                 time_ms: from.time_ms
                     + ((to.time_ms.saturating_sub(from.time_ms)) as f32 * t).round() as u32,
+                tilt: None,
             }
         })
         .collect()
@@ -292,6 +293,45 @@ pub fn bounds<'a>(strokes: impl IntoIterator<Item = &'a Stroke>) -> Option<Bound
     result
 }
 
+/// Groups the pen strokes among `strokes` into lines of handwriting, top
+/// to bottom, as indices into `strokes`. Highlighter strokes are left out.
+///
+/// A stroke joins the line above it when their heights overlap by at least
+/// half of the smaller one; otherwise it starts a new line. Columns side by
+/// side end up in one line, and so does a dot or accent written high above
+/// a line of small letters only. Good enough for the recognition spike
+/// (roadmap E12.1); recognition itself needs better grouping.
+pub fn lines(strokes: &[Stroke]) -> Vec<Vec<usize>> {
+    let mut spans: Vec<(usize, Bounds)> = strokes
+        .iter()
+        .enumerate()
+        .filter(|(_, stroke)| stroke.brush == Brush::Pen)
+        .filter_map(|(index, stroke)| Some((index, bounds([stroke])?)))
+        .collect();
+    spans.sort_by(|(_, a), (_, b)| (a.min_y + a.max_y).total_cmp(&(b.min_y + b.max_y)));
+    let mut lines: Vec<(Vec<usize>, f32, f32)> = Vec::new();
+    for (index, span) in spans {
+        if let Some((members, top, bottom)) = lines.last_mut() {
+            let overlap = bottom.min(span.max_y) - top.max(span.min_y);
+            let smaller = (*bottom - *top).min(span.max_y - span.min_y);
+            if overlap >= smaller / 2.0 {
+                members.push(index);
+                *top = top.min(span.min_y);
+                *bottom = bottom.max(span.max_y);
+                continue;
+            }
+        }
+        lines.push((vec![index], span.min_y, span.max_y));
+    }
+    lines
+        .into_iter()
+        .map(|(mut members, _, _)| {
+            members.sort_unstable();
+            members
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,6 +416,7 @@ mod tests {
                 y,
                 pressure: 1.0,
                 time_ms: 0,
+                tilt: None,
             })
             .to_vec();
         let smoothed = smoothed(&points);
@@ -412,6 +453,7 @@ mod tests {
                 y: 0.0,
                 pressure: 1.0,
                 time_ms: 0,
+                tilt: None,
             });
         }
         stroke
@@ -443,6 +485,7 @@ mod tests {
             y: 3.0,
             pressure: 1.0,
             time_ms: 0,
+            tilt: None,
         });
         assert!(hits(&stroke, 3.0, 4.0, 0.5));
         assert!(!hits(&stroke, 3.0, 5.0, 0.5));
@@ -466,6 +509,7 @@ mod tests {
             y,
             pressure: 0.5,
             time_ms: 0,
+            tilt: None,
         }
     }
 
@@ -556,5 +600,50 @@ mod tests {
     #[test]
     fn no_strokes_have_no_bounds() {
         assert_eq!(bounds([]), None);
+    }
+
+    /// A pen stroke from (x, y) to (x + 10, y + height).
+    fn word(x: f32, y: f32, height: f32) -> Stroke {
+        let mut stroke = Stroke::new(1.0, Color::BLACK);
+        for (x, y) in [(x, y), (x + 10.0, y + height)] {
+            stroke.points.push(StrokePoint {
+                x,
+                y,
+                pressure: 0.5,
+                time_ms: 0,
+                tilt: None,
+            });
+        }
+        stroke
+    }
+
+    #[test]
+    fn strokes_side_by_side_form_one_line() {
+        let strokes = [word(0.0, 100.0, 10.0), word(20.0, 102.0, 10.0)];
+        assert_eq!(lines(&strokes), [vec![0, 1]]);
+    }
+
+    #[test]
+    fn lines_are_found_top_to_bottom() {
+        let strokes = [
+            word(0.0, 200.0, 10.0),
+            word(0.0, 100.0, 10.0),
+            word(30.0, 201.0, 10.0),
+        ];
+        assert_eq!(lines(&strokes), [vec![1], vec![0, 2]]);
+    }
+
+    #[test]
+    fn a_dot_above_a_letter_stays_in_its_line() {
+        // A tall letter and the dot of an i next to it.
+        let strokes = [word(0.0, 100.0, 14.0), word(12.0, 101.0, 1.0)];
+        assert_eq!(lines(&strokes), [vec![0, 1]]);
+    }
+
+    #[test]
+    fn highlighter_strokes_are_no_handwriting() {
+        let mut marker = word(0.0, 100.0, 10.0);
+        marker.brush = Brush::Highlighter;
+        assert!(lines(&[marker]).is_empty());
     }
 }
