@@ -455,6 +455,8 @@ use pleasant and come before recognition, which needs larger decisions.
 **Tickets:**
 
 - [ ] **E12.1** Choose a handwriting model with good German support · `research` `recognition`
+  - `cargo run -p kritzel-render --example export_lines` exports the lines
+    of a notebook as images, next to text files for what they say.
 - [ ] **E12.2** Recognize handwritten text as a suggestion layer · `feature` `recognition`
 - [ ] **E12.3** Search in handwritten notes · `feature` `app-gtk`
 
