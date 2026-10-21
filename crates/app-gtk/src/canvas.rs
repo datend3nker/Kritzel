@@ -905,6 +905,7 @@ mod imp {
                     y,
                     pressure: 1.0,
                     time_ms: 0,
+                    tilt: None,
                 });
             }
             self.state.borrow_mut().current = Some(stroke);
@@ -1200,6 +1201,7 @@ mod imp {
                 pressure,
                 // GTK's event clock wraps around after about 49 days.
                 time_ms: sample.time_ms.wrapping_sub(started_ms),
+                tilt: sample.tilt.map(|(x, y)| (x as f32, y as f32)),
             };
 
             let drawn_piece = {
