@@ -24,7 +24,7 @@ use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 
-use kritzel_core::{Change, Document, PageSize, Step};
+use kritzel_core::{Change, Document, PageSize, Step, Transform};
 use serde::{Deserialize, Serialize};
 
 use crate::native::{
@@ -244,15 +244,25 @@ enum FileStep {
         page: u32,
         stroke: FileStroke,
     },
-    RemoveStrokes {
+    MoveItems {
         page: u32,
-        removed: Vec<(u32, FileStroke)>,
-    },
-    MoveStrokes {
-        page: u32,
-        indices: Vec<u32>,
+        strokes: Vec<u32>,
+        texts: Vec<u32>,
         dx: f32,
         dy: f32,
+    },
+    ScaleItems {
+        page: u32,
+        strokes: Vec<(u32, FileStroke)>,
+        texts: Vec<(u32, FileText)>,
+        about: (f32, f32),
+        scale: f32,
+        offset: (f32, f32),
+    },
+    RemoveItems {
+        page: u32,
+        strokes: Vec<(u32, FileStroke)>,
+        texts: Vec<(u32, FileText)>,
     },
     AddText {
         page: u32,
@@ -318,23 +328,52 @@ fn step_to_file(step: &Step) -> FileStep {
             page: index(page),
             stroke: stroke_to_file(stroke),
         },
-        Change::RemoveStrokes { page, removed } => FileStep::RemoveStrokes {
+        Change::MoveItems {
+            page,
+            strokes,
+            texts,
+            dx,
+            dy,
+        } => FileStep::MoveItems {
             page: index(page),
-            removed: removed
+            strokes: strokes.iter().map(index).collect(),
+            texts: texts.iter().map(index).collect(),
+            dx: *dx,
+            dy: *dy,
+        },
+        Change::ScaleItems {
+            page,
+            strokes,
+            texts,
+            transform,
+        } => FileStep::ScaleItems {
+            page: index(page),
+            strokes: strokes
                 .iter()
                 .map(|(at, stroke)| (index(at), stroke_to_file(stroke)))
                 .collect(),
+            texts: texts
+                .iter()
+                .map(|(at, text)| (index(at), text_to_file(text)))
+                .collect(),
+            about: transform.about,
+            scale: transform.scale,
+            offset: transform.offset,
         },
-        Change::MoveStrokes {
+        Change::RemoveItems {
             page,
-            indices,
-            dx,
-            dy,
-        } => FileStep::MoveStrokes {
+            strokes,
+            texts,
+        } => FileStep::RemoveItems {
             page: index(page),
-            indices: indices.iter().map(index).collect(),
-            dx: *dx,
-            dy: *dy,
+            strokes: strokes
+                .iter()
+                .map(|(at, stroke)| (index(at), stroke_to_file(stroke)))
+                .collect(),
+            texts: texts
+                .iter()
+                .map(|(at, text)| (index(at), text_to_file(text)))
+                .collect(),
         },
         Change::AddText { page, text } => FileStep::AddText {
             page: index(page),
@@ -400,7 +439,7 @@ fn step_from_file(file: FileStep) -> Option<Step> {
             endless,
         } => {
             let size = PageSize { width, height };
-            if !native::is_valid_page_size(size) {
+            if !size.is_valid() {
                 return None;
             }
             Change::AddPage {
@@ -417,23 +456,56 @@ fn step_from_file(file: FileStep) -> Option<Step> {
             page: index(page),
             stroke: stroke_from_file(stroke)?,
         },
-        FileStep::RemoveStrokes { page, removed } => Change::RemoveStrokes {
+        FileStep::MoveItems {
+            page,
+            strokes,
+            texts,
+            dx,
+            dy,
+        } => Change::MoveItems {
             page: index(page),
-            removed: removed
+            strokes: strokes.into_iter().map(index).collect(),
+            texts: texts.into_iter().map(index).collect(),
+            dx,
+            dy,
+        },
+        FileStep::ScaleItems {
+            page,
+            strokes,
+            texts,
+            about,
+            scale,
+            offset,
+        } => Change::ScaleItems {
+            page: index(page),
+            strokes: strokes
                 .into_iter()
                 .map(|(at, stroke)| Some((index(at), stroke_from_file(stroke)?)))
                 .collect::<Option<_>>()?,
+            texts: texts
+                .into_iter()
+                .map(|(at, text)| Some((index(at), text_from_file(text)?)))
+                .collect::<Option<_>>()?,
+            transform: Transform {
+                about,
+                scale,
+                offset,
+            },
         },
-        FileStep::MoveStrokes {
+        FileStep::RemoveItems {
             page,
-            indices,
-            dx,
-            dy,
-        } => Change::MoveStrokes {
+            strokes,
+            texts,
+        } => Change::RemoveItems {
             page: index(page),
-            indices: indices.into_iter().map(index).collect(),
-            dx,
-            dy,
+            strokes: strokes
+                .into_iter()
+                .map(|(at, stroke)| Some((index(at), stroke_from_file(stroke)?)))
+                .collect::<Option<_>>()?,
+            texts: texts
+                .into_iter()
+                .map(|(at, text)| Some((index(at), text_from_file(text)?)))
+                .collect::<Option<_>>()?,
         },
         FileStep::AddText { page, text } => Change::AddText {
             page: index(page),
@@ -515,8 +587,8 @@ mod tests {
         document.record_steps();
         document.add_stroke(0, stroke(100.0));
         document.add_stroke(0, stroke(200.0));
-        document.move_strokes(0, &[1], 5.0, 0.0);
-        document.remove_strokes(0, &[0]);
+        document.move_items(0, &[1], &[], 5.0, 0.0);
+        document.remove_items(0, &[0], &[]);
         document.undo();
         document.redo();
         document.undo();
@@ -524,6 +596,7 @@ mod tests {
             x: 1.0,
             y: 2.0,
             width: 100.0,
+            size: TextBox::DEFAULT_SIZE,
             markdown: "# Hi".to_owned(),
             layer: 0,
         };
@@ -533,15 +606,28 @@ mod tests {
             index,
             TextBox {
                 markdown: "# Hello".to_owned(),
-                ..text
+                ..text.clone()
             },
         );
+        document.move_items(0, &[0], &[index], 0.0, 3.0);
+        document.scale_items(
+            0,
+            &[0],
+            &[index],
+            Transform {
+                about: (0.0, 0.0),
+                scale: 1.5,
+                offset: (0.0, 0.0),
+            },
+        );
+        document.remove_items(0, &[1], &[index]);
+        document.undo();
         document.add_page();
         document.add_page();
         document.remove_page(1);
         document.remove_text(0, 0);
         document.set_bookmark(0, true);
-        let layer = document.add_layer();
+        let layer = document.add_layer().unwrap();
         document.set_layer(
             layer,
             kritzel_core::Layer {

@@ -11,6 +11,7 @@
 mod canvas;
 mod cursor;
 mod debug;
+mod endless;
 mod folder_tree;
 mod layers;
 mod library;

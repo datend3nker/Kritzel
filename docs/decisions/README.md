@@ -24,3 +24,4 @@ behind it is forgotten.
 | [0011](0011-rnote-import.md) | Import and export Rnote files | proposed |
 | [0012](0012-journal-between-saves.md) | Journal between saves | proposed |
 | [0013](0013-formulas-with-latex-rust.md) | Formulas with latex-rust, diagrams with merman | proposed |
+| [0014](0014-endless-pages-in-every-direction.md) | Endless pages in every direction | proposed |

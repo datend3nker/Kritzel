@@ -126,6 +126,47 @@ impl Paper {
         }
         pattern
     }
+
+    /// Where the pattern goes in the part of an endless page from `origin`
+    /// that is `size` large. The pattern repeats from the page's (0, 0),
+    /// so it stays in place whichever part is asked for. Cornell notes and
+    /// the planner are laid out for one sheet; on an endless page Cornell
+    /// notes are only lined and the planner is blank.
+    pub fn endless_pattern(self, origin: (f32, f32), size: PageSize) -> PaperPattern {
+        let mut pattern = PaperPattern::default();
+        let (left, top) = origin;
+        let (right, bottom) = (left + size.width, top + size.height);
+        let horizontal = |y| (left, y, right, y);
+        match self {
+            Paper::Blank | Paper::Planner => {}
+            Paper::Lined | Paper::Cornell => {
+                pattern
+                    .lines
+                    .extend(grid(top, bottom, LINE_SPACING).map(horizontal));
+            }
+            Paper::Squared => {
+                pattern
+                    .lines
+                    .extend(grid(top, bottom, GRID_SPACING).map(horizontal));
+                pattern
+                    .lines
+                    .extend(grid(left, right, GRID_SPACING).map(|x| (x, top, x, bottom)));
+            }
+            Paper::Dotted => {
+                for y in grid(top, bottom, GRID_SPACING) {
+                    pattern
+                        .dots
+                        .extend(grid(left, right, GRID_SPACING).map(|x| (x, y)));
+                }
+            }
+        }
+        pattern
+    }
+}
+
+/// The multiples of `step` from `start` up to, not including, `end`.
+fn grid(start: f32, end: f32, step: f32) -> impl Iterator<Item = f32> {
+    steps((start / step).ceil() * step, end, step)
 }
 
 /// The positions `start`, `start + step`, … that are less than `end`.
@@ -187,6 +228,35 @@ mod tests {
         let horizontal = pattern.lines.iter().filter(|line| line.1 == line.3).count();
         let vertical = pattern.lines.len() - horizontal;
         assert_eq!((horizontal, vertical), (5, 3));
+    }
+
+    #[test]
+    fn endless_paper_repeats_from_the_corner_of_the_page() {
+        let size = PageSize {
+            width: 20.0,
+            height: 3.0 * LINE_SPACING,
+        };
+        let pattern = Paper::Lined.endless_pattern((-10.0, -LINE_SPACING - 1.0), size);
+        let rows: Vec<f32> = pattern.lines.iter().map(|line| line.1).collect();
+        assert_eq!(rows, [-LINE_SPACING, 0.0, LINE_SPACING]);
+        assert_eq!(pattern.lines[0].0, -10.0);
+        assert_eq!(pattern.lines[0].2, 10.0);
+    }
+
+    #[test]
+    fn endless_dots_lie_on_the_same_grid_in_every_part() {
+        let size = PageSize {
+            width: 3.0 * GRID_SPACING,
+            height: GRID_SPACING,
+        };
+        let left = Paper::Dotted.endless_pattern((-2.0 * GRID_SPACING, 0.0), size);
+        let right = Paper::Dotted.endless_pattern((-0.5 * GRID_SPACING, 0.0), size);
+        assert!(right.dots.iter().all(|dot| {
+            let column = dot.0 / GRID_SPACING;
+            (column - column.round()).abs() < 1e-4
+        }));
+        assert!(left.dots.contains(&(-GRID_SPACING, 0.0)));
+        assert!(right.dots.contains(&(0.0, 0.0)));
     }
 
     #[test]

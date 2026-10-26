@@ -81,7 +81,8 @@ pub enum RnoteError {
 pub struct LeftOut {
     /// Pictures and imported PDF pages, which Kritzel cannot show yet.
     pub images: usize,
-    /// Strokes of a kind Kritzel does not know, or that are damaged.
+    /// Strokes and text boxes of a kind Kritzel does not know, or that are
+    /// damaged.
     pub unknown: usize,
 }
 
@@ -177,16 +178,23 @@ fn convert(data: &Value) -> Result<RnoteImport, String> {
     // The order strokes were made in, so later ones are drawn on top.
     items.sort_by_key(|(time, _)| *time);
 
-    let pages = paginate(&config, &extent, items.into_iter().map(|(_, item)| item))?;
+    let pages = paginate(
+        &config,
+        &extent,
+        items.into_iter().map(|(_, item)| item),
+        &mut left_out,
+    )?;
     let document = Document::from_pages(pages).ok_or("no pages")?;
     Ok(RnoteImport { document, left_out })
 }
 
-/// Cuts the canvas into pages and places the items on them.
+/// Cuts the canvas into pages and places the items on them. Leaves out
+/// what Kritzel could not load again, counted in `left_out`.
 fn paginate(
     config: &Config,
     extent: &Extent,
     items: impl Iterator<Item = Item>,
+    left_out: &mut LeftOut,
 ) -> Result<Vec<Page>, String> {
     let format = &config.format;
     let scale = 72.0 / format.dpi;
@@ -194,6 +202,9 @@ fn paginate(
         width: (format.width * scale) as f32,
         height: (format.height * scale) as f32,
     };
+    if !size.is_valid() {
+        return Err(format!("page size {} × {}", size.width, size.height));
+    }
     let paper = config.background.paper();
 
     // A page is a tile of the canvas, named by row and column. Rnote's page
@@ -249,22 +260,39 @@ fn paginate(
         match item {
             Item::Strokes(strokes) => {
                 for stroke in strokes {
-                    page.strokes.push(stroke.into_stroke(scale, to_page));
+                    let stroke = stroke.into_stroke(scale, to_page);
+                    if crate::native::is_valid_stroke(&stroke) {
+                        page.strokes.push(stroke);
+                    } else {
+                        left_out.unknown += 1;
+                    }
                 }
             }
             Item::Text {
                 position,
                 width,
+                size,
                 text,
             } => {
                 let (x, y) = to_page(position);
-                page.texts.push(TextBox {
+                let (smallest, largest) = (*TextBox::SIZES.start(), *TextBox::SIZES.end());
+                let size = size
+                    .map(|size| (size * scale) as f32)
+                    .filter(|size| size.is_finite())
+                    .map_or(TextBox::DEFAULT_SIZE, |size| size.clamp(smallest, largest));
+                let text = TextBox {
                     x,
                     y,
                     width: (width * scale) as f32,
+                    size,
                     markdown: escape_markdown(&text),
                     layer: 0,
-                });
+                };
+                if crate::native::is_valid_text(&text) {
+                    page.texts.push(text);
+                } else {
+                    left_out.unknown += 1;
+                }
             }
         }
     }
@@ -278,6 +306,8 @@ enum Item {
     Text {
         position: (f64, f64),
         width: f64,
+        /// The font size, if the file gives one.
+        size: Option<f64>,
         text: String,
     },
 }
@@ -299,6 +329,7 @@ impl Item {
             } => Item::Text {
                 position: transform.apply((0.0, 0.0)),
                 width: text_style.max_width.unwrap_or(DEFAULT_TEXT_WIDTH),
+                size: text_style.font_size,
                 text,
             },
             RnoteStroke::VectorImage(_) | RnoteStroke::BitmapImage(_) => return None,
@@ -879,6 +910,7 @@ impl Transform {
 #[derive(Deserialize)]
 struct TextStyle {
     max_width: Option<f64>,
+    font_size: Option<f64>,
 }
 
 #[cfg(test)]
@@ -1077,7 +1109,51 @@ mod tests {
                 "style": {"smooth": {"stroke_width": 1.0, "stroke_color": null}}}}}],
             "chrono_components": [{"value": {"t": 1}}]}}}"#;
         let import = import(&gzip(json)).unwrap();
-        assert_eq!(stroke_count(&import.document), 1);
+        // Its far end does not fit an f32, so loading the notebook would
+        // fail: it is left out instead.
+        assert_eq!(stroke_count(&import.document), 0);
+        assert_eq!(import.left_out.unknown, 1);
+    }
+
+    #[test]
+    fn what_kritzel_could_not_load_again_is_left_out() {
+        let json = |format_width: f64, text: &str| {
+            format!(
+                r#"{{"version": "0.14.2", "data": {{"engine_snapshot": {{
+            "document": {{"config": {{
+                "format": {{"width": {format_width}, "height": 1000.0, "dpi": 96.0}},
+                "background": {{"pattern": "none"}}, "layout": "infinite"}},
+                "x": 0.0, "y": 0.0, "width": 800.0, "height": 1000.0}},
+            "stroke_components": [{{"value": {{"textstroke": {text}}}}}],
+            "chrono_components": [{{"value": {{"t": 1}}}}]}}}}}}"#
+            )
+        };
+        let text = |max_width: f64, font_size: f64| {
+            format!(
+                r#"{{"text": "Hi", "transform": {{"affine": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 10.0, 20.0, 1.0]}},
+                "text_style": {{"font_size": {font_size}, "max_width": {max_width}}}}}"#
+            )
+        };
+
+        // A page larger than Kritzel allows.
+        assert!(import(&gzip(&json(1e6, &text(100.0, 16.0)))).is_err());
+        // A text box without width.
+        let import_of =
+            |max_width, font_size| import(&gzip(&json(800.0, &text(max_width, font_size))));
+        let without_width = import_of(0.0, 16.0).unwrap();
+        assert_eq!(without_width.document.pages()[0].texts.len(), 0);
+        assert_eq!(without_width.left_out.unknown, 1);
+        // Text sizes beyond the range stop at its ends.
+        let huge = import_of(100.0, 400.0).unwrap();
+        assert_eq!(
+            huge.document.pages()[0].texts[0].size,
+            *TextBox::SIZES.end()
+        );
+        let tiny = import_of(100.0, 1.0).unwrap();
+        assert_eq!(
+            tiny.document.pages()[0].texts[0].size,
+            *TextBox::SIZES.start()
+        );
     }
 
     /// Damaged files must give an error, never a crash or a hang. Changes

@@ -30,6 +30,10 @@ pub enum Brush {
     Pen,
     /// A see-through marker of constant width, drawn behind the ink.
     Highlighter,
+    /// Ink from a broad nib, like a fountain pen's: wide where the line
+    /// runs along the pen's lean, thin across it. The pen's tilt turns the
+    /// nib.
+    Fountain,
 }
 
 /// One sampled position of the pen.

@@ -75,8 +75,8 @@ pub fn paper_choices() -> [(String, PaperChoice, Paper); 6] {
 }
 
 /// The page sizes a new notebook can have, with their names, and whether
-/// the page is endless. An endless page is as wide as the paper the user's
-/// region uses.
+/// the page is endless. An endless page starts as large as the paper the
+/// user's region uses.
 pub fn size_choices() -> [(String, SizeChoice, PageSize, bool); 3] {
     let regional = if prefers_letter() {
         PageSize::LETTER
@@ -92,8 +92,8 @@ pub fn size_choices() -> [(String, SizeChoice, PageSize, bool); 3] {
             PageSize::LETTER,
             false,
         ),
-        // Translators: a page size: one page that grows downwards while
-        // writing, like a roll of paper.
+        // Translators: a page size: one page that reaches in every
+        // direction, like a whiteboard.
         (gettext("Endless"), SizeChoice::Endless, regional, true),
     ]
 }
@@ -797,7 +797,7 @@ impl Place {
                 return;
             }
         };
-        let pages = (0..pdf.page_count())
+        let pages: Vec<Page> = (0..pdf.page_count())
             .filter_map(|index| {
                 let mut page = Page::new(pdf.page_size(index)?);
                 page.background = Some(Background {
@@ -807,11 +807,18 @@ impl Place {
                 Some(page)
             })
             .collect();
+        // Pages without a usable size, such as one of zero width.
+        let left_out = pdf.page_count() - pages.len();
         let Some(document) = Document::from_parts(pages, vec![Arc::from(bytes)]) else {
             self.toast(&pdf_error_message(kritzel_pdf::OpenError::Empty, &name));
             return;
         };
         self.create_notebook_file(&name, document, vec![Some(pdf)]);
+        if left_out > 0 {
+            // Translators: {name} is the name of a PDF file.
+            let message = gettext("Some pages of “{name}” have no usable size and were left out");
+            self.toast(&message.replace("{name}", &name));
+        }
     }
 
     /// Asks for an Rnote file and imports it, see `import_rnote`.
@@ -886,6 +893,15 @@ impl Place {
         document: Document,
         pdfs: Vec<Option<kritzel_pdf::PdfFile>>,
     ) {
+        // A name taken from an imported file may start with a dot, which
+        // would hide the notebook.
+        let name = name.trim_start_matches('.');
+        let untitled = gettext("Untitled Notebook");
+        let name = if kritzel_io::is_valid_name(name) {
+            name
+        } else {
+            &untitled
+        };
         let path = kritzel_io::new_notebook_path(&self.dir, name);
         let created = std::fs::create_dir_all(&self.dir)
             .and_then(|()| notebook::save_with_preview(&document, &pdfs, &path));
@@ -996,8 +1012,6 @@ impl Place {
         });
     }
 
-    /// Moves the folder or notebook at `path` to the system trash, from
-    /// where the user can restore it with the file manager.
     /// Asks where to export the notebook at `path` as `format`, then
     /// exports it as saved, with changes from a journal.
     fn export(&self, path: &Path, format: notebook::ExportFormat) {
@@ -1071,6 +1085,8 @@ impl Place {
         );
     }
 
+    /// Moves the folder or notebook at `path` to the system trash, from
+    /// where the user can restore it with the file manager.
     fn trash(self: &Rc<Self>, path: &Path) {
         let name = notebook::file_title(path);
         match gio::File::for_path(path).trash(None::<&gio::Cancellable>) {
@@ -1242,9 +1258,6 @@ fn notebook_preview(path: &Path) -> gtk::Widget {
     picture.upcast()
 }
 
-/// A tile for `entry`: a card with `image` and the name below, which calls
-/// `open` when tapped, and a menu button in its corner with rename, move and
-/// trash.
 /// Opens the notebook at `path`, with changes from its journals after a
 /// crash, on top of `navigation`. Problems are shown in `toasts`.
 pub fn open_notebook(navigation: &adw::NavigationView, toasts: &adw::ToastOverlay, path: &Path) {
@@ -1272,14 +1285,22 @@ pub fn open_notebook(navigation: &adw::NavigationView, toasts: &adw::ToastOverla
                 let message = gettext("Some recent changes to “{name}” could not be recovered");
                 toast(&message.replace("{name}", &title));
             }
+            // After a journal that could not be replayed to its end, the
+            // file must hold the state at once: the next journal continues
+            // that state, but opening replays it only after the broken one,
+            // which stops early again.
+            let damaged = opened.problem.is_some();
             show_notebook(
                 navigation,
                 toasts,
                 opened.document,
                 path.to_path_buf(),
                 opened.generation,
-                opened.replayed > 0,
+                opened.replayed > 0 || damaged,
             );
+            if damaged {
+                notebook::save_open(path);
+            }
         }
         Err(error) => {
             glib::g_warning!("kritzel", "Could not open {}: {error}", path.display());
@@ -1497,13 +1518,18 @@ fn card(
         );
     }
     content.append(image);
-    content.append(
+    let title = gtk::Box::builder()
+        .spacing(6)
+        .halign(gtk::Align::Center)
+        .build();
+    title.append(
         &gtk::Label::builder()
             .label(name)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .max_width_chars(16)
             .build(),
     );
+    content.append(&title);
     if !tags.is_empty() {
         let tags: Vec<String> = tags.iter().map(|tag| format!("#{tag}")).collect();
         content.append(

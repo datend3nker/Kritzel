@@ -92,10 +92,20 @@ pub fn new_notebook_path(dir: &Path, name: &str) -> PathBuf {
 
 /// The notebook named `name` in `dir` or a folder below it, ignoring case;
 /// the one nearest to `dir` if there are several. For links between notes.
+///
+/// Each folder is searched once, even if symbolic links lead to it again,
+/// so a link to a folder above cannot make the search go on forever.
 pub fn find_notebook(dir: &Path, name: &str) -> Option<PathBuf> {
     let name = name.to_lowercase();
     let mut folders = std::collections::VecDeque::from([dir.to_path_buf()]);
+    let mut searched = std::collections::HashSet::new();
     while let Some(folder) = folders.pop_front() {
+        let Ok(real) = fs::canonicalize(&folder) else {
+            continue;
+        };
+        if !searched.insert(real) {
+            continue;
+        }
         let Ok(content) = list_folder(&folder) else {
             continue;
         };
@@ -113,6 +123,8 @@ pub fn find_notebook(dir: &Path, name: &str) -> Option<PathBuf> {
 
 /// Copies the notebook at `path` into the same folder as a notebook named
 /// `name`, or `name 2` and so on if that exists, and returns its path.
+/// Its journals come along, so the copy holds the changes not yet saved
+/// after a crash, as the original does when opened.
 pub fn duplicate_notebook(path: &Path, name: &str) -> io::Result<PathBuf> {
     check_name(name)?;
     let dir = path
@@ -120,6 +132,16 @@ pub fn duplicate_notebook(path: &Path, name: &str) -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no folder"))?;
     let target = new_notebook_path(dir, name);
     fs::copy(path, &target)?;
+    for (generation, journal) in journal::journals(path) {
+        if let Err(error) = fs::copy(journal, journal::journal_path(&target, generation)) {
+            // A copy without its journals would lack changes silently.
+            for (_, copied) in journal::journals(&target) {
+                let _ = fs::remove_file(copied);
+            }
+            let _ = fs::remove_file(&target);
+            return Err(error);
+        }
+    }
     Ok(target)
 }
 
@@ -287,6 +309,28 @@ mod tests {
         assert_eq!(first, dir.0.join("Notes (Copy).kritzel"));
         assert_eq!(second, dir.0.join("Notes (Copy) 2.kritzel"));
         assert_eq!(fs::read(second).unwrap(), b"notebook");
+    }
+
+    // Creating symbolic links on Windows needs extra rights.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_folder_above_does_not_trap_the_search() {
+        let dir = TestDir::new("find-loop");
+        let course = dir.0.join("Uni");
+        fs::create_dir_all(&course).unwrap();
+        std::os::unix::fs::symlink("..", course.join("back")).unwrap();
+        assert_eq!(find_notebook(&dir.0, "Missing"), None);
+    }
+
+    #[test]
+    fn duplicating_a_notebook_copies_its_journals() {
+        let dir = TestDir::new("duplicate-journals");
+        let path = dir.0.join("Notes.kritzel");
+        fs::write(&path, b"notebook").unwrap();
+        journal::Journal::create(&path, 4).unwrap();
+        let copy = duplicate_notebook(&path, "Copy").unwrap();
+        assert!(journal::journal_path(&copy, 4).exists());
+        assert!(journal::journal_path(&path, 4).exists());
     }
 
     #[test]

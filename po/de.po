@@ -17,6 +17,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#. Translators: shown when a text box holds more than 1 MiB.
+#: crates/app-gtk/src/canvas.rs
+msgid "The text was too long and was shortened"
+msgstr "Der Text war zu lang und wurde gekürzt"
+
 #. Translators: the top folder of the library, shown as its title.
 #: crates/app-gtk/src/folder_tree.rs crates/app-gtk/src/library.rs
 #: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs
@@ -97,8 +102,8 @@ msgstr "Wochenplan"
 msgid "Letter"
 msgstr "US-Letter"
 
-#. Translators: a page size: one page that grows downwards while
-#. writing, like a roll of paper.
+#. Translators: a page size: one page that reaches in every
+#. direction, like a whiteboard.
 #: crates/app-gtk/src/library.rs
 msgid "Endless"
 msgstr "Endlos"
@@ -209,6 +214,13 @@ msgstr "PDF importieren"
 #: crates/app-gtk/src/library.rs
 msgid "Could not read “{name}”"
 msgstr "„{name}“ konnte nicht gelesen werden"
+
+#. Translators: {name} is the name of a PDF file.
+#: crates/app-gtk/src/library.rs
+msgid "Some pages of “{name}” have no usable size and were left out"
+msgstr ""
+"Einige Seiten von „{name}“ haben keine verwendbare Größe und wurden "
+"weggelassen"
 
 #: crates/app-gtk/src/library.rs
 msgid "Rnote Files"
@@ -473,6 +485,17 @@ msgstr "Live-Vorschau"
 msgid "Source"
 msgstr "Quelltext"
 
+#. Translators: tooltip of the text size field of a text box.
+#: crates/app-gtk/src/markdown_editor.rs
+msgid "Text Size"
+msgstr "Textgröße"
+
+#. Translators: label before the text size field of a text box.
+#: crates/app-gtk/src/markdown_editor.rs
+msgid "Size"
+msgstr "Größe"
+
+#. Translators: {name} is the name of a notebook.
 #: crates/app-gtk/src/notebook.rs
 msgid "Could not save “{name}”"
 msgstr "„{name}“ konnte nicht gespeichert werden"
@@ -609,6 +632,10 @@ msgstr "Farbe wählen"
 #: crates/app-gtk/src/toolbar.rs
 msgid "Pen"
 msgstr "Stift"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Fountain Pen"
+msgstr "Füller"
 
 #: crates/app-gtk/src/toolbar.rs
 msgid "Highlighter"

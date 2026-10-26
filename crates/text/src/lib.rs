@@ -15,6 +15,8 @@ mod code;
 mod diagram;
 mod formula;
 
+pub use formula::{Formula, typeset as typeset_formula};
+
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -26,7 +28,8 @@ use pulldown_cmark::{
     BlockQuoteKind, CodeBlockKind, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd,
 };
 
-/// Size of normal text, in points.
+/// Size of normal text, in points, unless a text box asks for another;
+/// headings, code and formulas follow it.
 pub const BODY_SIZE: f32 = 12.0;
 
 /// Line height as a multiple of the font size.
@@ -75,16 +78,16 @@ pub enum Action {
 }
 
 /// The action at (`x`, `y`) in the text box with `markdown` laid out at
-/// `width`, in points relative to the box.
-pub fn action_at(markdown: &str, width: f32, x: f32, y: f32) -> Option<Action> {
-    layout(markdown, width)
+/// `width` with text of `size`, in points relative to the box.
+pub fn action_at(markdown: &str, width: f32, size: f32, x: f32, y: f32) -> Option<Action> {
+    layout(markdown, width, size)
         .actions
-        .into_iter()
+        .iter()
         .find(|(rect, _)| {
             (rect.x..=rect.x + rect.width).contains(&x)
                 && (rect.y..=rect.y + rect.height).contains(&y)
         })
-        .map(|(_, action)| action)
+        .map(|(_, action)| action.clone())
 }
 
 /// `markdown` with the task list box at `range` ticked if it was not, and
@@ -153,6 +156,8 @@ const INK_SHIFT: usize = 28;
 /// Inks of code get 3 bits; diagrams, counted from 1, the bits from here.
 const INK_MASK: usize = 0b111;
 const DIAGRAM_SHIFT: usize = 32;
+// Diagrams need the bits above 32 of the metadata.
+const _: () = assert!(usize::BITS >= 64, "Kritzel needs a 64-bit target");
 
 /// Width of a no-break space as a share of the font size, for making room
 /// for a formula; measured once.
@@ -166,28 +171,98 @@ static DIAGRAM_FONTS: std::sync::OnceLock<Arc<usvg::fontdb::Database>> = std::sy
 static FONTS: LazyLock<Mutex<(FontSystem, SwashCache)>> =
     LazyLock::new(|| Mutex::new((FontSystem::new(), SwashCache::new())));
 
-/// Layouts made recently, by text and width. Pages are drawn again often,
-/// for example after every stroke, while their text rarely changes.
-static LAYOUTS: LazyLock<Mutex<HashMap<(String, u32), Layout>>> = LazyLock::new(Mutex::default);
+/// Layouts made recently, by text, width and size. Pages are drawn again
+/// often, for example after every stroke, while their text rarely changes.
+/// Shared, so a layout found here is not copied with all its outlines.
+static LAYOUTS: LazyLock<Mutex<HashMap<LayoutKey, Arc<Layout>>>> = LazyLock::new(Mutex::default);
+
+/// A layout's text, and the bits of its width and size.
+type LayoutKey = (String, u32, u32);
 
 /// How many layouts `LAYOUTS` keeps before it starts over.
 const MAX_CACHED_LAYOUTS: usize = 256;
 
-/// Lays out `markdown` to wrap at `width` points.
-pub fn layout(markdown: &str, width: f32) -> Layout {
-    let key = (markdown.to_owned(), width.to_bits());
+/// Lays out `markdown` to wrap at `width` points, with normal text of
+/// `size` points.
+pub fn layout(markdown: &str, width: f32, size: f32) -> Arc<Layout> {
+    let key = (markdown.to_owned(), width.to_bits(), size.to_bits());
     let mut layouts = LAYOUTS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(layout) = layouts.get(&key) {
         return layout.clone();
     }
-    let layout = layout_uncached(markdown, width);
+    // Everything grows with the size: laid out at the normal size in a box
+    // as much narrower, then scaled up.
+    let factor = size / BODY_SIZE;
+    let layout = Arc::new(match factor.is_finite() && factor > 0.0 {
+        true => layout_uncached(markdown, width / factor).scaled(factor),
+        false => layout_uncached(markdown, width),
+    });
     if layouts.len() >= MAX_CACHED_LAYOUTS {
         layouts.clear();
     }
     layouts.insert(key, layout.clone());
     layout
+}
+
+/// How tall a text box with `markdown` is at `width` with text of `size`,
+/// in points: as its layout, but at least one line, so an empty box can
+/// still be touched.
+pub fn box_height(markdown: &str, width: f32, size: f32) -> f32 {
+    layout(markdown, width, size).height.max(size * LINE_HEIGHT)
+}
+
+impl Layout {
+    /// The layout `factor` times as large.
+    fn scaled(self, factor: f32) -> Layout {
+        if factor == 1.0 {
+            return self;
+        }
+        let rect = |rect: Rect| Rect {
+            x: rect.x * factor,
+            y: rect.y * factor,
+            width: rect.width * factor,
+            height: rect.height * factor,
+        };
+        let outline = |outline: Vec<PathCommand>| -> Vec<PathCommand> {
+            outline
+                .into_iter()
+                .map(|command| command.scaled(factor))
+                .collect()
+        };
+        Layout {
+            outline: outline(self.outline),
+            highlights: self.highlights.into_iter().map(rect).collect(),
+            inked: self
+                .inked
+                .into_iter()
+                .map(|(ink, path)| (ink, outline(path)))
+                .collect(),
+            actions: self
+                .actions
+                .into_iter()
+                .map(|(area, action)| (rect(area), action))
+                .collect(),
+            height: self.height * factor,
+        }
+    }
+}
+
+impl PathCommand {
+    /// The command `factor` times as far from the origin.
+    fn scaled(self, factor: f32) -> PathCommand {
+        let f = factor;
+        match self {
+            PathCommand::MoveTo(x, y) => PathCommand::MoveTo(x * f, y * f),
+            PathCommand::LineTo(x, y) => PathCommand::LineTo(x * f, y * f),
+            PathCommand::QuadTo(cx, cy, x, y) => PathCommand::QuadTo(cx * f, cy * f, x * f, y * f),
+            PathCommand::CurveTo(ax, ay, bx, by, x, y) => {
+                PathCommand::CurveTo(ax * f, ay * f, bx * f, by * f, x * f, y * f)
+            }
+            PathCommand::Close => PathCommand::Close,
+        }
+    }
 }
 
 fn layout_uncached(markdown: &str, width: f32) -> Layout {
@@ -532,7 +607,13 @@ impl TextStyle {
                 bits |= bit;
             }
         }
-        bits | (self.action.min(ACTION_MASK) << ACTION_SHIFT)
+        // An action beyond the bits does nothing, rather than another's.
+        let action = if self.action <= ACTION_MASK {
+            self.action
+        } else {
+            0
+        };
+        bits | (action << ACTION_SHIFT)
             | (self.formula << FORMULA_SHIFT)
             | (self.ink.min(INK_MASK) << INK_SHIFT)
             | (self.diagram << DIAGRAM_SHIFT)
@@ -692,7 +773,21 @@ fn parse(markdown: &str) -> Parsed {
         // Inside a table, text is gathered per cell and laid out at the end.
         if let Some(current) = &mut table {
             match event {
-                Event::Text(text) | Event::Code(text) => current.cell.push_str(&text),
+                Event::Html(text) | Event::InlineHtml(text) if is_comment(&text) => {}
+                Event::Text(text)
+                | Event::Code(text)
+                | Event::Html(text)
+                | Event::InlineHtml(text) => current.cell.push_str(&text),
+                // Shown as source: a cell holds plain text only.
+                Event::InlineMath(source) => {
+                    current.cell.push_str(&format!("${source}$"));
+                }
+                Event::DisplayMath(source) => {
+                    current.cell.push_str(&format!("$${source}$$"));
+                }
+                Event::FootnoteReference(label) => {
+                    current.cell.push_str(&format!("[{label}]"));
+                }
                 Event::End(TagEnd::TableCell) => {
                     let cell = std::mem::take(&mut current.cell);
                     match current.rows.last_mut() {
@@ -887,6 +982,11 @@ fn parse(markdown: &str) -> Parsed {
                 },
             ),
             Event::SoftBreak | Event::HardBreak => spans.push("\n", style),
+            // HTML is not drawn as such, but its text stays readable.
+            // Comments stay hidden, as in other Markdown viewers.
+            Event::Html(text) | Event::InlineHtml(text) if !is_comment(&text) => {
+                spans.push(&text, style)
+            }
             _ => {}
         }
     }
@@ -907,6 +1007,11 @@ fn parse(markdown: &str) -> Parsed {
         formulas,
         diagrams,
     }
+}
+
+/// Whether the HTML `html` is a comment, `<!-- … -->`.
+fn is_comment(html: &str) -> bool {
+    html.trim_start().starts_with("<!--")
 }
 
 /// The style for the formula `source`: typeset and added to `formulas` if
@@ -954,6 +1059,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn larger_text_is_laid_out_larger_and_wraps_sooner() {
+        let text = "some words that wrap";
+        let normal = layout(text, 100.0, BODY_SIZE);
+        let large = layout(text, 100.0, 2.0 * BODY_SIZE);
+        // Twice as tall lines, and more of them in the same width.
+        assert!(
+            large.height > 2.0 * normal.height,
+            "{} vs {}",
+            large.height,
+            normal.height
+        );
+        assert_eq!(box_height("", 100.0, 24.0), 24.0 * LINE_HEIGHT);
+    }
+
+    #[test]
     fn plain_text_drops_the_syntax() {
         assert_eq!(
             plain_text("# Title\n**bold** and *it*\n\n- a\n- b\n\n1. one"),
@@ -986,6 +1106,37 @@ mod tests {
     }
 
     #[test]
+    fn formulas_and_html_in_tables_stay_readable() {
+        let text = texts("| a $x^2$ b | <kbd>Ctrl</kbd> |\n|---|---|").concat();
+        assert_eq!(
+            text,
+            "a $x^2$ b | <kbd>Ctrl</kbd>\n----------+----------------"
+        );
+    }
+
+    #[test]
+    fn html_shows_as_text() {
+        assert_eq!(texts("Call <Bob> now").concat(), "Call <Bob> now");
+    }
+
+    #[test]
+    fn html_comments_stay_hidden() {
+        assert_eq!(texts("a <!-- note --> b").concat(), "a  b");
+        assert_eq!(texts("<!-- note -->\n\nText").concat(), "Text");
+        assert_eq!(texts("| a <!-- x --> |\n|---|").concat(), "a\n--");
+        assert_eq!(texts("| $$x$$ |\n|---|").concat(), "$$x$$\n-----");
+    }
+
+    #[test]
+    fn actions_beyond_the_bits_do_nothing() {
+        let style = TextStyle {
+            action: ACTION_MASK + 1,
+            ..TextStyle::BODY
+        };
+        assert_eq!((style.decorations() >> ACTION_SHIFT) & ACTION_MASK, 0);
+    }
+
+    #[test]
     fn tables_line_up_their_columns() {
         let text = texts("| a | long |\n|---|---|\n| xyz | b |").concat();
         assert_eq!(text, "a   | long\n----+-----\nxyz | b");
@@ -1005,8 +1156,8 @@ mod tests {
 
     #[test]
     fn struck_and_linked_text_gets_lines() {
-        let plain = layout("word", 200.0).outline.len();
-        let struck = layout("~~word~~", 200.0).outline.len();
+        let plain = layout("word", 200.0, BODY_SIZE).outline.len();
+        let struck = layout("~~word~~", 200.0, BODY_SIZE).outline.len();
         assert!(struck > plain);
         let link = spans("[site](https://example.org) and [[Page]]");
         assert!(link[0].1.underline);
@@ -1015,7 +1166,7 @@ mod tests {
 
     #[test]
     fn highlights_become_areas() {
-        let layout = layout("==yes== no", 200.0);
+        let layout = layout("==yes== no", 200.0, BODY_SIZE);
         assert!(!layout.highlights.is_empty());
         assert!(layout.highlights.iter().all(|area| area.width > 0.0));
     }
@@ -1029,10 +1180,10 @@ mod tests {
     #[test]
     fn task_boxes_can_be_tapped_and_ticked() {
         let markdown = "- [ ] milk\n- [x] eggs";
-        let layout = layout(markdown, 200.0);
+        let layout = layout(markdown, 200.0, BODY_SIZE);
         let (rect, action) = layout.actions[0].clone();
         assert_eq!(action, Action::ToggleTask { range: 2..5 });
-        let tapped = action_at(markdown, 200.0, rect.x + 1.0, rect.y + 1.0);
+        let tapped = action_at(markdown, 200.0, BODY_SIZE, rect.x + 1.0, rect.y + 1.0);
         assert_eq!(tapped, Some(action));
         assert_eq!(toggle_task(markdown, 2..5), "- [x] milk\n- [x] eggs");
         assert_eq!(toggle_task(markdown, 13..16), "- [ ] milk\n- [ ] eggs");
@@ -1040,7 +1191,11 @@ mod tests {
 
     #[test]
     fn web_and_wiki_links_open() {
-        let layout = layout("[site](https://example.org) [[Math#Proofs|notes]]", 300.0);
+        let layout = layout(
+            "[site](https://example.org) [[Math#Proofs|notes]]",
+            300.0,
+            BODY_SIZE,
+        );
         let actions: Vec<&Action> = layout.actions.iter().map(|(_, action)| action).collect();
         assert!(actions.contains(&&Action::OpenLink {
             url: "https://example.org".to_owned()
@@ -1052,7 +1207,7 @@ mod tests {
 
     #[test]
     fn display_formulas_are_centered() {
-        let layout = layout("$$x$$", 300.0);
+        let layout = layout("$$x$$", 300.0, BODY_SIZE);
         let xs: Vec<f32> = layout
             .outline
             .iter()
@@ -1087,8 +1242,8 @@ mod tests {
 
     #[test]
     fn layout_draws_glyphs_and_grows_with_lines() {
-        let one = layout("Hello", 200.0);
-        let two = layout("Hello\nWorld", 200.0);
+        let one = layout("Hello", 200.0, BODY_SIZE);
+        let two = layout("Hello\nWorld", 200.0, BODY_SIZE);
         assert!(!one.outline.is_empty(), "no glyphs; are fonts installed?");
         assert!(two.height > one.height);
         // Glyphs lie inside the box.
@@ -1101,8 +1256,8 @@ mod tests {
 
     #[test]
     fn long_text_wraps_at_the_width() {
-        let narrow = layout("many words that do not fit on one line", 60.0);
-        let wide = layout("many words that do not fit on one line", 1000.0);
+        let narrow = layout("many words that do not fit on one line", 60.0, BODY_SIZE);
+        let wide = layout("many words that do not fit on one line", 1000.0, BODY_SIZE);
         assert!(narrow.height > wide.height);
     }
 }

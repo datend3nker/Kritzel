@@ -43,9 +43,6 @@ const MAX_PDF_SIZE: u64 = 1024 * 1024 * 1024;
 /// Most attached PDFs a notebook may have.
 const MAX_PDFS: u32 = 256;
 
-/// Longest text of a text box that is read, in bytes.
-const MAX_TEXT_LENGTH: usize = 1024 * 1024;
-
 /// Why a file could not be opened.
 #[derive(Debug)]
 pub enum LoadError {
@@ -111,9 +108,6 @@ pub(crate) struct FileLayer {
     visible: bool,
 }
 
-/// Most layers a notebook may have; more mean a broken file.
-const MAX_LAYERS: usize = 1024;
-
 pub(crate) fn layer_to_file(layer: &Layer) -> FileLayer {
     FileLayer {
         name: layer.name.clone(),
@@ -123,7 +117,11 @@ pub(crate) fn layer_to_file(layer: &Layer) -> FileLayer {
 
 /// The layer, or `None` if its name is too long.
 pub(crate) fn layer_from_file(file: FileLayer) -> Option<Layer> {
-    if file.name.as_ref().is_some_and(|name| name.len() > 1024) {
+    if file
+        .name
+        .as_ref()
+        .is_some_and(|name| name.len() > Layer::MAX_NAME_LENGTH)
+    {
         return None;
     }
     Some(Layer {
@@ -134,6 +132,12 @@ pub(crate) fn layer_from_file(file: FileLayer) -> Option<Layer> {
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct FilePage {
+    /// The point of the page at its top left corner. Missing in files from
+    /// before endless pages reached in every direction; those start at
+    /// (0, 0). Older versions of Kritzel ignore it and show the page from
+    /// (0, 0).
+    #[serde(default)]
+    origin: (f32, f32),
     width: f32,
     height: f32,
     /// Missing in files from before paper existed; those are blank.
@@ -161,10 +165,18 @@ pub(crate) struct FileText {
     x: f32,
     y: f32,
     width: f32,
+    /// Size of normal text in points. Missing in files from before text
+    /// sizes; those have the size every text box had then.
+    #[serde(default = "default_text_size")]
+    size: f32,
     markdown: String,
     /// Missing in files from before layers.
     #[serde(default)]
     layer: u32,
+}
+
+fn default_text_size() -> f32 {
+    TextBox::DEFAULT_SIZE
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -206,6 +218,9 @@ pub(crate) struct FileStroke {
 pub(crate) enum FileBrush {
     Pen,
     Highlighter,
+    /// Missing before the fountain pen. Kritzel from before refuses files
+    /// with it.
+    Fountain,
 }
 
 /// Only the version, read first so that a newer file is refused with a
@@ -407,6 +422,7 @@ fn to_file(document: &Document, generation: u64) -> FileDocument {
 
 pub(crate) fn page_to_file(page: &Page) -> FilePage {
     FilePage {
+        origin: page.origin,
         width: page.size.width,
         height: page.size.height,
         paper: paper_to_file(page.paper),
@@ -436,6 +452,7 @@ pub(crate) fn text_to_file(text: &TextBox) -> FileText {
         x: text.x,
         y: text.y,
         width: text.width,
+        size: text.size,
         markdown: text.markdown.clone(),
         layer: text.layer as u32,
     }
@@ -446,6 +463,7 @@ pub(crate) fn stroke_to_file(stroke: &Stroke) -> FileStroke {
         brush: match stroke.brush {
             Brush::Pen => FileBrush::Pen,
             Brush::Highlighter => FileBrush::Highlighter,
+            Brush::Fountain => FileBrush::Fountain,
         },
         color: [stroke.color.red, stroke.color.green, stroke.color.blue],
         width: stroke.width,
@@ -481,7 +499,7 @@ fn from_file(file: FileDocument, pdfs: Vec<Arc<[u8]>>) -> Result<Document, LoadE
     if file.layers.is_empty() {
         return Ok(document);
     }
-    if file.layers.len() > MAX_LAYERS {
+    if file.layers.len() > Document::MAX_LAYERS {
         return Err(damaged("too many layers"));
     }
     let layers = file
@@ -502,10 +520,12 @@ pub(crate) fn page_from_file(file_page: FilePage) -> Option<Page> {
         width: file_page.width,
         height: file_page.height,
     };
-    if !is_valid_page_size(size) {
+    let (x, y) = file_page.origin;
+    if !size.is_valid() || !x.is_finite() || !y.is_finite() {
         return None;
     }
     let mut page = Page::new(size);
+    page.origin = file_page.origin;
     page.endless = file_page.endless;
     page.bookmarked = file_page.bookmarked;
     page.paper = paper_from_file(file_page.paper);
@@ -527,11 +547,6 @@ pub(crate) fn page_from_file(file_page: FilePage) -> Option<Page> {
 }
 
 /// Whether both sides are positive numbers up to the largest page side.
-pub(crate) fn is_valid_page_size(size: PageSize) -> bool {
-    let valid_side = |side: f32| side.is_finite() && side > 0.0 && side <= PageSize::MAX_SIDE;
-    valid_side(size.width) && valid_side(size.height)
-}
-
 pub(crate) fn paper_from_file(paper: FilePaper) -> Paper {
     match paper {
         FilePaper::Blank => Paper::Blank,
@@ -546,31 +561,52 @@ pub(crate) fn paper_from_file(paper: FilePaper) -> Paper {
 
 /// The text box, or `None` if a number is not usable or the text too long.
 pub(crate) fn text_from_file(file: FileText) -> Option<TextBox> {
-    let valid = file.x.is_finite()
-        && file.y.is_finite()
-        && file.width.is_finite()
-        && file.width > 0.0
-        && file.markdown.len() <= MAX_TEXT_LENGTH
-        && (file.layer as usize) < MAX_LAYERS;
-    valid.then_some(TextBox {
+    let text = TextBox {
         x: file.x,
         y: file.y,
         width: file.width,
+        size: file.size,
         markdown: file.markdown,
         layer: file.layer as usize,
-    })
+    };
+    is_valid_text(&text).then_some(text)
+}
+
+/// Whether loading would keep `text`. Imports check with it, so they never
+/// make a file that cannot be opened again.
+pub(crate) fn is_valid_text(text: &TextBox) -> bool {
+    text.x.is_finite()
+        && text.y.is_finite()
+        && text.width.is_finite()
+        && text.width > 0.0
+        && TextBox::SIZES.contains(&text.size)
+        && text.markdown.len() <= TextBox::MAX_LENGTH
+        && text.layer < Document::MAX_LAYERS
+}
+
+/// Whether loading would keep `stroke`, like `is_valid_text`.
+pub(crate) fn is_valid_stroke(stroke: &Stroke) -> bool {
+    stroke.width.is_finite()
+        && stroke.width >= 0.0
+        && stroke.layer < Document::MAX_LAYERS
+        && stroke.points.iter().all(|point| {
+            point.x.is_finite()
+                && point.y.is_finite()
+                && point.pressure.is_finite()
+                && point
+                    .tilt
+                    .is_none_or(|(x, y)| x.is_finite() && y.is_finite())
+        })
 }
 
 /// The stroke, or `None` if a number is not finite or out of range.
 pub(crate) fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
-    if !file.width.is_finite() || file.width < 0.0 || file.layer as usize >= MAX_LAYERS {
-        return None;
-    }
     let [red, green, blue] = file.color;
     let mut stroke = Stroke::new(file.width, Color::rgb(red, green, blue));
     stroke.brush = match file.brush {
         FileBrush::Pen => Brush::Pen,
         FileBrush::Highlighter => Brush::Highlighter,
+        FileBrush::Fountain => Brush::Fountain,
     };
     stroke.started_at_ms = file.started_at_ms;
     stroke.layer = file.layer as usize;
@@ -589,6 +625,7 @@ pub(crate) fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
         stroke.push(StrokePoint {
             x,
             y,
+            // NaN stays NaN, which `is_valid_stroke` turns away.
             pressure: pressure.clamp(0.0, 1.0),
             time_ms,
             tilt: tilts.as_ref().map(|tilts| {
@@ -599,7 +636,7 @@ pub(crate) fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
             }),
         });
     }
-    Some(stroke)
+    is_valid_stroke(&stroke).then_some(stroke)
 }
 
 #[cfg(test)]
@@ -636,6 +673,7 @@ mod tests {
                 x: 20.0,
                 y: 30.0,
                 width: 200.0,
+                size: TextBox::DEFAULT_SIZE,
                 markdown: "# Notes\n- one".to_owned(),
                 layer: 0,
             },
@@ -760,6 +798,23 @@ mod tests {
             parse_document(&cbor(&file)),
             Err(LoadError::Damaged(_))
         ));
+    }
+
+    #[test]
+    fn fountain_pens_are_kept() {
+        let mut document = sample_document();
+        let mut nib = Stroke::new(6.0, Color::BLACK);
+        nib.brush = Brush::Fountain;
+        nib.push(StrokePoint {
+            x: 1.0,
+            y: 2.0,
+            pressure: 0.5,
+            time_ms: 0,
+            tilt: Some((0.3, -0.2)),
+        });
+        document.add_stroke(0, nib);
+        let loaded = parse_document(&cbor(&to_file(&document, 0))).unwrap();
+        assert_eq!(loaded.pages(), document.pages());
     }
 
     #[test]
@@ -895,7 +950,7 @@ mod tests {
         let dir = TestDir::new("layers");
         let path = dir.0.join("layers.kritzel");
         let mut document = sample_document();
-        let top = document.add_layer();
+        let top = document.add_layer().unwrap();
         document.set_layer(
             top,
             Layer {
@@ -954,9 +1009,14 @@ mod tests {
     fn endless_pages_are_saved_and_opened() {
         let dir = TestDir::new("endless");
         let path = dir.0.join("roll.kritzel");
-        let document = Document::with_page(PageSize::A4, Paper::Lined, true);
+        let mut document = Document::with_page(PageSize::A4, Paper::Lined, true);
+        document.set_extent(0, (-300.0, -200.0), PageSize::LETTER);
         save(&document, 0, None, &path).unwrap();
-        assert!(load(&path).unwrap().pages()[0].endless);
+        let loaded = load(&path).unwrap();
+        let page = &loaded.pages()[0];
+        assert!(page.endless);
+        assert_eq!(page.origin, (-300.0, -200.0));
+        assert_eq!(page.size, PageSize::LETTER);
     }
 
     #[test]
@@ -975,5 +1035,22 @@ mod tests {
             parse_document(&cbor(&file)),
             Err(LoadError::Damaged(_))
         ));
+
+        let mut file = to_file(&sample_document(), 0);
+        file.pages[1].texts[0].size = f32::NAN;
+        assert!(matches!(
+            parse_document(&cbor(&file)),
+            Err(LoadError::Damaged(_))
+        ));
+    }
+
+    #[test]
+    fn text_sizes_are_saved_and_opened() {
+        let mut document = sample_document();
+        let mut text = document.pages()[1].texts[0].clone();
+        text.size = 20.0;
+        document.set_text(1, 0, text);
+        let opened = parse_document(&cbor(&to_file(&document, 0))).unwrap();
+        assert_eq!(opened.pages()[1].texts[0].size, 20.0);
     }
 }

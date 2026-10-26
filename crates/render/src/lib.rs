@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use kritzel_core::{
     Brush, Color as PageColor, Layer, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR,
-    Page, PageSize, Paper, Stroke, StrokePoint, TextBox,
+    Page, PageSize, Stroke, StrokePoint, TextBox,
 };
 use kritzel_text::PathCommand;
 use tiny_skia::{
@@ -87,12 +87,17 @@ impl Raster {
         width: u32,
         background: Option<(&[u8], u32, u32)>,
     ) -> Option<Self> {
-        let height = height_for(page.size, width);
-        let mut raster = Self::new(width, height, width as f32 / page.size.width)?;
+        // An endless page around its content, as it is exported.
+        let (origin, size) = kritzel_ink::export_area(page, layers, |text| {
+            kritzel_text::box_height(&text.markdown, text.width, text.size)
+        });
+        let height = height_for(size, width);
+        let scale = width as f32 / size.width;
+        let mut raster = Self::for_area(width, height, scale, origin)?;
         if let Some((pixels, width, height)) = background {
             raster.draw_background(pixels, width, height, page.size);
         }
-        raster.draw_paper(page.size, page.paper);
+        raster.draw_paper(page);
         raster.draw_layers(layers, &page.strokes, &page.texts);
         Some(raster)
     }
@@ -118,6 +123,17 @@ impl Raster {
         self.pixmap
             .encode_png()
             .expect("encoding an in-memory pixmap as PNG does not fail")
+    }
+
+    /// A raster of the same size, scale and part of the page, with nothing
+    /// on it, not even paper: for what is shown laid over this one.
+    pub fn blank_like(&self) -> Self {
+        Self {
+            pixmap: Pixmap::new(self.width(), self.height())
+                .expect("a raster that exists has sides of at least one pixel"),
+            scale: self.scale,
+            origin: self.origin,
+        }
     }
 
     /// Erases everything drawn so far.
@@ -146,10 +162,19 @@ impl Raster {
             .draw_pixmap(0, 0, image, &paint, transform, None);
     }
 
-    /// Draws the pattern of `paper` on a page of `size`. Call right after
-    /// `clear`, before the strokes.
-    pub fn draw_paper(&mut self, size: PageSize, paper: Paper) {
-        let pattern = paper.pattern(size);
+    /// Draws the paper pattern of `page`; of an endless page only the part
+    /// this raster shows. Call right after `clear`, before the strokes.
+    pub fn draw_paper(&mut self, page: &Page) {
+        let pattern = match page.endless {
+            true => {
+                let size = PageSize {
+                    width: self.width() as f32 / self.scale,
+                    height: self.height() as f32 / self.scale,
+                };
+                page.paper.endless_pattern(self.origin, size)
+            }
+            false => page.paper.pattern(page.size),
+        };
         let PageColor { red, green, blue } = PAPER_PATTERN_COLOR;
         let mut paint = Paint::default();
         paint.set_color_rgba8(red, green, blue, 255);
@@ -218,7 +243,7 @@ impl Raster {
         marker.set_color_rgba8(red, green, blue, 255);
         marker.blend_mode = BlendMode::Multiply;
         for text in texts {
-            let layout = kritzel_text::layout(&text.markdown, text.width);
+            let layout = kritzel_text::layout(&text.markdown, text.width, text.size);
             for area in &layout.highlights {
                 if let Some(rect) = tiny_skia::Rect::from_xywh(
                     text.x + area.x,
@@ -270,10 +295,14 @@ impl Raster {
     /// While writing, this is called after every new point, so each frame
     /// only draws what changed instead of the whole stroke.
     ///
-    /// Only for pen strokes: a highlighter lies behind the ink, so the page
-    /// has to be drawn again with `draw_strokes`.
+    /// Only for pen and fountain pen strokes: a highlighter lies behind the
+    /// ink, so the page has to be drawn again with `draw_strokes`.
     pub fn draw_stroke_end(&mut self, stroke: &Stroke) {
-        debug_assert_eq!(stroke.brush, Brush::Pen, "highlighters are drawn whole");
+        debug_assert_ne!(
+            stroke.brush,
+            Brush::Highlighter,
+            "highlighters are drawn whole"
+        );
         match stroke.points.as_slice() {
             [] => {}
             [only] => self.draw_dot(stroke, *only),
@@ -283,7 +312,7 @@ impl Raster {
 
     /// Draws a round dot, so a stroke is visible even before the pen moves.
     fn draw_dot(&mut self, stroke: &Stroke, point: StrokePoint) {
-        let radius = kritzel_ink::width_at(stroke, point.pressure) / 2.0;
+        let radius = kritzel_ink::dot_width(stroke, &point) / 2.0;
         let Some(circle) = PathBuilder::from_circle(point.x, point.y, radius) else {
             return;
         };
@@ -325,7 +354,7 @@ impl Raster {
         };
 
         let style = tiny_skia::Stroke {
-            width: kritzel_ink::width_at(stroke, (from.pressure + to.pressure) / 2.0),
+            width: kritzel_ink::width_between(stroke, &from, &to),
             line_cap: LineCap::Round,
             ..Default::default()
         };
@@ -374,6 +403,32 @@ impl Raster {
     }
 }
 
+/// `formula` alone on a see-through raster, filled with `color` (red,
+/// green, blue), at `scale` device pixels per point. Its baseline lies
+/// `formula.ascent * scale` pixels below the top. For showing a formula
+/// outside a page, such as in a text field. `None` for an empty formula.
+pub fn formula_raster(
+    formula: &kritzel_text::Formula,
+    scale: f32,
+    color: (u8, u8, u8),
+) -> Option<Raster> {
+    let width = (formula.width * scale).ceil() as u32;
+    let height = ((formula.ascent + formula.descent) * scale).ceil() as u32;
+    let mut raster = Raster {
+        pixmap: Pixmap::new(width, height)?,
+        scale,
+        origin: (0.0, 0.0),
+    };
+    let path = text_path(&formula.outline, 0.0, formula.ascent)?;
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(color.0, color.1, color.2, 255);
+    let transform = raster.transform();
+    raster
+        .pixmap
+        .fill_path(&path, &paint, FillRule::Winding, transform, None);
+    Some(raster)
+}
+
 /// How many pixels high a page of `size` is when drawn `width` pixels wide.
 pub fn height_for(size: PageSize, width: u32) -> u32 {
     (size.height * width as f32 / size.width).round() as u32
@@ -397,6 +452,7 @@ fn paint_for(stroke: &Stroke) -> Paint<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kritzel_core::Paper;
 
     fn point(x: f32, y: f32, pressure: f32) -> StrokePoint {
         StrokePoint {
@@ -406,6 +462,27 @@ mod tests {
             time_ms: 0,
             tilt: None,
         }
+    }
+
+    fn page_of(size: PageSize, paper: Paper) -> Page {
+        let mut page = Page::new(size);
+        page.paper = paper;
+        page
+    }
+
+    #[test]
+    fn an_endless_page_shows_its_paper_where_the_raster_is() {
+        let mut page = page_of(PageSize::A4, Paper::Lined);
+        page.endless = true;
+        page.origin = (-500.0, -500.0);
+        let line_y = Paper::Lined
+            .endless_pattern((0.0, -100.0), PageSize::A4)
+            .lines[0]
+            .1;
+        // A raster of the area from 100 points above the page's (0, 0).
+        let mut raster = Raster::for_area(20, 100, 1.0, (0.0, -100.0)).unwrap();
+        raster.draw_paper(&page);
+        assert!(has_ink(&raster, 10, (line_y + 100.0).round() as u32));
     }
 
     /// Whether the pixel at (`x`, `y`) in device pixels has any ink on it.
@@ -424,6 +501,32 @@ mod tests {
         let pixel = |x: u32, y: u32| raster.pixmap.pixel(x, y).unwrap().red();
         assert_eq!(pixel(10, 10), 0);
         assert_eq!(pixel(2, 2), 255);
+    }
+
+    #[test]
+    fn a_blank_raster_like_another_is_see_through_and_shows_the_same_part() {
+        let mut stroke = Stroke::new(4.0, PageColor::BLACK);
+        stroke.push(point(60.0, 60.0, 1.0));
+        let mut raster = Raster::for_area(20, 20, 1.0, (50.0, 50.0))
+            .unwrap()
+            .blank_like();
+        assert_eq!(raster.pixmap.pixel(2, 2).unwrap().alpha(), 0);
+        raster.draw_stroke(&stroke);
+        assert_eq!(raster.pixmap.pixel(10, 10).unwrap().alpha(), 255);
+    }
+
+    #[test]
+    fn a_formula_is_drawn_alone_in_its_color() {
+        let formula = kritzel_text::typeset_formula("x^2", 12.0, false).unwrap();
+        let raster = formula_raster(&formula, 2.0, (255, 0, 0)).unwrap();
+        assert_eq!(raster.width(), (formula.width * 2.0).ceil() as u32);
+        let pixels: Vec<_> = raster.pixmap.pixels().to_vec();
+        assert!(pixels.iter().any(|pixel| pixel.alpha() == 0));
+        assert!(
+            pixels
+                .iter()
+                .any(|pixel| pixel.alpha() == 255 && pixel.red() == 255 && pixel.green() == 0)
+        );
     }
 
     #[test]
@@ -592,6 +695,7 @@ mod tests {
             x: 10.0,
             y: 10.0,
             width: 180.0,
+            size: TextBox::DEFAULT_SIZE,
             markdown: "# MMMM".to_owned(),
             layer: 1,
         });
@@ -625,25 +729,25 @@ mod tests {
         let line_y = Paper::Lined.pattern(size).lines[0].1.round() as u32;
 
         let mut lined = Raster::new(100, 100, 1.0).unwrap();
-        lined.draw_paper(size, Paper::Lined);
+        lined.draw_paper(&page_of(size, Paper::Lined));
         assert!(has_ink(&lined, 50, line_y));
         assert!(!has_ink(&lined, 50, 5));
 
         let mut blank = Raster::new(100, 100, 1.0).unwrap();
-        blank.draw_paper(size, Paper::Blank);
+        blank.draw_paper(&page_of(size, Paper::Blank));
         assert!(!has_ink(&blank, 50, line_y));
     }
 
     #[test]
     fn dotted_paper_has_dots_at_the_grid() {
         let mut raster = Raster::new(40, 40, 1.0).unwrap();
-        raster.draw_paper(
+        raster.draw_paper(&page_of(
             PageSize {
                 width: 40.0,
                 height: 40.0,
             },
             Paper::Dotted,
-        );
+        ));
         let (dot_x, dot_y) = Paper::Dotted
             .pattern(PageSize {
                 width: 40.0,
@@ -686,6 +790,7 @@ mod tests {
             x: 10.0,
             y: 10.0,
             width: 180.0,
+            size: TextBox::DEFAULT_SIZE,
             markdown: "# MMMM".to_owned(),
             layer: 0,
         }]);

@@ -66,7 +66,10 @@ pub fn button(notebook: &Rc<Notebook>, on_change: impl Fn(Changed) + 'static) ->
         move |_| layer_list.fill()
     });
     add.connect_clicked(move |_| {
-        let index = layer_list.notebook.document.borrow_mut().add_layer();
+        // At `Document::MAX_LAYERS` nothing more is added.
+        let Some(index) = layer_list.notebook.document.borrow_mut().add_layer() else {
+            return;
+        };
         (layer_list.on_change)(Changed::LayerAdded(index));
         // New ink goes on the new layer.
         layer_list.notebook.layer.set(index);
@@ -202,14 +205,20 @@ impl LayerList {
         eye.set_sensitive(!current);
         eye.connect_clicked({
             let weak = weak.clone();
-            let layer = layer.clone();
             move |_| {
                 if let Some(list) = weak.upgrade() {
+                    // The layer as it is now: renaming it does not fill
+                    // the list again, so this row may be older.
+                    let mut document = list.notebook.document.borrow_mut();
+                    let Some(layer) = document.layers().get(index) else {
+                        return;
+                    };
                     let shown = Layer {
                         visible: !layer.visible,
                         ..layer.clone()
                     };
-                    list.notebook.document.borrow_mut().set_layer(index, shown);
+                    document.set_layer(index, shown);
+                    drop(document);
                     list.changed(Changed::Layers);
                 }
             }
@@ -269,6 +278,8 @@ impl LayerList {
     /// Gives the layer at `index` the name `text`, or none if it is blank.
     fn rename(&self, index: usize, text: &str) {
         let text = text.trim();
+        // Longer names would make the notebook impossible to open again.
+        let text = &text[..text.floor_char_boundary(Layer::MAX_NAME_LENGTH)];
         let renamed = {
             let mut document = self.notebook.document.borrow_mut();
             let Some(layer) = document.layers().get(index) else {

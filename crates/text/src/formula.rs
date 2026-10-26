@@ -26,7 +26,7 @@ static FONT: LazyLock<Option<MathFont>> = LazyLock::new(|| MathFont::stix_two_ma
 
 /// A typeset formula, in points, with its baseline at y = 0.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Formula {
+pub struct Formula {
     /// Fill with the nonzero rule.
     pub outline: Vec<PathCommand>,
     pub width: f32,
@@ -40,7 +40,7 @@ pub(crate) struct Formula {
 
 /// Typesets `source` at `size` points, as a display formula (`$$…$$`) or
 /// inline. `None` if it is not valid LaTeX math or cannot be drawn.
-pub(crate) fn typeset(source: &str, size: f32, display: bool) -> Option<Formula> {
+pub fn typeset(source: &str, size: f32, display: bool) -> Option<Formula> {
     if source.len() > MAX_SOURCE {
         return None;
     }

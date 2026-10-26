@@ -46,9 +46,11 @@ fn rgb(color: Color) -> [u8; 3] {
 pub struct Settings {
     pub pen: ToolStyle,
     pub highlighter: ToolStyle,
+    pub fountain: ToolStyle,
     /// The colors offered for the pen, newest custom color first.
     pub pen_palette: Vec<[u8; 3]>,
     pub highlighter_palette: Vec<[u8; 3]>,
+    pub fountain_palette: Vec<[u8; 3]>,
     /// Whether the library shows its folder tree.
     pub library_sidebar: bool,
     /// Where the library is, if the user chose a folder; else `Kritzel` in
@@ -110,6 +112,11 @@ impl Default for Settings {
                 color: [0xf8, 0xe4, 0x5c],
                 width: 14.0,
             },
+            // Royal blue, the ink of school fountain pens.
+            fountain: ToolStyle {
+                color: [0x1a, 0x5f, 0xb4],
+                width: 6.0,
+            },
             pen_palette: vec![
                 [0x00, 0x00, 0x00],
                 [0x1c, 0x71, 0xd8],
@@ -122,6 +129,13 @@ impl Default for Settings {
                 [0x8f, 0xf0, 0xa4],
                 [0x99, 0xc1, 0xf1],
                 [0xdc, 0x8a, 0xdd],
+            ],
+            fountain_palette: vec![
+                [0x1a, 0x5f, 0xb4],
+                [0x24, 0x1f, 0x31],
+                [0xa5, 0x1d, 0x2d],
+                [0x26, 0xa2, 0x69],
+                [0x61, 0x35, 0x83],
             ],
             library_sidebar: true,
             library_dir: None,
@@ -150,12 +164,14 @@ impl Settings {
 
 impl Settings {
     /// Follows a folder or notebook that moved from `from` to `to` in the
-    /// favorites, also what is inside a moved folder.
+    /// favorites, tags and colors, also what is inside a moved folder.
     pub fn favorite_moved(&mut self, from: &std::path::Path, to: &std::path::Path) {
+        let moved = |path: PathBuf| match path.strip_prefix(from) {
+            Ok(below) => to.join(below),
+            Err(_) => path,
+        };
         for favorite in &mut self.favorites {
-            if let Ok(below) = favorite.strip_prefix(from) {
-                *favorite = to.join(below);
-            }
+            *favorite = moved(std::mem::take(favorite));
         }
         moved_keys(&mut self.tags, from, to);
         moved_keys(&mut self.colors, from, to);
@@ -181,7 +197,9 @@ impl Settings {
     /// Every tag in use, sorted.
     pub fn all_tags(&self) -> Vec<String> {
         let mut tags: Vec<String> = self.tags.values().flatten().cloned().collect();
-        tags.sort_by_key(|tag| tag.to_lowercase());
+        // Ignoring case first, so "math" and "Music" sort as people expect;
+        // then by the tag itself, so equal tags end up next to each other.
+        tags.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then(a.cmp(b)));
         tags.dedup();
         tags
     }
@@ -351,6 +369,17 @@ mod tests {
                 PathBuf::from("/lib/Other")
             ]
         );
+    }
+
+    #[test]
+    fn each_tag_shows_once_even_among_others_that_differ_in_case() {
+        let mut settings = Settings::default();
+        for (path, tag) in [("/a", "exam"), ("/b", "Exam"), ("/c", "exam")] {
+            settings
+                .tags
+                .insert(PathBuf::from(path), vec![tag.to_owned()]);
+        }
+        assert_eq!(settings.all_tags(), ["Exam", "exam"]);
     }
 
     #[test]

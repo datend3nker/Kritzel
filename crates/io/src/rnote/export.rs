@@ -27,15 +27,25 @@ const SCALE: f64 = DPI / 72.0;
 /// below, Rnote draws them see-through.
 const HIGHLIGHTER_ALPHA: f64 = 0.5;
 
-/// The document as an `.rnote` file. PDF backgrounds are left out.
+/// The document as an `.rnote` file. PDF backgrounds and what lies on
+/// hidden layers are left out, as in the PDF export.
 pub fn export(document: &Document) -> Vec<u8> {
     let pages = document.pages();
+    // An endless page is exported around its content.
+    let areas: Vec<_> = pages
+        .iter()
+        .map(|page| {
+            kritzel_ink::export_area(page, document.layers(), |text| {
+                kritzel_text::box_height(&text.markdown, text.width, text.size)
+            })
+        })
+        .collect();
     // Rnote has one page size. The largest keeps every page's content on
     // its own page; smaller pages get a margin.
-    let page_width = pages.iter().map(|page| page.size.width).fold(0.0, f32::max);
-    let page_height = pages
+    let page_width = areas.iter().map(|(_, size)| size.width).fold(0.0, f32::max);
+    let page_height = areas
         .iter()
-        .map(|page| page.size.height)
+        .map(|(_, size)| size.height)
         .fold(0.0, f32::max);
     let page_width = f64::from(page_width) * SCALE;
     let page_height = f64::from(page_height) * SCALE;
@@ -50,22 +60,23 @@ pub fn export(document: &Document) -> Vec<u8> {
         strokes.push(json!({"value": stroke, "version": 1}));
         chronos.push(json!({"value": {"t": time, "layer": layer}, "version": 1}));
     };
-    for (index, page) in pages.iter().enumerate() {
-        let top = index as f64 * page_height;
+    for (index, (page, ((left, top), _))) in pages.iter().zip(&areas).enumerate() {
+        let page_top = index as f64 * page_height;
         let to_canvas = |x: f32, y: f32| {
             [
-                round(f64::from(x) * SCALE),
-                round(f64::from(y) * SCALE + top),
+                round(f64::from(x - left) * SCALE),
+                round(f64::from(y - top) * SCALE + page_top),
             ]
         };
-        for stroke in &page.strokes {
+        let shown = |layer| document.layer_shown(layer);
+        for stroke in page.strokes.iter().filter(|stroke| shown(stroke.layer)) {
             let layer = match stroke.brush {
-                Brush::Pen => json!({"user_layer": 0}),
+                Brush::Pen | Brush::Fountain => json!({"user_layer": 0}),
                 Brush::Highlighter => json!("highlighter"),
             };
             add(brush_stroke(stroke, to_canvas), layer);
         }
-        for text in &page.texts {
+        for text in page.texts.iter().filter(|text| shown(text.layer)) {
             add(text_stroke(text, to_canvas), json!({"user_layer": 0}));
         }
     }
@@ -107,33 +118,46 @@ pub fn export(document: &Document) -> Vec<u8> {
     encoder.finish().expect("writing to a Vec cannot fail")
 }
 
-/// A pen or highlighter stroke as an Rnote brush stroke.
+/// A pen, fountain pen or highlighter stroke as an Rnote brush stroke.
 fn brush_stroke(stroke: &Stroke, to_canvas: impl Fn(f32, f32) -> [f64; 2]) -> Value {
-    // Rnote multiplies the width by the pressure ("linear"); Kritzel's
-    // width factor as pressure keeps every point as wide as in Kritzel.
-    let element = |point: &StrokePoint| {
+    // Rnote multiplies the width by the pressure ("linear"); the share of
+    // the full width each point has in Kritzel as pressure keeps it as wide
+    // as in Kritzel. Rnote has neither tilt nor nibs, and its pressure goes
+    // up to one only. A stroke that a tilted pen made wider is written
+    // wider, with the pressure scaled down to match.
+    let smoothed = kritzel_ink::smoothed(&stroke.points);
+    // A highlighter has the same width everywhere, as has a line without
+    // width, which cannot be divided by.
+    let factors: Vec<f32> = if stroke.brush == Brush::Highlighter || stroke.width <= 0.0 {
+        vec![1.0; smoothed.len()]
+    } else {
+        kritzel_ink::point_widths(stroke, &smoothed)
+            .into_iter()
+            .map(|width| width / stroke.width)
+            .collect()
+    };
+    let widest = factors.iter().copied().fold(1.0, f32::max);
+    let element = |point: &StrokePoint, factor: f32| {
         json!({
             "pos": to_canvas(point.x, point.y),
-            "pressure": round(f64::from(kritzel_ink::width_factor(point.pressure))),
+            "pressure": round(f64::from(factor / widest)),
         })
     };
-    let smoothed = kritzel_ink::smoothed(&stroke.points);
-    let (start, rest) = match smoothed.split_first() {
-        Some((start, rest)) => (element(start), rest),
-        None => (json!({"pos": [0.0, 0.0], "pressure": 1.0}), &[][..]),
+    let start = match smoothed.first() {
+        Some(start) => element(start, factors[0]),
+        None => json!({"pos": [0.0, 0.0], "pressure": 1.0}),
     };
-    let segments: Vec<Value> = rest
-        .iter()
-        .map(|point| json!({"lineto": {"end": element(point)}}))
+    let segments: Vec<Value> = (smoothed.iter().zip(&factors).skip(1))
+        .map(|(point, &factor)| json!({"lineto": {"end": element(point, factor)}}))
         .collect();
     let (alpha, curve) = match stroke.brush {
-        Brush::Pen => (1.0, "linear"),
+        Brush::Pen | Brush::Fountain => (1.0, "linear"),
         Brush::Highlighter => (HIGHLIGHTER_ALPHA, "const"),
     };
     json!({"brushstroke": {
         "path": {"start": start, "segments": segments},
         "style": {"smooth": {
-            "stroke_width": round(f64::from(stroke.width) * SCALE),
+            "stroke_width": round(f64::from(stroke.width * widest) * SCALE),
             "stroke_color": color(stroke.color, alpha),
             "fill_color": null,
             "pressure_curve": curve,
@@ -151,7 +175,7 @@ fn text_stroke(text: &TextBox, to_canvas: impl Fn(f32, f32) -> [f64; 2]) -> Valu
         "transform": {"affine": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, 1.0]},
         "text_style": {
             "font_family": "sans-serif",
-            "font_size": round(f64::from(kritzel_text::BODY_SIZE) * SCALE),
+            "font_size": round(f64::from(text.size) * SCALE),
             "font_weight": 400,
             "font_style": "regular",
             "color": color(Color::BLACK, 1.0),
@@ -227,6 +251,7 @@ mod tests {
             x: 50.0,
             y: 100.0,
             width: 200.0,
+            size: TextBox::DEFAULT_SIZE,
             markdown: "Hello".to_owned(),
             layer: 0,
         });
@@ -238,6 +263,54 @@ mod tests {
         highlighter.push(point(100.0, 50.0, 1.0));
         second.strokes.push(highlighter);
         Document::from_pages(vec![first, second]).unwrap()
+    }
+
+    #[test]
+    fn a_fountain_pen_exports_as_a_pen_with_its_widths() {
+        let mut page = Page::new(PageSize::A4);
+        let mut nib = Stroke::new(6.0, Color::BLACK);
+        nib.brush = Brush::Fountain;
+        for (x, y) in [(10.0, 10.0), (40.0, 40.0), (70.0, 10.0)] {
+            nib.push(point(x, y, 1.0));
+        }
+        page.strokes.push(nib);
+        let document = Document::from_pages(vec![page]).unwrap();
+        let imported = import(&export(&document)).unwrap();
+        let back = &imported.document.pages()[0].strokes[0];
+        assert_eq!(back.brush, Brush::Pen);
+        // Down to the right is the nib's full width, up to the right thin.
+        let first = back.points.first().unwrap();
+        let last = back.points.last().unwrap();
+        assert!(kritzel_ink::width_at(back, first) > kritzel_ink::width_at(back, last));
+    }
+
+    #[test]
+    fn a_tilted_pen_keeps_its_width_in_rnote() {
+        let mut page = Page::new(PageSize::A4);
+        let mut pen = Stroke::new(2.0, Color::BLACK);
+        pen.push(point(10.0, 10.0, 1.0));
+        pen.push(StrokePoint {
+            tilt: Some((0.0, 1.0)),
+            ..point(60.0, 10.0, 1.0)
+        });
+        page.strokes.push(pen.clone());
+        let document = Document::from_pages(vec![page]).unwrap();
+        let imported = import(&export(&document)).unwrap();
+        let back = &imported.document.pages()[0].strokes[0];
+        for sample in &pen.points {
+            let same = back.points.iter().find(|point| {
+                (point.x - sample.x).abs() < 0.01 && (point.y - sample.y).abs() < 0.01
+            });
+            let same = same.unwrap_or_else(|| panic!("{sample:?} is missing"));
+            let (width, expected) = (
+                kritzel_ink::width_at(back, same),
+                kritzel_ink::width_at(&pen, sample),
+            );
+            assert!(
+                (width - expected).abs() < 0.01,
+                "{width} instead of {expected}"
+            );
+        }
     }
 
     #[test]
@@ -277,6 +350,29 @@ mod tests {
     }
 
     #[test]
+    fn hidden_layers_are_left_out() {
+        let mut document = sample_document();
+        let hidden = document.add_layer().unwrap();
+        document.set_layer(
+            hidden,
+            kritzel_core::Layer {
+                name: None,
+                visible: false,
+            },
+        );
+        let mut secret = Stroke::new(2.0, Color::BLACK);
+        secret.layer = hidden;
+        secret.push(point(20.0, 20.0, 1.0));
+        document.add_stroke(0, secret);
+        let pages_before = sample_document();
+        let imported = import(&export(&document)).unwrap().document;
+        assert_eq!(
+            imported.pages()[0].strokes.len(),
+            pages_before.pages()[0].strokes.len()
+        );
+    }
+
+    #[test]
     fn rnote_text_comes_back_unchanged() {
         let file = std::fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -288,6 +384,27 @@ mod tests {
         let text = |document: &Document| document.pages()[0].texts[0].markdown.clone();
         assert_eq!(text(&second), text(&first));
         assert!(text(&first).contains("\\# Not a heading"));
+    }
+
+    #[test]
+    fn content_left_of_an_endless_page_comes_onto_the_exported_page() {
+        let mut document = Document::with_page(PageSize::A4, Paper::Blank, true);
+        let mut stroke = Stroke::new(2.0, Color::BLACK);
+        for (x, y) in [(-400.0, -200.0), (-300.0, -100.0)] {
+            stroke.push(StrokePoint {
+                x,
+                y,
+                pressure: 1.0,
+                time_ms: 0,
+                tilt: Some((0.0, 0.0)),
+            });
+        }
+        document.add_stroke(0, stroke);
+        let imported = import(&export(&document)).unwrap().document;
+        let page = &imported.pages()[0];
+        let points = &page.strokes[0].points;
+        assert!(points.iter().all(|point| point.x >= 0.0 && point.y >= 0.0));
+        assert!(page.size.width < 200.0, "{:?}", page.size);
     }
 
     #[test]

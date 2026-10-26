@@ -339,10 +339,13 @@ use pleasant and come before recognition, which needs larger decisions.
 - [x] **E14.6** Render `$…$` and `$$…$$` formulas · `feature` `text` `math`
 - [x] **E14.8** Preview Markdown while typing, like Obsidian · `feature` `app-gtk`
   - Formatting shows in the text field, signs only in the cursor's line;
-    the page updates live.
+    formulas show typeset there; the page updates live.
 - [x] **E14.7** Check whether Mermaid diagrams can be drawn without a browser · `research` `text`
   - Mermaid itself is JavaScript; dropping it is a valid result.
   - Drawn with merman, see ADR 0013.
+- [x] **E14.9** Choose the text size of each text box · `feature` `core` `text` `app-gtk`
+  - A size field in the text field; headings, code and formulas grow with
+    it. Saved, exported to PDF and Rnote, and read from Rnote files.
 
 ### E15: Pen and tool settings
 
@@ -366,6 +369,10 @@ use pleasant and come before recognition, which needs larger decisions.
     arrives from the tablet (E2.1).
 - [x] **E15.6** Ship own icons for pen, highlighter, eraser, lasso and text · `task` `app-gtk`
   - Icon themes such as Breeze lack some of the icons used now.
+- [x] **E15.7** Add a fountain pen whose nib the pen's tilt turns · `feature` `ink` `app-gtk`
+  - Its own tool, palette and nib width. Whether the nib turns the right
+    way on a real tablet is still to be checked; nib and thresholds are
+    first guesses.
 
 ### E16: A tidy library
 
@@ -427,6 +434,11 @@ use pleasant and come before recognition, which needs larger decisions.
     after scrolling; pages far away hold no pixels. PDF backgrounds are
     still rendered for the whole page.
 - [x] **E19.2** Grow an endless page while scrolling down · `feature` `app-gtk`
+- [x] **E19.3** Let endless pages reach in every direction · `feature` `core` `app-gtk`
+  - An endless page has room to scroll on to the left, right, top and
+    bottom, gives it up again after scrolling back or erasing, and is
+    exported around its content
+    ([ADR 0014](decisions/0014-endless-pages-in-every-direction.md)).
 
 ---
 
@@ -579,6 +591,7 @@ tablets may follow; the iPad is out of scope while Kritzel is GPL-licensed.
 - [ ] **E13.1** Build and package Kritzel for Windows · `task` `packaging`
 - [ ] **E13.2** Test pen input via Windows Ink · `research` `app-gtk`
 - [ ] **E13.3** Add Windows to CI · `task` `ci`
+  - The job `windows` builds and tests with MSYS2; done once it is green.
 
 **Plan (draft):**
 

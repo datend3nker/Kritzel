@@ -15,10 +15,11 @@ use adw::gtk;
 use adw::gtk::{gio, glib};
 use adw::prelude::*;
 use gettextrs::gettext;
-use kritzel_core::{Changed, Document};
+use kritzel_core::{Background, Changed, Document};
 
 use crate::canvas::Canvas;
 use crate::debug;
+use crate::endless;
 use crate::layers;
 use crate::saving::{Snapshot, Written};
 use crate::sidebar;
@@ -51,6 +52,19 @@ pub fn is_open(path: &std::path::Path) -> bool {
             .filter_map(Weak::upgrade)
             .any(|notebook| notebook.path == path)
     })
+}
+
+/// Saves the notebook at `path` now, if it is open and has unsaved
+/// changes.
+pub fn save_open(path: &std::path::Path) {
+    let notebook = OPEN_NOTEBOOKS.with_borrow(|open| {
+        open.iter()
+            .filter_map(Weak::upgrade)
+            .find(|notebook| notebook.path == path)
+    });
+    if let Some(notebook) = notebook {
+        notebook.save_now();
+    }
 }
 
 /// Saves the notebook at `path` and no longer counts it as open, so it can
@@ -100,9 +114,14 @@ pub struct Notebook {
     pub pen: Cell<Pen>,
     /// What the highlighter draws with.
     pub highlighter: Cell<Pen>,
+    /// What the fountain pen draws with: its color, and the width of its
+    /// nib.
+    pub fountain: Cell<Pen>,
     /// The layer new strokes and text boxes go on. Kept on a shown layer
     /// whenever there is one, so new ink does not vanish.
     pub layer: Cell<usize>,
+    /// The text size new text boxes get: the one chosen last.
+    pub text_size: Cell<f32>,
     /// Logical pixels per point on the page.
     pub zoom: Cell<f64>,
     /// Shows the latest pen sample, if the debug overlay is on.
@@ -113,7 +132,7 @@ pub struct Notebook {
     /// enabled while there is something to undo or redo.
     undo_action: gio::SimpleAction,
     redo_action: gio::SimpleAction,
-    /// The action `notebook.delete-selection`, enabled while strokes are
+    /// The action `notebook.delete-selection`, enabled while something is
     /// selected.
     delete_action: gio::SimpleAction,
     /// The action `notebook.delete-page`, enabled while there is more than
@@ -127,6 +146,9 @@ pub struct Notebook {
     /// The attached PDF files of the document, read once when the notebook
     /// opens; `None` for a file that could not be read.
     pdfs: Vec<Option<kritzel_pdf::PdfFile>>,
+    /// The latest backgrounds `draw_preview` rendered, the newest last, at
+    /// most `CACHED_BACKGROUNDS`.
+    backgrounds: RefCell<Vec<(PreviewBackground, Option<kritzel_pdf::Image>)>>,
     /// The notebook's file.
     path: PathBuf,
     /// Whether there are changes that are not saved yet.
@@ -152,6 +174,12 @@ pub struct Notebook {
     /// The notebook itself, for the delayed save.
     weak_self: Weak<Notebook>,
 }
+
+/// A PDF page as a preview's background, and its size in pixels.
+type PreviewBackground = (Background, (u32, u32));
+
+/// How many PDF backgrounds `Notebook::draw_preview` keeps.
+const CACHED_BACKGROUNDS: usize = 4;
 
 /// A function called with every change to the document.
 type Listener = Box<dyn Fn(Changed)>;
@@ -226,6 +254,35 @@ impl Notebook {
         &self.pdfs
     }
 
+    /// The page at `index` drawn `width` pixels wide, like `draw_page`.
+    /// Keeps the latest PDF backgrounds: each stroke draws the preview of
+    /// its page again, and rendering the PDF page each time would slow
+    /// down writing.
+    pub fn draw_preview(&self, index: usize, width: u32) -> Option<kritzel_render::Raster> {
+        let document = self.document.borrow();
+        draw_page_on(&document, index, width, |background, size| {
+            let key = (background, size);
+            let cached = self
+                .backgrounds
+                .borrow()
+                .iter()
+                .find(|(cached, _)| *cached == key)
+                .map(|(_, image)| image.clone());
+            if let Some(image) = cached {
+                return image;
+            }
+            let image = self
+                .pdf(background.pdf)?
+                .render_page(background.page, size.0, size.1);
+            let mut backgrounds = self.backgrounds.borrow_mut();
+            if backgrounds.len() >= CACHED_BACKGROUNDS {
+                backgrounds.remove(0);
+            }
+            backgrounds.push((key, image.clone()));
+            image
+        })
+    }
+
     /// Saves in the background after `SAVE_DELAY`, unless a save is
     /// already scheduled.
     fn schedule_save(&self) {
@@ -258,7 +315,7 @@ impl Notebook {
         self.save_version.set(version);
         Snapshot::new(
             &self.document.borrow(),
-            &self.pdfs,
+            self.draw_preview(0, FILE_PREVIEW_WIDTH),
             self.path.clone(),
             version,
             self.written.clone(),
@@ -312,17 +369,21 @@ impl Notebook {
         }
     }
 
+    /// Shows `message` to the user for a moment.
+    pub fn toast(&self, message: &str) {
+        if let Some(toasts) = self.toasts.upgrade() {
+            toasts.add_toast(adw::Toast::new(message));
+        }
+    }
+
     /// Tells the user that saving failed, and keeps the changes marked as
     /// unsaved so the next change tries again.
     fn save_failed(&self, error: &std::io::Error) {
         glib::g_warning!("kritzel", "Could not save {}: {error}", self.path.display());
         self.unsaved.set(true);
-        if let Some(toasts) = self.toasts.upgrade() {
-            // Translators: {name} is the name of a notebook.
-            let message =
-                gettext("Could not save “{name}”").replace("{name}", &file_title(&self.path));
-            toasts.add_toast(adw::Toast::new(&message));
-        }
+        // Translators: {name} is the name of a notebook.
+        let message = gettext("Could not save “{name}”").replace("{name}", &file_title(&self.path));
+        self.toast(&message);
     }
 
     /// Makes `canvas` the page with the selection, and clears the selection
@@ -353,13 +414,14 @@ impl Notebook {
         self.delete_action.set_enabled(has_selection);
     }
 
-    /// Whether a stroke lies on the layer new ink goes on, while it is
-    /// shown. Only those strokes can be erased or selected, so the eraser
-    /// and the lasso never touch other layers.
-    pub fn on_current_layer(&self, document: &Document) -> impl Fn(&kritzel_core::Stroke) -> bool {
-        let layer = self.layer.get();
-        let shown = document.layer_shown(layer);
-        move |stroke| shown && stroke.layer == layer
+    /// Whether something on the layer with this index lies on the layer
+    /// new ink goes on, while it is shown. Only such strokes and text boxes
+    /// can be erased or selected, so the eraser and the lasso never touch
+    /// other layers.
+    pub fn on_current_layer(&self, document: &Document) -> impl Fn(usize) -> bool {
+        let current = self.layer.get();
+        let shown = document.layer_shown(current);
+        move |layer| shown && layer == current
     }
 
     /// Calls `listener` after every change to the document.
@@ -382,7 +444,8 @@ pub fn save_with_preview(
     path: &std::path::Path,
 ) -> std::io::Result<()> {
     // A new file: its first generation.
-    Snapshot::new(document, pdfs, path.to_path_buf(), 1, Written::default()).write()
+    let preview = draw_page(document, pdfs, 0, FILE_PREVIEW_WIDTH);
+    Snapshot::new(document, preview, path.to_path_buf(), 1, Written::default()).write()
 }
 
 /// The page at `index` drawn `width` pixels wide, including its PDF
@@ -393,15 +456,24 @@ pub fn draw_page(
     index: usize,
     width: u32,
 ) -> Option<kritzel_render::Raster> {
-    let page = document.pages().get(index)?;
-    let background = page.background.and_then(|background| {
+    draw_page_on(document, index, width, |background, size| {
         let pdf = pdfs.get(background.pdf)?.as_ref()?;
-        pdf.render_page(
-            background.page,
-            width,
-            kritzel_render::height_for(page.size, width),
-        )
-    });
+        pdf.render_page(background.page, size.0, size.1)
+    })
+}
+
+/// Like `draw_page`, with the PDF background from `background`, given the
+/// page it shows and its size in pixels.
+fn draw_page_on(
+    document: &Document,
+    index: usize,
+    width: u32,
+    background: impl FnOnce(Background, (u32, u32)) -> Option<kritzel_pdf::Image>,
+) -> Option<kritzel_render::Raster> {
+    let page = document.pages().get(index)?;
+    let background = page
+        .background
+        .and_then(|shown| background(shown, (width, kritzel_render::height_for(page.size, width))));
     kritzel_render::Raster::for_page(
         page,
         document.layers(),
@@ -487,7 +559,9 @@ pub fn new(
         shape: Cell::new(kritzel_ink::Shape::Line),
         pen: Cell::new(Pen::from(crate::settings::get().pen)),
         highlighter: Cell::new(Pen::from(crate::settings::get().highlighter)),
+        fountain: Cell::new(Pen::from(crate::settings::get().fountain)),
         layer: Cell::new(layer),
+        text_size: Cell::new(kritzel_core::TextBox::DEFAULT_SIZE),
         zoom: Cell::new(1.0),
         debug_overlay: debug::options().overlay.then(debug::new_overlay_label),
         latency: debug::options().latency.then(debug::LatencyMeter::new),
@@ -498,6 +572,7 @@ pub fn new(
         selection_owner: RefCell::default(),
         listeners: RefCell::default(),
         pdfs,
+        backgrounds: RefCell::default(),
         path,
         unsaved: Cell::new(recovered),
         save_timer: RefCell::default(),
@@ -598,22 +673,43 @@ pub fn new(
         .build();
     add_actions(&notebook, &pages, &scrolled, &view);
     add_zoom_controllers(&notebook, &pages, &scrolled);
-    // Pages with a PDF background render it when they come into view.
-    // An endless last page grows when scrolling comes near its end.
-    scrolled.vadjustment().connect_value_changed({
-        let pages = pages.clone();
-        let notebook = notebook.clone();
-        let scrolled = scrolled.clone();
-        move |_| {
-            make_room_at_end(&notebook, &pages, &scrolled);
-            update_pages_in_view(&pages);
+    // Endless pages keep room to scroll on in every direction. Fitting
+    // them may change their size, so it waits until GTK is done laying
+    // out, as scrolling also happens while it lays out.
+    let fit_endless_soon = {
+        let pages = pages.downgrade();
+        let notebook = Rc::downgrade(&notebook);
+        let scrolled = scrolled.downgrade();
+        move || {
+            let (pages, notebook, scrolled) = (pages.clone(), notebook.clone(), scrolled.clone());
+            glib::idle_add_local_once(move || {
+                if let (Some(pages), Some(notebook), Some(scrolled)) =
+                    (pages.upgrade(), notebook.upgrade(), scrolled.upgrade())
+                {
+                    endless::fit(&notebook, &pages, &scrolled);
+                }
+            });
         }
-    });
+    };
+    // Pages with a PDF background render it when they come into view.
     // Zoomed in, pages also scroll sideways.
-    scrolled.hadjustment().connect_value_changed({
-        let pages = pages.clone();
-        move |_| update_pages_in_view(&pages)
-    });
+    for adjustment in [scrolled.vadjustment(), scrolled.hadjustment()] {
+        adjustment.connect_value_changed({
+            let pages = pages.clone();
+            let fit_endless_soon = fit_endless_soon.clone();
+            move |_| {
+                fit_endless_soon();
+                update_pages_in_view(&pages);
+            }
+        });
+        // The window got larger or smaller.
+        adjustment.connect_page_size_notify({
+            let fit_endless_soon = fit_endless_soon.clone();
+            move |_| fit_endless_soon()
+        });
+    }
+    // Content was written or erased.
+    notebook.connect_changed(move |_| fit_endless_soon());
     let content = gtk::Overlay::builder().child(&scrolled).build();
     content.add_overlay(&selection_bar(&notebook));
     if let Some(label) = &notebook.debug_overlay {
@@ -792,8 +888,7 @@ fn add_actions(
                 let weak = Rc::downgrade(&notebook);
                 ask_where_to_export(&toasts, &file_title(&notebook.path), format, move || {
                     let notebook = weak.upgrade()?;
-                    let document = notebook.document.borrow();
-                    Document::from_parts(document.pages().to_vec(), document.pdfs().to_vec())
+                    Some(notebook.document.borrow().without_history())
                 })
             }
         });
@@ -989,37 +1084,6 @@ fn update_pages_in_view(pages: &gtk::Box) {
     }
 }
 
-/// Grows an endless last page when the bottom of the view comes within half
-/// a page of its end, so scrolling down never runs out of paper.
-fn make_room_at_end(notebook: &Notebook, pages: &gtk::Box, scrolled: &gtk::ScrolledWindow) {
-    let Some(canvas) = pages.last_child().and_downcast::<Canvas>() else {
-        return;
-    };
-    let Some(bounds) = canvas.compute_bounds(scrolled) else {
-        return;
-    };
-    let (index, endless, size) = {
-        let document = notebook.document.borrow();
-        let index = document.pages().len() - 1;
-        let page = &document.pages()[index];
-        (index, page.endless, page.size)
-    };
-    if !endless {
-        return;
-    }
-    // The lowest point in view, in points on the page.
-    let zoom = notebook.zoom.get() as f32;
-    let bottom = (scrolled.height() as f32 - bounds.y()) / zoom;
-    let half_page = size.width * std::f32::consts::FRAC_1_SQRT_2;
-    if bottom + half_page < size.height {
-        return;
-    }
-    if notebook.document.borrow_mut().make_room(index, bottom) {
-        notebook.changed(Changed::Page(index));
-        canvas.redraw();
-    }
-}
-
 /// Shows `message` with an Undo button, for changes that are easy to make
 /// by accident.
 fn offer_undo(notebook: &Notebook, message: &str) {
@@ -1170,8 +1234,8 @@ mod tests {
             width: 100.0,
             height: 100.0,
         });
-        document.add_layer();
-        document.add_layer();
+        document.add_layer().unwrap();
+        document.add_layer().unwrap();
         let hidden = Layer {
             visible: false,
             ..Layer::default()
@@ -1194,8 +1258,8 @@ mod tests {
             width: 100.0,
             height: 100.0,
         });
-        document.add_layer();
-        document.add_layer();
+        document.add_layer().unwrap();
+        document.add_layer().unwrap();
         // Ink goes on layer 2. Removing layer 0 moves it to 1, and undo
         // moves it back.
         assert!(document.remove_layer(0));
@@ -1203,7 +1267,7 @@ mod tests {
         assert_eq!(document.undo(), Some(Changed::LayerAdded(0)));
         assert_eq!(layer_after(&document, 1, Changed::LayerAdded(0)), Some(2));
         // Undoing the layer the ink goes on picks the topmost one left.
-        document.add_layer();
+        document.add_layer().unwrap();
         assert_eq!(document.undo(), Some(Changed::LayerRemoved(3)));
         assert_eq!(layer_after(&document, 3, Changed::LayerRemoved(3)), Some(2));
         // Swapped, it moves along.
