@@ -12,7 +12,7 @@ use kritzel_core::{
     Brush, Color as PageColor, Layer, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR,
     Page, PageSize, Stroke, StrokePoint, TextBox,
 };
-use kritzel_text::PathCommand;
+use kritzel_text::{Highlight, PathCommand};
 use tiny_skia::{
     BlendMode, Color, FillRule, FilterQuality, LineCap, LineJoin, Paint, PathBuilder, Pixmap,
     PixmapPaint, PixmapRef, Transform,
@@ -239,12 +239,13 @@ impl Raster {
         let mut paint = Paint::default();
         paint.set_color(Color::BLACK);
         let mut marker = Paint::default();
-        let PageColor { red, green, blue } = PageColor::TEXT_MARKER;
-        marker.set_color_rgba8(red, green, blue, 255);
+        let usual = PageColor::TEXT_MARKER;
         marker.blend_mode = BlendMode::Multiply;
         for text in texts {
             let layout = kritzel_text::layout(&text.markdown, text.width, text.size);
-            for area in &layout.highlights {
+            for Highlight { area, color } in &layout.highlights {
+                let (red, green, blue) = color.unwrap_or((usual.red, usual.green, usual.blue));
+                marker.set_color_rgba8(red, green, blue, 255);
                 if let Some(rect) = tiny_skia::Rect::from_xywh(
                     text.x + area.x,
                     text.y + area.y,

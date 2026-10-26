@@ -148,14 +148,15 @@ fn draw_text(surface: &mut Surface, text: &TextBox) {
     let layout = kritzel_text::layout(&text.markdown, text.width, text.size);
     let (left, top) = (text.x, text.y);
     if !layout.highlights.is_empty() {
-        let marker = Color::TEXT_MARKER;
+        let usual = Color::TEXT_MARKER;
         surface.set_stroke(None);
-        surface.set_fill(Some(Fill {
-            paint: rgb::Color::new(marker.red, marker.green, marker.blue).into(),
-            ..Default::default()
-        }));
         surface.push_blend_mode(BlendMode::Multiply);
-        for area in &layout.highlights {
+        for kritzel_text::Highlight { area, color } in &layout.highlights {
+            let (red, green, blue) = color.unwrap_or((usual.red, usual.green, usual.blue));
+            surface.set_fill(Some(Fill {
+                paint: rgb::Color::new(red, green, blue).into(),
+                ..Default::default()
+            }));
             let mut builder = PathBuilder::new();
             if let Some(rect) =
                 krilla::geom::Rect::from_xywh(left + area.x, top + area.y, area.width, area.height)
