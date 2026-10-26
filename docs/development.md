@@ -117,6 +117,13 @@ For frame times, use the GTK Inspector instead of a tool of our own: start
 Kritzel with `GTK_DEBUG=interactive` and turn on the frame rate display in
 the Inspector's *Visual* tab.
 
+## Nightly build
+
+`main` only gets pull requests that pass CI. The workflow `nightly.yml` builds
+the Flatpak from `main` every night and attaches it to the pre-release
+`nightly`, so the newest state can be used without building it. Versions you
+should rely on are the tags `v0.x`.
+
 ## Flatpak
 
 To build and install Kritzel as a Flatpak, as users will get it:

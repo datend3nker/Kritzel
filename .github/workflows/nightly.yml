@@ -1,0 +1,42 @@
+# Builds the Flatpak from main every night and attaches it to the
+# pre-release "nightly", for trying the newest tested state. Tagged
+# versions (v0.x) are the ones to rely on.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Build the Flatpak
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: kritzel-nightly.flatpak
+          manifest-path: build-aux/flatpak/io.github.datend3nker.Kritzel.yml
+          cache-key: flatpak-builder-nightly-${{ github.sha }}
+
+      # Moves the "nightly" tag to the built commit and replaces the file.
+      - name: Publish the nightly pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          gh release delete nightly --cleanup-tag --yes || true
+          gh release create nightly kritzel-nightly.flatpak \
+            --prerelease --target "$GITHUB_SHA" \
+            --title "Nightly" \
+            --notes "Built from main at $GITHUB_SHA. Not a tested release."
