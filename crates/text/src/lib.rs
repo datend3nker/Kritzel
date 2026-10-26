@@ -676,6 +676,11 @@ impl Spans {
         }
     }
 
+    /// Whether the text is empty or ends with a line break.
+    fn at_line_start(&self) -> bool {
+        self.0.last().is_none_or(|(last, _)| last.ends_with('\n'))
+    }
+
     /// Removes `marker` from the end, if the text ends with it.
     fn remove_ending(&mut self, marker: &str) {
         if let Some((last, _)) = self.0.last_mut()
@@ -766,10 +771,13 @@ fn parse(markdown: &str) -> Parsed {
     // For each open list: the number of the next item, or `None` for
     // bullets.
     let mut lists: Vec<Option<u64>> = Vec::new();
+    // Whether the event before was the end of a list.
+    let mut list_ended = false;
     let mut quotes = 0;
     let mut table: Option<Table> = None;
 
     for (event, range) in Parser::new_ext(markdown, options()).into_offset_iter() {
+        let after_list = std::mem::take(&mut list_ended);
         // Inside a table, text is gathered per cell and laid out at the end.
         if let Some(current) = &mut table {
             match event {
@@ -882,7 +890,14 @@ fn parse(markdown: &str) -> Parsed {
             Event::Start(Tag::FootnoteDefinition(label)) => {
                 spans.push(&format!("[{label}] "), TextStyle::BODY);
             }
-            Event::Start(Tag::List(first)) => lists.push(first),
+            Event::Start(Tag::List(first)) => {
+                // In a tight list the item's text has no paragraph that
+                // ends its line before a list inside it starts.
+                if !lists.is_empty() && !spans.at_line_start() {
+                    spans.push("\n", TextStyle::BODY);
+                }
+                lists.push(first);
+            }
             Event::Start(Tag::Item) => {
                 let depth = lists.len().saturating_sub(1);
                 let marker = match lists.last_mut() {
@@ -935,7 +950,10 @@ fn parse(markdown: &str) -> Parsed {
             Event::End(TagEnd::BlockQuote(_)) => quotes -= 1,
             Event::End(TagEnd::List(_)) => {
                 lists.pop();
+                list_ended = true;
             }
+            // The last item of a list inside an item has ended the line.
+            Event::End(TagEnd::Item) if after_list && spans.at_line_start() => {}
             Event::End(TagEnd::Paragraph | TagEnd::Item) => {
                 // A highlight ends with its paragraph at the latest.
                 style.highlight = false;
@@ -1222,6 +1240,14 @@ mod tests {
     #[test]
     fn lists_get_markers() {
         assert_eq!(texts("- milk\n- eggs").concat(), "• milk\n• eggs");
+        assert_eq!(
+            texts("- milk\n  - oat\n  - soy\n- eggs").concat(),
+            "• milk\n    • oat\n    • soy\n• eggs"
+        );
+        assert_eq!(
+            texts("- milk\n\n  - oat\n- eggs").concat(),
+            "• milk\n    • oat\n• eggs"
+        );
         assert_eq!(texts("1. first\n2. second").concat(), "1. first\n2. second");
     }
 
