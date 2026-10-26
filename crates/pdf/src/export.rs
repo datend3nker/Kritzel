@@ -384,7 +384,7 @@ mod tests {
                 y: -300.0,
                 pressure: 1.0,
                 time_ms: 0,
-                tilt: (0.0, 0.0),
+                tilt: Some((0.0, 0.0)),
             });
         }
         document.add_stroke(0, stroke);

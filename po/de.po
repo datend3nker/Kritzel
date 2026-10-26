@@ -388,16 +388,6 @@ msgstr "Zu Favoriten hinzufügen"
 msgid "Tags…"
 msgstr "Tags …"
 
-#. Translators: removes the color a folder or notebook is marked with.
-#: crates/app-gtk/src/library.rs
-msgid "No Color"
-msgstr "Keine Farbe"
-
-#. Translators: the menu to mark a folder or notebook with a color.
-#: crates/app-gtk/src/library.rs
-msgid "Color"
-msgstr "Farbe"
-
 #: crates/app-gtk/src/library.rs
 msgid "Color…"
 msgstr "Farbe …"

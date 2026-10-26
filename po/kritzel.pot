@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-21 16:58+0200\n"
+"POT-Creation-Date: 2026-10-26 15:17+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -381,16 +381,6 @@ msgstr ""
 
 #: crates/app-gtk/src/library.rs
 msgid "Tags…"
-msgstr ""
-
-#. Translators: removes the color a folder or notebook is marked with.
-#: crates/app-gtk/src/library.rs
-msgid "No Color"
-msgstr ""
-
-#. Translators: the menu to mark a folder or notebook with a color.
-#: crates/app-gtk/src/library.rs
-msgid "Color"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs

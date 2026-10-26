@@ -54,6 +54,19 @@ pub fn is_open(path: &std::path::Path) -> bool {
     })
 }
 
+/// Saves the notebook at `path` now, if it is open and has unsaved
+/// changes.
+pub fn save_open(path: &std::path::Path) {
+    let notebook = OPEN_NOTEBOOKS.with_borrow(|open| {
+        open.iter()
+            .filter_map(Weak::upgrade)
+            .find(|notebook| notebook.path == path)
+    });
+    if let Some(notebook) = notebook {
+        notebook.save_now();
+    }
+}
+
 /// Saves the notebook at `path` and no longer counts it as open, so it can
 /// be opened again. Called when its page leaves the navigation. The view
 /// itself may live on: its widgets and actions hold the notebook, so

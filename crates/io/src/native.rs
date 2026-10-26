@@ -593,8 +593,9 @@ pub(crate) fn is_valid_stroke(stroke: &Stroke) -> bool {
             point.x.is_finite()
                 && point.y.is_finite()
                 && point.pressure.is_finite()
-                && point.tilt.0.is_finite()
-                && point.tilt.1.is_finite()
+                && point
+                    .tilt
+                    .is_none_or(|(x, y)| x.is_finite() && y.is_finite())
         })
 }
 
@@ -800,16 +801,6 @@ mod tests {
     }
 
     #[test]
-    fn tilt_must_come_for_every_point() {
-        let mut file = to_file(&sample_document(), 0);
-        file.pages[0].strokes[0].tilts.pop();
-        assert!(matches!(
-            parse_document(&cbor(&file)),
-            Err(LoadError::Damaged(_))
-        ));
-    }
-
-    #[test]
     fn fountain_pens_are_kept() {
         let mut document = sample_document();
         let mut nib = Stroke::new(6.0, Color::BLACK);
@@ -819,31 +810,11 @@ mod tests {
             y: 2.0,
             pressure: 0.5,
             time_ms: 0,
-            tilt: (0.3, -0.2),
+            tilt: Some((0.3, -0.2)),
         });
         document.add_stroke(0, nib);
         let loaded = parse_document(&cbor(&to_file(&document, 0))).unwrap();
         assert_eq!(loaded.pages(), document.pages());
-    }
-
-    #[test]
-    fn strokes_without_tilt_store_none() {
-        let mut document = Document::new(PageSize::A4);
-        let mut stroke = Stroke::new(3.0, Color::BLACK);
-        stroke.push(StrokePoint {
-            x: 1.0,
-            y: 2.0,
-            pressure: 0.5,
-            time_ms: 0,
-            tilt: (0.0, 0.0),
-        });
-        document.add_stroke(0, stroke);
-        let file = to_file(&document, 0);
-        assert!(file.pages[0].strokes[0].tilts.is_empty());
-        assert_eq!(
-            parse_document(&cbor(&file)).unwrap().pages(),
-            document.pages()
-        );
     }
 
     #[test]

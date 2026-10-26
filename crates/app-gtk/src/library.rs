@@ -21,7 +21,7 @@ use crate::settings::LabelColor;
 use kritzel_io::native::LoadError;
 
 use crate::notebook;
-use crate::settings::{MarkColor, PaperChoice, SizeChoice};
+use crate::settings::{PaperChoice, SizeChoice};
 
 /// Name of the library folder inside the user's documents folder (ADR 0007).
 const LIBRARY_FOLDER_NAME: &str = "Kritzel";
@@ -1522,11 +1522,6 @@ fn card(
         .spacing(6)
         .halign(gtk::Align::Center)
         .build();
-    if let Some(color) = color.filter(|color| *color != MarkColor::Unknown) {
-        let dot = color_dot(color);
-        dot.set_tooltip_text(Some(&color_name(color)));
-        title.append(&dot);
-    }
     title.append(
         &gtk::Label::builder()
             .label(name)

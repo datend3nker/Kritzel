@@ -290,7 +290,7 @@ mod tests {
         let mut pen = Stroke::new(2.0, Color::BLACK);
         pen.push(point(10.0, 10.0, 1.0));
         pen.push(StrokePoint {
-            tilt: (0.0, 1.0),
+            tilt: Some((0.0, 1.0)),
             ..point(60.0, 10.0, 1.0)
         });
         page.strokes.push(pen.clone());
@@ -396,7 +396,7 @@ mod tests {
                 y,
                 pressure: 1.0,
                 time_ms: 0,
-                tilt: (0.0, 0.0),
+                tilt: Some((0.0, 0.0)),
             });
         }
         document.add_stroke(0, stroke);

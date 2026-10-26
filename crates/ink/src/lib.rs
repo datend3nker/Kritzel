@@ -48,6 +48,11 @@ const UPRIGHT_NIB: (f32, f32) = (
     std::f32::consts::FRAC_1_SQRT_2,
 );
 
+/// How far the pen leans at `point`; upright if the pen did not report it.
+fn lean_of(point: &StrokePoint) -> (f32, f32) {
+    point.tilt.unwrap_or((0.0, 0.0))
+}
+
 /// Width of `stroke` at `point`, where the direction of the line is not
 /// known, as for a dot.
 ///
@@ -59,7 +64,7 @@ const UPRIGHT_NIB: (f32, f32) = (
 pub fn width_at(stroke: &Stroke, point: &StrokePoint) -> f32 {
     match stroke.brush {
         Brush::Highlighter => stroke.width,
-        Brush::Pen => stroke.width * width_factor(point.pressure) * tilt_factor(point.tilt),
+        Brush::Pen => stroke.width * width_factor(point.pressure) * tilt_factor(lean_of(point)),
         Brush::Fountain => stroke.width * width_factor(point.pressure),
     }
 }
@@ -81,7 +86,8 @@ pub fn width_between(stroke: &Stroke, a: &StrokePoint, b: &StrokePoint) -> f32 {
     let mean = (width_at(stroke, a) + width_at(stroke, b)) / 2.0;
     match stroke.brush {
         Brush::Fountain => {
-            let lean = ((a.tilt.0 + b.tilt.0) / 2.0, (a.tilt.1 + b.tilt.1) / 2.0);
+            let (a_lean, b_lean) = (lean_of(a), lean_of(b));
+            let lean = ((a_lean.0 + b_lean.0) / 2.0, (a_lean.1 + b_lean.1) / 2.0);
             mean * nib_factor((b.x - a.x, b.y - a.y), lean)
         }
         _ => mean,
@@ -232,10 +238,20 @@ pub fn curve(
                 pressure: from.pressure + (to.pressure - from.pressure) * t,
                 time_ms: from.time_ms
                     + ((to.time_ms.saturating_sub(from.time_ms)) as f32 * t).round() as u32,
-                tilt: None,
+                tilt: blend_tilt(from.tilt, to.tilt, t),
             }
         })
         .collect()
+}
+
+/// The tilt `t` of the way from `from` to `to`. A point without tilt counts
+/// as upright if the other one has some; with none on both there is none.
+fn blend_tilt(from: Option<(f32, f32)>, to: Option<(f32, f32)>, t: f32) -> Option<(f32, f32)> {
+    if from.is_none() && to.is_none() {
+        return None;
+    }
+    let (from, to) = (from.unwrap_or((0.0, 0.0)), to.unwrap_or((0.0, 0.0)));
+    Some((from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t))
 }
 
 /// The smoothed curve of a stroke from the point before `index` to the one
@@ -461,6 +477,60 @@ pub fn bounds<'a>(strokes: impl IntoIterator<Item = &'a Stroke>) -> Option<Bound
     result
 }
 
+/// The smallest rectangle around `strokes` and `texts`, or `None` if there
+/// is nothing. Each text box comes with the height its layout has, which
+/// is up to the `text` crate.
+pub fn content_bounds<'a>(
+    strokes: impl IntoIterator<Item = &'a Stroke>,
+    texts: impl IntoIterator<Item = (&'a TextBox, f32)>,
+) -> Option<Bounds> {
+    let texts = texts.into_iter().map(|(text, height)| Bounds {
+        min_x: text.x,
+        min_y: text.y,
+        max_x: text.x + text.width,
+        max_y: text.y + height,
+    });
+    bounds(strokes)
+        .into_iter()
+        .chain(texts)
+        .reduce(Bounds::union)
+}
+
+/// Room around the content of an endless page when it is exported, in
+/// points: about 1 cm.
+const EXPORT_MARGIN: f32 = 28.0;
+
+/// The part of `page` to export, as its top left corner and size: a page
+/// that is not endless whole; an endless page around what lies on its
+/// shown `layers`, with a margin, and at most `PageSize::MAX_SIDE` large.
+/// An endless page with nothing shown on it is exported as it is laid out.
+/// `text_height` tells how tall a text box is, which is up to the `text`
+/// crate.
+pub fn export_area(
+    page: &Page,
+    layers: &[Layer],
+    text_height: impl Fn(&TextBox) -> f32,
+) -> ((f32, f32), PageSize) {
+    let shown = |layer: usize| kritzel_core::shown(layers, layer);
+    let strokes = page.strokes.iter().filter(|stroke| shown(stroke.layer));
+    let texts = page
+        .texts
+        .iter()
+        .filter(|text| shown(text.layer))
+        .map(|text| (text, text_height(text)));
+    let content = content_bounds(strokes, texts);
+    let Some(content) = content.filter(|_| page.endless) else {
+        return (page.origin, page.size);
+    };
+    let side = |min: f32, max: f32| (max - min + 2.0 * EXPORT_MARGIN).min(PageSize::MAX_SIDE);
+    let origin = (content.min_x - EXPORT_MARGIN, content.min_y - EXPORT_MARGIN);
+    let size = PageSize {
+        width: side(content.min_x, content.max_x),
+        height: side(content.min_y, content.max_y),
+    };
+    (origin, size)
+}
+
 /// Groups the pen strokes among `strokes` into lines of handwriting, top
 /// to bottom, as indices into `strokes`. Highlighter strokes are left out.
 ///
@@ -513,7 +583,7 @@ mod tests {
             y: 10.0,
             pressure: 1.0,
             time_ms: 0,
-            tilt: (0.0, 0.0),
+            tilt: Some((0.0, 0.0)),
         });
         let text = TextBox {
             x: 100.0,
@@ -548,7 +618,7 @@ mod tests {
                 y,
                 pressure: 1.0,
                 time_ms: 0,
-                tilt: (0.0, 0.0),
+                tilt: Some((0.0, 0.0)),
             });
         }
         page.strokes.push(stroke.clone());
@@ -559,7 +629,7 @@ mod tests {
                 y: 5_000.0,
                 pressure: 1.0,
                 time_ms: 0,
-                tilt: (0.0, 0.0),
+                tilt: Some((0.0, 0.0)),
             }],
             ..stroke
         });
@@ -583,7 +653,7 @@ mod tests {
             y: 10.0,
             pressure: 1.0,
             time_ms: 0,
-            tilt: (0.0, 0.0),
+            tilt: Some((0.0, 0.0)),
         });
         page.strokes.push(stroke);
         let area = export_area(&page, &[Layer::default()], |_| 0.0);
@@ -766,7 +836,7 @@ mod tests {
     fn a_pen_held_for_writing_keeps_its_width() {
         let stroke = Stroke::new(4.0, Color::BLACK);
         let leaning = StrokePoint {
-            tilt: (0.3, 0.2),
+            tilt: Some((0.3, 0.2)),
             ..pressed(1.0)
         };
         assert_eq!(width_at(&stroke, &leaning), 4.0);
@@ -776,11 +846,11 @@ mod tests {
     fn a_pen_lying_flat_draws_wider() {
         let stroke = Stroke::new(4.0, Color::BLACK);
         let flat = StrokePoint {
-            tilt: (0.0, -1.0),
+            tilt: Some((0.0, -1.0)),
             ..pressed(1.0)
         };
         let half = StrokePoint {
-            tilt: (0.0, (TILT_START + TILT_FULL) / 2.0),
+            tilt: Some((0.0, (TILT_START + TILT_FULL) / 2.0)),
             ..pressed(1.0)
         };
         assert_eq!(width_at(&stroke, &flat), 4.0 * MAX_TILT_FACTOR);
@@ -797,7 +867,7 @@ mod tests {
         stroke.brush = Brush::Fountain;
         // Leaning to the right, as far as for normal writing.
         let leaning = |x: f32, y: f32| StrokePoint {
-            tilt: (0.5, 0.0),
+            tilt: Some((0.5, 0.0)),
             ..at(x, y)
         };
         let along = width_between(&stroke, &leaning(0.0, 0.0), &leaning(5.0, 0.0));
@@ -806,7 +876,7 @@ mod tests {
         assert!((across - along * THINNEST_NIB).abs() < 1e-5);
         // Its tilt does not widen it as it widens the pen.
         let flat = StrokePoint {
-            tilt: (1.0, 0.0),
+            tilt: Some((1.0, 0.0)),
             ..pressed(1.0)
         };
         assert_eq!(width_at(&stroke, &flat), 10.0);

@@ -90,57 +90,6 @@ pub enum PaperChoice {
     Planner,
 }
 
-/// The colors a folder or notebook can be marked with in the library:
-/// those of the GNOME palette, so they match the desktop.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum MarkColor {
-    Blue,
-    Green,
-    Yellow,
-    Orange,
-    Red,
-    Purple,
-    Brown,
-    /// A color of a newer Kritzel. Shown as no color, so the settings still
-    /// load.
-    #[serde(other)]
-    Unknown,
-}
-
-impl MarkColor {
-    /// The colors to choose from, in the order they are offered.
-    pub const ALL: [MarkColor; 7] = [
-        MarkColor::Blue,
-        MarkColor::Green,
-        MarkColor::Yellow,
-        MarkColor::Orange,
-        MarkColor::Red,
-        MarkColor::Purple,
-        MarkColor::Brown,
-    ];
-
-    /// The name in the settings file, also used as style class and in
-    /// actions.
-    pub fn id(self) -> &'static str {
-        match self {
-            MarkColor::Blue => "blue",
-            MarkColor::Green => "green",
-            MarkColor::Yellow => "yellow",
-            MarkColor::Orange => "orange",
-            MarkColor::Red => "red",
-            MarkColor::Purple => "purple",
-            MarkColor::Brown => "brown",
-            MarkColor::Unknown => "unknown",
-        }
-    }
-
-    /// The color with this `id`, if it is one to choose from.
-    pub fn from_id(id: &str) -> Option<MarkColor> {
-        Self::ALL.into_iter().find(|color| color.id() == id)
-    }
-}
-
 /// The page sizes a new notebook can have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
