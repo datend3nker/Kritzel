@@ -1316,11 +1316,28 @@ fn show_notebook(
     recovered: bool,
 ) {
     let title = notebook::file_title(&path);
+    let notebook_path = path.clone();
     let view = notebook::new(document, path, generation, recovered, toasts);
     let page = adw::NavigationPage::new(&view, &title);
     // Leaving the notebook saves it right away, so the library and other
     // apps see the latest state.
     page.connect_hiding(|_| notebook::save_all());
+    // Once the page is gone the notebook can be opened again. Covering it
+    // with another page, for a link to a second notebook, does not count.
+    let handler = Rc::new(RefCell::new(None));
+    let id = navigation.connect_popped({
+        let handler = handler.clone();
+        let page = page.clone();
+        move |navigation, popped| {
+            if *popped == page {
+                notebook::close(&notebook_path);
+                if let Some(id) = handler.take() {
+                    navigation.disconnect(id);
+                }
+            }
+        }
+    });
+    handler.replace(Some(id));
     navigation.push(&page);
 }
 

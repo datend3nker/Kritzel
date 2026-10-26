@@ -53,6 +53,23 @@ pub fn is_open(path: &std::path::Path) -> bool {
     })
 }
 
+/// Saves the notebook at `path` and no longer counts it as open, so it can
+/// be opened again. Called when its page leaves the navigation. The view
+/// itself may live on: its widgets and actions hold the notebook, so
+/// waiting for the last reference to go would never happen.
+pub fn close(path: &std::path::Path) {
+    let closed: Vec<Rc<Notebook>> = OPEN_NOTEBOOKS.with_borrow_mut(|open| {
+        let (closed, rest) = open
+            .drain(..)
+            .partition(|notebook| notebook.upgrade().is_some_and(|n| n.path == path));
+        *open = rest;
+        closed.iter().filter_map(Weak::upgrade).collect()
+    });
+    for notebook in closed {
+        notebook.save_now();
+    }
+}
+
 /// Saves every open notebook that has unsaved changes. Called when the
 /// window closes.
 pub fn save_all() {
