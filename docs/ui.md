@@ -101,7 +101,7 @@ The page takes up as much space as possible. Around it:
   full result while typing. Dragging a text box
   moves it, dragging its right edge changes its width. The page shows the
   formatted text: besides headings, emphasis, lists and code also tables,
-  task lists, ~~strikethrough~~, ==highlight==, links, `[[wiki links]]`,
+  task lists, ~~strikethrough~~, ==highlight==, colors (`{red}text{/red}`, `=={yellow}marker==`; red, orange, yellow, green, blue, purple, brown, or the German names), links, `[[wiki links]]`,
   footnotes, quotes, callouts, LaTeX formulas (`$…$`, `$$…$$`) and
   code blocks with colors for their language (```` ```rust ````) and
   Mermaid diagrams (```` ```mermaid ````), as in Obsidian. With the text tool, a
