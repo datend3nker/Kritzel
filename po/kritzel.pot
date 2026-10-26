@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-19 18:24+0200\n"
+"POT-Creation-Date: 2026-10-21 16:58+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -159,6 +159,22 @@ msgstr ""
 msgid "All"
 msgstr ""
 
+#: crates/app-gtk/src/library.rs
+msgid "No Color"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Color"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Cancel"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
+msgid "Save"
+msgstr ""
+
 #. Translators: example tags, separated by commas.
 #: crates/app-gtk/src/library.rs
 msgid "exam, semester 3"
@@ -170,14 +186,6 @@ msgstr ""
 
 #: crates/app-gtk/src/library.rs
 msgid "Separate tags with commas."
-msgstr ""
-
-#: crates/app-gtk/src/library.rs
-msgid "Cancel"
-msgstr ""
-
-#: crates/app-gtk/src/library.rs
-msgid "Save"
 msgstr ""
 
 #. Translators: the name of a new notebook, also its file name.
@@ -386,6 +394,10 @@ msgid "Color"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs
+msgid "Color…"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
 msgid "Rename…"
 msgstr ""
 
@@ -447,11 +459,6 @@ msgstr ""
 
 #: crates/app-gtk/src/library.rs
 msgid "Brown"
-msgstr ""
-
-#. Translators: a color a newer version of Kritzel offers.
-#: crates/app-gtk/src/library.rs
-msgid "Other Color"
 msgstr ""
 
 #: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs

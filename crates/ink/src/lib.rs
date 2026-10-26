@@ -232,10 +232,7 @@ pub fn curve(
                 pressure: from.pressure + (to.pressure - from.pressure) * t,
                 time_ms: from.time_ms
                     + ((to.time_ms.saturating_sub(from.time_ms)) as f32 * t).round() as u32,
-                tilt: (
-                    from.tilt.0 + (to.tilt.0 - from.tilt.0) * t,
-                    from.tilt.1 + (to.tilt.1 - from.tilt.1) * t,
-                ),
+                tilt: None,
             }
         })
         .collect()
@@ -464,58 +461,43 @@ pub fn bounds<'a>(strokes: impl IntoIterator<Item = &'a Stroke>) -> Option<Bound
     result
 }
 
-/// The smallest rectangle around `strokes` and `texts`, or `None` if there
-/// is nothing. Each text box comes with the height its layout has, which
-/// is up to the `text` crate.
-pub fn content_bounds<'a>(
-    strokes: impl IntoIterator<Item = &'a Stroke>,
-    texts: impl IntoIterator<Item = (&'a TextBox, f32)>,
-) -> Option<Bounds> {
-    let texts = texts.into_iter().map(|(text, height)| Bounds {
-        min_x: text.x,
-        min_y: text.y,
-        max_x: text.x + text.width,
-        max_y: text.y + height,
-    });
-    bounds(strokes)
-        .into_iter()
-        .chain(texts)
-        .reduce(Bounds::union)
-}
-
-/// Room around the content of an endless page when it is exported, in
-/// points: about 1 cm.
-const EXPORT_MARGIN: f32 = 28.0;
-
-/// The part of `page` to export, as its top left corner and size: a page
-/// that is not endless whole; an endless page around what lies on its
-/// shown `layers`, with a margin, and at most `PageSize::MAX_SIDE` large.
-/// An endless page with nothing shown on it is exported as it is laid out.
-/// `text_height` tells how tall a text box is, which is up to the `text`
-/// crate.
-pub fn export_area(
-    page: &Page,
-    layers: &[Layer],
-    text_height: impl Fn(&TextBox) -> f32,
-) -> ((f32, f32), PageSize) {
-    let shown = |layer: usize| kritzel_core::shown(layers, layer);
-    let strokes = page.strokes.iter().filter(|stroke| shown(stroke.layer));
-    let texts = page
-        .texts
+/// Groups the pen strokes among `strokes` into lines of handwriting, top
+/// to bottom, as indices into `strokes`. Highlighter strokes are left out.
+///
+/// A stroke joins the line above it when their heights overlap by at least
+/// half of the smaller one; otherwise it starts a new line. Columns side by
+/// side end up in one line, and so does a dot or accent written high above
+/// a line of small letters only. Good enough for the recognition spike
+/// (roadmap E12.1); recognition itself needs better grouping.
+pub fn lines(strokes: &[Stroke]) -> Vec<Vec<usize>> {
+    let mut spans: Vec<(usize, Bounds)> = strokes
         .iter()
-        .filter(|text| shown(text.layer))
-        .map(|text| (text, text_height(text)));
-    let content = content_bounds(strokes, texts);
-    let Some(content) = content.filter(|_| page.endless) else {
-        return (page.origin, page.size);
-    };
-    let side = |min: f32, max: f32| (max - min + 2.0 * EXPORT_MARGIN).min(PageSize::MAX_SIDE);
-    let origin = (content.min_x - EXPORT_MARGIN, content.min_y - EXPORT_MARGIN);
-    let size = PageSize {
-        width: side(content.min_x, content.max_x),
-        height: side(content.min_y, content.max_y),
-    };
-    (origin, size)
+        .enumerate()
+        .filter(|(_, stroke)| stroke.brush == Brush::Pen)
+        .filter_map(|(index, stroke)| Some((index, bounds([stroke])?)))
+        .collect();
+    spans.sort_by(|(_, a), (_, b)| (a.min_y + a.max_y).total_cmp(&(b.min_y + b.max_y)));
+    let mut lines: Vec<(Vec<usize>, f32, f32)> = Vec::new();
+    for (index, span) in spans {
+        if let Some((members, top, bottom)) = lines.last_mut() {
+            let overlap = bottom.min(span.max_y) - top.max(span.min_y);
+            let smaller = (*bottom - *top).min(span.max_y - span.min_y);
+            if overlap >= smaller / 2.0 {
+                members.push(index);
+                *top = top.min(span.min_y);
+                *bottom = bottom.max(span.max_y);
+                continue;
+            }
+        }
+        lines.push((vec![index], span.min_y, span.max_y));
+    }
+    lines
+        .into_iter()
+        .map(|(mut members, _, _)| {
+            members.sort_unstable();
+            members
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -687,7 +669,7 @@ mod tests {
                 y,
                 pressure: 1.0,
                 time_ms: 0,
-                tilt: (0.0, 0.0),
+                tilt: None,
             })
             .to_vec();
         let smoothed = smoothed(&points);
@@ -730,7 +712,7 @@ mod tests {
                 y: 0.0,
                 pressure: 1.0,
                 time_ms: 0,
-                tilt: (0.0, 0.0),
+                tilt: None,
             });
         }
         stroke
@@ -762,7 +744,7 @@ mod tests {
             y: 3.0,
             pressure: 1.0,
             time_ms: 0,
-            tilt: (0.0, 0.0),
+            tilt: None,
         });
         assert!(hits(&stroke, 3.0, 4.0, 0.5));
         assert!(!hits(&stroke, 3.0, 5.0, 0.5));
@@ -915,7 +897,7 @@ mod tests {
             y,
             pressure: 0.5,
             time_ms: 0,
-            tilt: (0.0, 0.0),
+            tilt: None,
         }
     }
 
@@ -1006,5 +988,50 @@ mod tests {
     #[test]
     fn no_strokes_have_no_bounds() {
         assert_eq!(bounds([]), None);
+    }
+
+    /// A pen stroke from (x, y) to (x + 10, y + height).
+    fn word(x: f32, y: f32, height: f32) -> Stroke {
+        let mut stroke = Stroke::new(1.0, Color::BLACK);
+        for (x, y) in [(x, y), (x + 10.0, y + height)] {
+            stroke.points.push(StrokePoint {
+                x,
+                y,
+                pressure: 0.5,
+                time_ms: 0,
+                tilt: None,
+            });
+        }
+        stroke
+    }
+
+    #[test]
+    fn strokes_side_by_side_form_one_line() {
+        let strokes = [word(0.0, 100.0, 10.0), word(20.0, 102.0, 10.0)];
+        assert_eq!(lines(&strokes), [vec![0, 1]]);
+    }
+
+    #[test]
+    fn lines_are_found_top_to_bottom() {
+        let strokes = [
+            word(0.0, 200.0, 10.0),
+            word(0.0, 100.0, 10.0),
+            word(30.0, 201.0, 10.0),
+        ];
+        assert_eq!(lines(&strokes), [vec![1], vec![0, 2]]);
+    }
+
+    #[test]
+    fn a_dot_above_a_letter_stays_in_its_line() {
+        // A tall letter and the dot of an i next to it.
+        let strokes = [word(0.0, 100.0, 14.0), word(12.0, 101.0, 1.0)];
+        assert_eq!(lines(&strokes), [vec![0, 1]]);
+    }
+
+    #[test]
+    fn highlighter_strokes_are_no_handwriting() {
+        let mut marker = word(0.0, 100.0, 10.0);
+        marker.brush = Brush::Highlighter;
+        assert!(lines(&[marker]).is_empty());
     }
 }

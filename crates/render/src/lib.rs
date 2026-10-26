@@ -460,7 +460,7 @@ mod tests {
             y,
             pressure,
             time_ms: 0,
-            tilt: (0.0, 0.0),
+            tilt: None,
         }
     }
 

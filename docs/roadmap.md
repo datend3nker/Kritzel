@@ -47,6 +47,7 @@ Area labels name the crate or topic: `core`, `ink`, `render`, `pdf`, `text`,
 | **M2: Rnote and text** (v0.2) | E8, E9, E10 | Open and save `.rnote`, Markdown text boxes |
 | **M2.5: Everyday comfort** (v0.2.x) | E14, E15, E16, E17, E18, E19 | Rich Markdown, tool settings, a tidy library, preferences, shapes and templates, fast large pages |
 | **M3: Recognition** (v0.3) | E11, E12 | Formula and handwriting recognition as suggestions |
+| **M4: Rich notes** (v0.4) | E14, E15 | Tags, links between pages, page templates; images and pasting from other apps |
 | **Later** | E13 | Windows |
 
 ---
@@ -147,6 +148,8 @@ view described in [ui.md](ui.md#notebook).
   - Pen, highlighter, eraser and lasso; a few color and width presets.
 - [x] **E3.10** Show page thumbnails in a sidebar · `feature` `app-gtk`
   - Clicking a thumbnail scrolls to that page.
+- [ ] **E3.11** Show the selected color and width in the pen cursor · `feature` `app-gtk`
+  - Hovering pen or mouse shows a dot in the color and size of the next stroke.
 
 ### E4: Native file format
 
@@ -360,10 +363,10 @@ use pleasant and come before recognition, which needs larger decisions.
 - [x] **E15.3** Give each tool its own palette and remember the last choice · `feature` `app-gtk`
 - [x] **E15.4** Choose what the pen's side button does · `feature` `app-gtk`
   - Nothing or erase; a menu could follow.
-- [x] **E15.5** Store pen tilt per point and shape strokes with it · `feature` `core` `ink`
-  - Tilt arrives from the tablet (checked with the debug overlay). A pen
-    held for writing keeps its width; leaning it far, like the side of a
-    pencil, draws up to 2.5 times wider. The thresholds are first guesses.
+- [ ] **E15.5** Store pen tilt per point and shape strokes with it · `feature` `core` `ink`
+  - Tilt is stored per point. Shaping depends on the tool: a fineliner
+    ignores tilt, a fountain pen would use it. Comes after testing that tilt
+    arrives from the tablet (E2.1).
 - [x] **E15.6** Ship own icons for pen, highlighter, eraser, lasso and text · `task` `app-gtk`
   - Icon themes such as Breeze lack some of the icons used now.
 - [x] **E15.7** Add a fountain pen whose nib the pen's tilt turns · `feature` `ink` `app-gtk`
@@ -387,8 +390,7 @@ use pleasant and come before recognition, which needs larger decisions.
 - [x] **E16.2** Duplicate, export and show in the file manager from the menu · `feature` `app-gtk`
 - [x] **E16.3** Mark notebooks as favorites and pin them to the top · `feature` `app-gtk`
 - [x] **E16.4** Add colors and tags to notebooks and filter by them · `feature` `io` `app-gtk`
-  - Stored in Kritzel's settings for now, like favorites. Colors are a
-    fixed choice from the GNOME palette.
+  - Stored in Kritzel's settings for now, like favorites.
 - [x] **E16.5** Bookmark pages and list the bookmarks in the sidebar · `feature` `core` `app-gtk`
 
 ### E17: Preferences
@@ -473,8 +475,101 @@ use pleasant and come before recognition, which needs larger decisions.
 **Tickets:**
 
 - [ ] **E12.1** Choose a handwriting model with good German support · `research` `recognition`
+  - `cargo run -p kritzel-render --example export_lines` exports the lines
+    of a notebook as images, next to text files for what they say.
 - [ ] **E12.2** Recognize handwritten text as a suggestion layer · `feature` `recognition`
 - [ ] **E12.3** Search in handwritten notes · `feature` `app-gtk`
+
+**Plan (draft, not yet an ADR):**
+
+- **Fully free and local.** Inference code, model weights and training data
+  must all be under free licenses compatible with GPL-3.0. Recognition runs
+  on the device, never in a cloud service. A model is out if any of the
+  three is unclear.
+- **Offline recognition first.** "Offline" means recognizing a rendered
+  image of the ink; "online" means recognizing the stroke sequence with
+  timestamps. Online would use the timestamps Kritzel already stores, but
+  the common training data (IAM-OnDB) is licensed for non-commercial use
+  only, so free online models are doubtful (not verified). Strokes stay
+  stored, so an online model can be added later.
+- **Pipeline:**
+  1. `ink` groups strokes into words and lines by distance and writing time.
+  2. `render` rasterizes a line as a grayscale image at the model's height.
+  3. `recognition` runs the model through ONNX on a background thread,
+     after a pause in writing, and caches results by a hash of the stroke
+     group. It shares the ONNX setup with E11.2. Runtime candidates:
+     `tract` (pure Rust, unsure it supports every operator) and `ort`
+     (onnxruntime, native library).
+  4. Results are a suggestion layer: text and confidence per stroke group,
+     stored in the notebook as derived data together with the model version,
+     so they can be dropped and recomputed.
+- **Search (E12.3)** reads this index. **Converting (E12.2)** turns strokes
+  into a text box only when the user accepts, as one undoable change.
+- **Models are not in the repository.** They are downloaded on request or
+  shipped as a Flatpak extension.
+- **E12.1 starts with a spike:** export line images from real German notes
+  and compare 2–3 candidates by character error rate. Candidates to check
+  (licenses of weights and data not verified): TrOCR (MIT code), Kraken
+  (Apache-2.0), PyLaia (MIT).
+
+---
+
+## M4: Rich notes (v0.4)
+
+### E14: Organizing pages
+
+`epic` · `feature` · `core` · `app-gtk`
+
+**Goal:** find and connect pages across notebooks, and start pages from
+more than a blank sheet.
+
+**Acceptance criteria:**
+- Pages can be tagged, and all pages with a tag can be listed across the
+  library.
+- A page can link to another page; the link survives renaming and moving
+  notebooks.
+- New pages can start from a template.
+
+**Tickets:**
+
+- [ ] **E14.1** Tag pages · `feature` `core` `app-gtk`
+  - Add and remove tags on a page; tags are stored in the notebook file.
+- [ ] **E14.2** List all pages with a tag across the library · `feature` `io` `app-gtk`
+  - Clicking a result opens the notebook at that page.
+- [ ] **E14.3** Give pages stable IDs for links · `feature` `core` `io`
+  - IDs stay the same when pages, notebooks or folders are moved or renamed.
+- [ ] **E14.4** Link from a page to another page · `feature` `core` `app-gtk`
+  - Following a link opens the target page; the back button returns.
+- [ ] **E14.5** Show a clear message for links whose target is gone · `feature` `app-gtk`
+- [ ] **E14.6** Add page templates beyond the basic papers · `feature` `core` `render`
+  - For example planner, Cornell notes and music staff.
+- [ ] **E14.7** Save a page as a template · `feature` `io` `app-gtk`
+
+### E15: Images and clipboard
+
+`epic` · `feature` · `core` · `app-gtk`
+
+**Goal:** bring pictures and text from other apps into notes, and take them
+out again.
+
+**Acceptance criteria:**
+- Images can be added from a file or the clipboard, then moved and resized.
+- Formatted text pasted from a browser or office app keeps headings,
+  emphasis and lists.
+- Selected content can be copied into other apps.
+
+**Tickets:**
+
+- [ ] **E15.1** Add image objects to the document model · `feature` `core`
+  - Images are stored inside the notebook file (ADR 0007).
+- [ ] **E15.2** Insert an image from a file · `feature` `app-gtk`
+- [ ] **E15.3** Move, resize and delete images · `feature` `app-gtk`
+- [ ] **E15.4** Paste images from the clipboard · `feature` `app-gtk`
+- [ ] **E15.5** Paste formatted text as a text box · `feature` `text` `app-gtk`
+  - HTML from the clipboard becomes Markdown in a text box (needs E9).
+- [ ] **E15.6** Copy selected images and text to the clipboard · `feature` `app-gtk`
+  - Other apps receive an image or formatted text.
+- [ ] **E15.7** Include images in PDF export · `feature` `pdf`
 
 ---
 
@@ -497,6 +592,25 @@ tablets may follow; the iPad is out of scope while Kritzel is GPL-licensed.
 - [ ] **E13.2** Test pen input via Windows Ink · `research` `app-gtk`
 - [ ] **E13.3** Add Windows to CI · `task` `ci`
   - The job `windows` builds and tests with MSYS2; done once it is green.
+
+**Plan (draft):**
+
+- **One codebase.** Windows uses the same GTK frontend as Linux, no second
+  frontend and no fork. Platform differences stay in a few small, commented
+  places in `app-gtk`, such as the location of translations.
+- **CI first (E13.3).** A Windows job builds and runs the tests with GTK
+  from MSYS2 (UCRT64) and the GNU Rust toolchain. Every pull request then
+  shows when code stops working on Windows.
+- **Packaging (E13.1).** Bundle the executable with the GTK libraries from
+  MSYS2 in the usual `bin/`, `lib/`, `share/` layout and wrap it in a free
+  installer with Inno Setup: `build-aux/windows/bundle.sh` and
+  `kritzel.iss`, built by CI. The release build sets `KRITZEL_LOCALEDIR`
+  to `../share/locale`.
+- **Pen input (E13.2).** GTK 4 reads pens through Windows Ink or Wintab
+  (not verified). Test on a real device: pressure, eraser, side buttons,
+  palm rejection, latency with the debug tool.
+- **To check on Windows:** moving to the trash, watching library folders,
+  fonts for text boxes and diagrams.
 
 ---
 

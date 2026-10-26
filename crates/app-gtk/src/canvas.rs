@@ -815,11 +815,7 @@ mod imp {
         /// around it, and draws the page into it; pages far from the view
         /// get none.
         fn rebuild_raster(&self) {
-            let margin = self
-                .obj()
-                .ancestor(gtk::ScrolledWindow::static_type())
-                .map_or(0.0, |scrolled| scrolled.height() as f32);
-            let area = self.visible_area(margin);
+            let area = self.visible_area(self.raster_margin());
             let scale = self.obj().scale_factor();
             let zoom = self.notebook().zoom.get();
             let origin = self.page_origin();
@@ -837,11 +833,25 @@ mod imp {
                 )
             });
             let mut state = self.state.borrow_mut();
+            // Without a raster before and after there is nothing to draw
+            // again. Drawing would only ask for another raster, see
+            // `snapshot`, and fail the same way, over and over.
+            let changed = state.raster.is_some() || raster.is_some();
             state.area = raster.as_ref().and(area);
             state.raster = raster;
             state.texture = None;
             drop(state);
-            self.redraw();
+            if changed {
+                self.redraw();
+            }
+        }
+
+        /// How far around the view the raster reaches, in logical pixels:
+        /// a screen, so scrolling a little needs no new raster.
+        fn raster_margin(&self) -> f32 {
+            self.obj()
+                .ancestor(gtk::ScrolledWindow::static_type())
+                .map_or(0.0, |scrolled| scrolled.height() as f32)
         }
 
         /// Whether the raster holds everything of the page in view.
@@ -856,7 +866,11 @@ mod imp {
 
         /// See `Canvas::update_area`.
         pub(super) fn update_area(&self) {
-            if !self.raster_covers_view() {
+            // A page that left the view keeps its raster while it is near,
+            // for scrolling back, and gives it up once it is far.
+            let far = self.state.borrow().raster.is_some()
+                && self.visible_area(self.raster_margin()).is_none();
+            if far || !self.raster_covers_view() {
                 self.rebuild_raster();
             }
         }
@@ -1184,7 +1198,7 @@ mod imp {
                     y,
                     pressure: 1.0,
                     time_ms: 0,
-                    tilt: (0.0, 0.0),
+                    tilt: None,
                 });
             }
             self.state.borrow_mut().current = Some(stroke);
@@ -1505,11 +1519,7 @@ mod imp {
                 pressure,
                 // GTK's event clock wraps around after about 49 days.
                 time_ms: sample.time_ms.wrapping_sub(started_ms),
-                // GTK reports tilt from -1.0 to 1.0, as the document holds
-                // it. Devices without it, like a mouse, write upright.
-                tilt: sample
-                    .tilt
-                    .map_or((0.0, 0.0), |(x, y)| (x as f32, y as f32)),
+                tilt: sample.tilt.map(|(x, y)| (x as f32, y as f32)),
             };
 
             let drawn_piece = {

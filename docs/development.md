@@ -28,31 +28,23 @@ msgfmt --version | head -1
 
 ## Windows
 
-Kritzel does not run on Windows yet (roadmap E13). For trying the build,
-the CI job `windows` in `.github/workflows/ci.yml` shows the steps: GTK and
-the other libraries come from [MSYS2](https://www.msys2.org/), in its
-UCRT64 environment, and Rust builds for the GNU target, which links with
-them. *Not verified on a Windows machine yet;* the CI job is the
-reference.
+Kritzel builds on Windows from the same code, with GTK from
+[MSYS2](https://www.msys2.org/). *Only tested in CI so far.*
 
-In the "MSYS2 UCRT64" shell:
+1. Install MSYS2 and open the **UCRT64** shell.
+2. Install the libraries and tools CI uses, see the `windows` job in
+   `.github/workflows/ci.yml`.
+3. Install Rust with rustup for the GNU host:
+   `rustup set default-host x86_64-pc-windows-gnu`, then `rustup toolchain install`
+   in the repository.
+4. `cargo run` as on Linux.
 
-```sh
-pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf \
-    mingw-w64-ucrt-x86_64-gtk4 mingw-w64-ucrt-x86_64-libadwaita \
-    mingw-w64-ucrt-x86_64-gtksourceview5 mingw-w64-ucrt-x86_64-libspelling \
-    mingw-w64-ucrt-x86_64-gettext-tools
-```
-
-Install `rustup` for Windows, then add the pinned version for the GNU
-target and use it for this shell:
-
-```sh
-version=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
-rustup toolchain install "$version-x86_64-pc-windows-gnu" --component clippy
-export RUSTUP_TOOLCHAIN="$version-x86_64-pc-windows-gnu"
-cargo run
-```
+For an installer, run `build-aux/windows/bundle.sh` in the UCRT64 shell. It
+builds a release and collects it with the GTK files it needs in `dist/`.
+Then build the installer with [Inno Setup](https://jrsoftware.org/isinfo.php):
+`iscc build-aux/windows/kritzel.iss`, which writes `dist-installer/`. CI
+does both and keeps the installer as the artifact `kritzel-windows-setup`
+of every run.
 
 ## Pen input and WSL
 
@@ -80,7 +72,7 @@ screen, hold Ctrl and turn the scroll wheel to zoom.
 ## Logs and debug report
 
 Kritzel writes its log to `~/.local/state/kritzel/kritzel.log` (or
-`$XDG_STATE_HOME/kritzel/`). On start, the previous log is kept as
+`$XDG_STATE_HOME/kritzel/`; on Windows `%LOCALAPPDATA%\kritzel\`). On start, the previous log is kept as
 `kritzel.log.old`, so the log of a session that crashed survives. Rust panics
 are written to the log with a backtrace. GTK's own info and debug messages
 are left out of the file; its warnings and errors stay in.
@@ -125,6 +117,13 @@ For frame times, use the GTK Inspector instead of a tool of our own: start
 Kritzel with `GTK_DEBUG=interactive` and turn on the frame rate display in
 the Inspector's *Visual* tab.
 
+## Nightly build
+
+`main` only gets pull requests that pass CI. The workflow `nightly.yml` builds
+the Flatpak from `main` every night and attaches it to the pre-release
+`nightly`, so the newest state can be used without building it. Versions you
+should rely on are the tags `v0.x`.
+
 ## Flatpak
 
 To build and install Kritzel as a Flatpak, as users will get it:
@@ -151,6 +150,14 @@ cargo run                                    # start Kritzel
 ```
 
 Run all three before every commit, see [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Dependency updates
+
+Dependabot opens pull requests for new versions of Cargo crates and GitHub
+Actions once a week (`.github/dependabot.yml`). Minor and patch updates come
+bundled in one pull request, major updates one at a time. Before merging,
+check that CI passes and that no updated crate changed to a license that is
+not compatible with GPL-3.0.
 
 Translations: how to extract strings and test a language is described in
 [po/README.md](../po/README.md).

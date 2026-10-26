@@ -1,0 +1,30 @@
+# Opens pull requests when a dependency has a new version. Each pull request
+# still has to pass CI and be reviewed like any other change.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    labels: [task]
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      # Minor and patch updates are bundled into one pull request a week, so
+      # they do not flood the list. Major updates come one by one, because
+      # they may need code changes.
+      cargo-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    labels: [task, ci]
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]

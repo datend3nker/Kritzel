@@ -17,7 +17,7 @@ jobs:
     # The same Ubuntu release as in docs/development.md.
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Install GTK, libadwaita, spell checking, gettext and the desktop file tools
         run: |
@@ -52,27 +52,46 @@ jobs:
           desktop-file-validate data/io.github.datend3nker.Kritzel.desktop
           appstreamcli validate --no-net data/io.github.datend3nker.Kritzel.metainfo.xml
 
+  # Builds the Flatpak from build-aux/flatpak, as people will install it
+  # (roadmap E7). The container brings flatpak-builder and the GNOME SDK.
+  # Assumption: the image tag matches the runtime version in the manifest.
+  flatpak:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the Flatpak
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: kritzel.flatpak
+          manifest-path: build-aux/flatpak/io.github.datend3nker.Kritzel.yml
+          cache-key: flatpak-builder-${{ github.sha }}
+
+  # One codebase for Linux and Windows: this job builds and tests the same
+  # code with GTK from MSYS2 and the GNU Rust toolchain. Formatting, lints
+  # and metadata are checked on Linux only; they do not depend on the
+  # platform.
   windows:
-    # Builds and tests on Windows with GTK from MSYS2, as Rnote does
-    # (roadmap E13.3). Formatting and the translation template do not
-    # depend on the platform and are checked on Ubuntu only. Pen input is
-    # not tested here (E13.2).
-    runs-on: windows-2025
+    runs-on: windows-latest
     defaults:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      # The same packages as in docs/development.md.
-      - uses: msys2/setup-msys2@v2
+      # UCRT64, because MSYS2 builds libadwaita, GtkSourceView and
+      # libspelling only for UCRT64 and CLANG64, not for MINGW64.
+      # `gettext-tools` holds `msgfmt`, which `build.rs` runs. `inherit`
+      # keeps rustup and cargo of the runner on the PATH.
+      - name: Install GTK, libadwaita, spell checking and gettext
+        uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
-          update: true
-          # Keeps the Windows PATH, so the runner's rustup is found.
           path-type: inherit
           install: >-
-            git
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-gtk4
@@ -81,18 +100,32 @@ jobs:
             mingw-w64-ucrt-x86_64-libspelling
             mingw-w64-ucrt-x86_64-gettext-tools
 
-      # The version pinned in rust-toolchain.toml, for the GNU target that
-      # links with the MSYS2 libraries. RUSTUP_TOOLCHAIN takes precedence
-      # over the file, which names no target.
+      # The GNU host links against the MSYS2 libraries; the version comes
+      # from rust-toolchain.toml as on Linux.
       - name: Install Rust
         run: |
-          version=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
-          toolchain="$version-x86_64-pc-windows-gnu"
-          rustup toolchain install "$toolchain" --profile minimal --component clippy
-          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
-
-      - name: Lint
-        run: cargo clippy --all-targets -- -D warnings
+          rustup set default-host x86_64-pc-windows-gnu
+          rustup toolchain install
 
       - name: Test
         run: cargo test
+
+      # A release build in the layout GTK expects, see the script.
+      - name: Bundle
+        run: build-aux/windows/bundle.sh
+
+      # Inno Setup builds the installer; installed with Chocolatey, which
+      # the runner has. Assumption: the default install path below.
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q build-aux/windows/kritzel.iss
+
+      # For trying the build on a Windows machine without building it.
+      - name: Keep the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: kritzel-windows-setup
+          path: dist-installer/*.exe
+          retention-days: 14

@@ -3,6 +3,11 @@
 //! This is the only crate that may depend on GTK or other platform libraries,
 //! and the only one that produces user-visible text.
 
+// On Windows, a release build is a window app: started from the Start menu
+// it opens no console window next to its own. Debug builds keep the
+// console for messages; the log file has them either way.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod canvas;
 mod cursor;
 mod debug;
@@ -35,8 +40,8 @@ const GETTEXT_DOMAIN: &str = "kritzel";
 
 /// Where the compiled translations are. Set by `build.rs`: during
 /// development it points to the translations compiled by the build, packages
-/// set it to their install directory. A relative path starts at the folder
-/// of the program, see `locale_dir`.
+/// set it to their install directory. A relative path is resolved against
+/// the directory of the executable, see `locale_dir`.
 const LOCALE_DIR: &str = env!("KRITZEL_LOCALEDIR");
 
 /// Version shown in the About dialog and the debug report: the package
@@ -87,17 +92,22 @@ fn init_translations() {
     }
 }
 
-/// `LOCALE_DIR`, with a relative path taken from the folder of the
-/// program. Windows packages need that, since they can be installed into
-/// any folder.
+/// `LOCALE_DIR` as an absolute path.
+///
+/// On Linux, packages install to a fixed prefix and set an absolute path.
+/// On Windows, users choose where Kritzel is installed, so the package sets
+/// a path relative to the executable, such as `../share/locale`.
 fn locale_dir() -> std::path::PathBuf {
     let dir = std::path::Path::new(LOCALE_DIR);
-    let program_dir = std::env::current_exe()
-        .ok()
-        .and_then(|program| program.parent().map(std::path::Path::to_path_buf));
-    match program_dir {
-        Some(program_dir) if dir.is_relative() => program_dir.join(dir),
-        _ => dir.to_path_buf(),
+    if dir.is_absolute() {
+        return dir.to_path_buf();
+    }
+    match std::env::current_exe() {
+        Ok(exe) => exe.parent().unwrap_or(&exe).join(dir),
+        Err(error) => {
+            glib::g_warning!("kritzel", "Could not find the executable: {error}");
+            dir.to_path_buf()
+        }
     }
 }
 

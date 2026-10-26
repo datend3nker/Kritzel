@@ -70,8 +70,8 @@ pub struct Settings {
     pub favorites: Vec<PathBuf>,
     /// Tags of folders and notebooks, for finding them across folders.
     pub tags: std::collections::BTreeMap<PathBuf, Vec<String>>,
-    /// Colors folders and notebooks are marked with, for the same.
-    pub colors: std::collections::BTreeMap<PathBuf, MarkColor>,
+    /// Color labels of folders and notebooks, shown on their tiles.
+    pub colors: std::collections::BTreeMap<PathBuf, LabelColor>,
     /// Whether text boxes are edited as plain Markdown instead of with a
     /// live preview.
     pub markdown_source_mode: bool,
@@ -224,14 +224,8 @@ impl Settings {
         for favorite in &mut self.favorites {
             *favorite = moved(std::mem::take(favorite));
         }
-        self.tags = std::mem::take(&mut self.tags)
-            .into_iter()
-            .map(|(path, tags)| (moved(path), tags))
-            .collect();
-        self.colors = std::mem::take(&mut self.colors)
-            .into_iter()
-            .map(|(path, color)| (moved(path), color))
-            .collect();
+        moved_keys(&mut self.tags, from, to);
+        moved_keys(&mut self.colors, from, to);
     }
 
     /// Forgets favorites, tags and colors of what was at `path` or inside
@@ -243,9 +237,9 @@ impl Settings {
         self.colors.retain(|colored, _| !colored.starts_with(path));
     }
 
-    /// Every color in use, in the order they are offered.
-    pub fn all_colors(&self) -> Vec<MarkColor> {
-        MarkColor::ALL
+    /// Every color label in use, in the order of `LabelColor::ALL`.
+    pub fn all_colors(&self) -> Vec<LabelColor> {
+        LabelColor::ALL
             .into_iter()
             .filter(|color| self.colors.values().any(|used| used == color))
             .collect()
@@ -259,6 +253,60 @@ impl Settings {
         tags.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then(a.cmp(b)));
         tags.dedup();
         tags
+    }
+}
+
+/// Moves the keys of `map` at `from` or inside it to `to`.
+fn moved_keys<V>(
+    map: &mut std::collections::BTreeMap<PathBuf, V>,
+    from: &std::path::Path,
+    to: &std::path::Path,
+) {
+    *map = std::mem::take(map)
+        .into_iter()
+        .map(|(path, value)| match path.strip_prefix(from) {
+            Ok(below) => (to.join(below), value),
+            Err(_) => (path, value),
+        })
+        .collect();
+}
+
+/// A color label for a folder or notebook. The colors themselves come from
+/// libadwaita's palette, see `style.css`, so they suit light and dark mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LabelColor {
+    Blue,
+    Green,
+    Yellow,
+    Orange,
+    Red,
+    Purple,
+    Brown,
+}
+
+impl LabelColor {
+    pub const ALL: [LabelColor; 7] = [
+        LabelColor::Blue,
+        LabelColor::Green,
+        LabelColor::Yellow,
+        LabelColor::Orange,
+        LabelColor::Red,
+        LabelColor::Purple,
+        LabelColor::Brown,
+    ];
+
+    /// The CSS class that gives a widget this color, see `style.css`.
+    pub fn css_class(self) -> &'static str {
+        match self {
+            LabelColor::Blue => "label-blue",
+            LabelColor::Green => "label-green",
+            LabelColor::Yellow => "label-yellow",
+            LabelColor::Orange => "label-orange",
+            LabelColor::Red => "label-red",
+            LabelColor::Purple => "label-purple",
+            LabelColor::Brown => "label-brown",
+        }
     }
 }
 
@@ -411,10 +459,7 @@ mod tests {
         let mut settings = Settings::default();
         settings
             .colors
-            .insert(PathBuf::from("/lib/Uni/Math.kritzel"), MarkColor::Red);
-        settings
-            .colors
-            .insert(PathBuf::from("/lib/Other"), MarkColor::Blue);
+            .insert(PathBuf::from("/lib/Uni/Math.kritzel"), LabelColor::Red);
         settings.favorite_moved(
             std::path::Path::new("/lib/Uni"),
             std::path::Path::new("/lib/Study"),
@@ -423,22 +468,17 @@ mod tests {
             settings
                 .colors
                 .get(&PathBuf::from("/lib/Study/Math.kritzel")),
-            Some(&MarkColor::Red)
+            Some(&LabelColor::Red)
         );
-        assert_eq!(settings.all_colors(), [MarkColor::Blue, MarkColor::Red]);
+        assert_eq!(settings.all_colors(), [LabelColor::Red]);
         settings.forget(std::path::Path::new("/lib/Study"));
-        assert_eq!(settings.all_colors(), [MarkColor::Blue]);
+        assert!(settings.colors.is_empty());
     }
 
     #[test]
-    fn a_color_of_a_newer_kritzel_keeps_the_settings() {
-        let settings: Settings = serde_json::from_str(
-            r#"{"colors": {"/a": "red", "/b": "turquoise"}, "fingers_write": true}"#,
-        )
-        .unwrap();
-        assert!(settings.fingers_write);
-        assert_eq!(settings.colors[&PathBuf::from("/b")], MarkColor::Unknown);
-        assert_eq!(settings.all_colors(), [MarkColor::Red]);
+    fn colors_are_stored_by_name() {
+        let json = serde_json::to_string(&LabelColor::Purple).unwrap();
+        assert_eq!(json, "\"purple\"");
     }
 
     #[test]

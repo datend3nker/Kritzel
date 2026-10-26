@@ -206,11 +206,9 @@ pub(crate) struct FileStroke {
     /// Missing in files from before layers.
     #[serde(default)]
     layer: u32,
-    /// Tilt of the pen along x and y at each point, as many as `points`.
-    /// Left out when the pen stood upright at every point, or did not
-    /// report its tilt, and in files from before tilt; those points are
-    /// upright. Older versions of Kritzel ignore it and draw the stroke as
-    /// if upright.
+    /// The pen's tilt along x and y at each of `points`, if the pen
+    /// reported it for all of them. Missing in files from before tilt and
+    /// left out when there is none; older versions of Kritzel ignore it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tilts: Vec<(f32, f32)>,
 }
@@ -476,11 +474,12 @@ pub(crate) fn stroke_to_file(stroke: &Stroke) -> FileStroke {
             .iter()
             .map(|point| (point.x, point.y, point.pressure, point.time_ms))
             .collect(),
-        tilts: if stroke.points.iter().all(|point| point.tilt == (0.0, 0.0)) {
-            Vec::new()
-        } else {
-            stroke.points.iter().map(|point| point.tilt).collect()
-        },
+        tilts: stroke
+            .points
+            .iter()
+            .map(|point| point.tilt)
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default(),
     }
 }
 
@@ -610,18 +609,30 @@ pub(crate) fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
     };
     stroke.started_at_ms = file.started_at_ms;
     stroke.layer = file.layer as usize;
-    if !file.tilts.is_empty() && file.tilts.len() != file.points.len() {
-        return None;
-    }
-    let tilts = file.tilts.into_iter().chain(std::iter::repeat((0.0, 0.0)));
-    for ((x, y, pressure, time_ms), (tilt_x, tilt_y)) in file.points.into_iter().zip(tilts) {
+    // Tilt that does not belong to every point, or is not finite, is
+    // dropped; the stroke itself is fine without it.
+    let tilts = (file.tilts.len() == file.points.len()
+        && file
+            .tilts
+            .iter()
+            .all(|(x, y)| x.is_finite() && y.is_finite()))
+    .then_some(file.tilts);
+    for (index, (x, y, pressure, time_ms)) in file.points.into_iter().enumerate() {
+        if !(x.is_finite() && y.is_finite() && pressure.is_finite()) {
+            return None;
+        }
         stroke.push(StrokePoint {
             x,
             y,
             // NaN stays NaN, which `is_valid_stroke` turns away.
             pressure: pressure.clamp(0.0, 1.0),
             time_ms,
-            tilt: (tilt_x.clamp(-1.0, 1.0), tilt_y.clamp(-1.0, 1.0)),
+            tilt: tilts.as_ref().map(|tilts| {
+                (
+                    tilts[index].0.clamp(-1.0, 1.0),
+                    tilts[index].1.clamp(-1.0, 1.0),
+                )
+            }),
         });
     }
     is_valid_stroke(&stroke).then_some(stroke)
@@ -647,7 +658,7 @@ mod tests {
                 y: 4.0,
                 pressure: 0.5,
                 time_ms: index as u32 * 8,
-                tilt: (0.25 * index as f32, -0.5),
+                tilt: None,
             });
         }
         document.add_stroke(0, stroke);
@@ -682,6 +693,47 @@ mod tests {
         let loaded = load(&path).unwrap();
         assert_eq!(loaded.pages(), document.pages());
         assert!(!loaded.can_undo());
+    }
+
+    /// A stroke whose points carry `tilts`, through the file format and
+    /// back.
+    fn through_file(tilts: [Option<(f32, f32)>; 2]) -> Stroke {
+        let mut stroke = Stroke::new(1.0, Color::BLACK);
+        for (index, tilt) in tilts.into_iter().enumerate() {
+            stroke.push(StrokePoint {
+                x: index as f32 * 10.0,
+                y: 0.0,
+                pressure: 0.5,
+                time_ms: 0,
+                tilt,
+            });
+        }
+        stroke_from_file(stroke_to_file(&stroke)).unwrap()
+    }
+
+    #[test]
+    fn tilt_is_kept() {
+        let tilts = [Some((0.25, -0.5)), Some((0.3, -0.4))];
+        let stroke = through_file(tilts);
+        let kept: Vec<_> = stroke.points.iter().map(|point| point.tilt).collect();
+        assert_eq!(kept, tilts);
+    }
+
+    #[test]
+    fn tilt_of_only_some_points_is_left_out() {
+        let stroke = through_file([Some((0.25, -0.5)), None]);
+        assert!(stroke.points.iter().all(|point| point.tilt.is_none()));
+        let file = stroke_to_file(&stroke);
+        assert!(file.tilts.is_empty());
+    }
+
+    #[test]
+    fn tilt_that_does_not_match_the_points_is_dropped() {
+        let mut file = stroke_to_file(&through_file([Some((0.1, 0.1)); 2]));
+        file.tilts.pop();
+        let stroke = stroke_from_file(file).unwrap();
+        assert_eq!(stroke.points.len(), 2);
+        assert!(stroke.points.iter().all(|point| point.tilt.is_none()));
     }
 
     #[test]
@@ -942,7 +994,7 @@ mod tests {
             y: 1.0,
             pressure: 1.0,
             time_ms: 0,
-            tilt: (0.0, 0.0),
+            tilt: None,
         });
         document.add_stroke(0, stroke);
         save(&document, 0, None, &path).unwrap();

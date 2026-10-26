@@ -37,11 +37,12 @@ The library shows the content of one folder as a grid:
 - **Favorites:** any folder or notebook can be added to the favorites
   from its menu. It gets a star, and the library's top folder lists the
   favorites first, wherever they are.
-- **Tags and colors:** *Tags…* in a tile's menu gives a folder or notebook
-  tags, shown on its tile; *Color* marks it with one of seven colors of the
-  GNOME palette, shown as a dot before its name. The library's top folder
-  lists all colors and tags in use as buttons; choosing one shows
-  everything with that color or tag, from any folder.
+- **Tags:** *Tags…* in a tile's menu gives a folder or notebook tags,
+  shown on its tile. The library's top folder lists all tags as buttons;
+  choosing one shows everything with that tag, from any folder.
+- **Colors:** *Color…* in a tile's menu gives a folder or notebook one of
+  seven colors, shown as a stripe on its tile. The used colors join the
+  tags as filters in the library's top folder.
 - **Sorting** by name or by last change.
 - A **folder tree** beside the grid shows every folder of the library at
   once, like semester › course › notebook. Choosing a folder opens it;
@@ -144,5 +145,4 @@ Ideas from GoodNotes that are not planned for a milestone yet:
 - Favorites and recently opened notebooks
 - Search in titles; search in handwriting comes with
   [E12](roadmap.md#e12-handwriting-recognition)
-- Shapes tool, images, stickers
-- Page templates beyond the four basic papers (planners, Cornell notes)
+- Shapes tool, stickers
