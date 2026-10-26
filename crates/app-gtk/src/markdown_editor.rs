@@ -76,6 +76,7 @@ pub fn new(markdown: &str, width: i32, size: f32) -> MarkdownEditor {
         move |view| place_formulas(view, &preview.borrow())
     });
     restyle();
+    view.add_controller(indent_keys(&buffer));
     buffer.connect_changed({
         let restyle = restyle.clone();
         move |_| restyle()
@@ -160,6 +161,83 @@ pub fn markdown(buffer: &gtk::TextBuffer) -> String {
     buffer
         .text(&buffer.start_iter(), &buffer.end_iter(), true)
         .to_string()
+}
+
+/// How far Tab moves a list item in, in spaces. Matches the width the
+/// text box draws for one level of a list.
+const LIST_INDENT: usize = 4;
+
+/// Whether `line` starts a list item: a bullet or a number, then a space.
+fn is_list_item(line: &str) -> bool {
+    let rest = line.trim_start();
+    let after_digits = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+    let marker = if after_digits.len() < rest.len() {
+        after_digits.strip_prefix(['.', ')'])
+    } else {
+        rest.strip_prefix(['-', '*', '+'])
+    };
+    marker.is_some_and(|after| after.starts_with(' '))
+}
+
+/// Number of bytes Shift+Tab takes off the start of `line`: up to one
+/// level of spaces, or one tab.
+fn outdent_width(line: &str) -> usize {
+    if line.starts_with('\t') {
+        return 1;
+    }
+    line.bytes()
+        .take(LIST_INDENT)
+        .take_while(|b| *b == b' ')
+        .count()
+}
+
+/// Tab moves the list items in the selection (or at the cursor) one level
+/// in, Shift+Tab one level out. Anywhere else Tab does what it does in a
+/// text field.
+fn indent_keys(buffer: &sourceview5::Buffer) -> gtk::EventControllerKey {
+    let keys = gtk::EventControllerKey::new();
+    let buffer = buffer.clone();
+    keys.connect_key_pressed(move |_, key, _, state| {
+        let outdent = match key {
+            gdk::Key::Tab if !state.contains(gdk::ModifierType::SHIFT_MASK) => false,
+            gdk::Key::Tab | gdk::Key::ISO_Left_Tab => true,
+            _ => return glib::Propagation::Proceed,
+        };
+        let (start, end) = buffer.selection_bounds().unwrap_or_else(|| {
+            (
+                buffer.iter_at_mark(&buffer.get_insert()),
+                buffer.iter_at_mark(&buffer.get_insert()),
+            )
+        });
+        let lines = start.line()..=end.line();
+        let line_start = |line| buffer.iter_at_line(line).expect("a line of the buffer");
+        let is_item = |line| {
+            let from = line_start(line);
+            let mut to = from;
+            to.forward_to_line_end();
+            is_list_item(&buffer.slice(&from, &to, true))
+        };
+        if !lines.clone().any(is_item) {
+            return glib::Propagation::Proceed;
+        }
+        buffer.begin_user_action();
+        for line in lines.filter(|line| is_item(*line)) {
+            let mut from = line_start(line);
+            if outdent {
+                let mut to = from;
+                to.forward_to_line_end();
+                let width = outdent_width(&buffer.slice(&from, &to, true));
+                let mut cut = from;
+                cut.forward_chars(width as i32);
+                buffer.delete(&mut from, &mut cut);
+            } else {
+                buffer.insert(&mut from, &" ".repeat(LIST_INDENT));
+            }
+        }
+        buffer.end_user_action();
+        glib::Propagation::Stop
+    });
+    keys
 }
 
 /// The tags of the preview, which `style` sets anew. Other tags, such as
@@ -611,6 +689,24 @@ fn highlights(source: &str, offset: usize, styles: &mut Vec<Styled>, signs: &mut
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_items_are_found() {
+        for item in ["- a", "  * b", "+ c", "1. d", "    12) e"] {
+            assert!(is_list_item(item), "{item}");
+        }
+        for other in ["", "text", "-a", "1.a", "**bold**", "-"] {
+            assert!(!is_list_item(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn outdenting_takes_one_level() {
+        assert_eq!(outdent_width("        - a"), LIST_INDENT);
+        assert_eq!(outdent_width("  - a"), 2);
+        assert_eq!(outdent_width("\t- a"), 1);
+        assert_eq!(outdent_width("- a"), 0);
+    }
 
     /// The signs of `text` as the text they hide.
     fn signs(text: &str) -> Vec<&str> {
