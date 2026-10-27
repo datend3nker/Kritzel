@@ -1014,7 +1014,7 @@ fn export_to(
 }
 
 /// Updates the pages after undo or redo changed the document.
-fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Changed>) {
+pub(crate) fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Changed>) {
     let Some(changed) = changed else {
         return;
     };
