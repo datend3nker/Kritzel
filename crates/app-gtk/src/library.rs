@@ -1386,6 +1386,56 @@ pub fn open_notebook_named(
     }
 }
 
+/// Opens the notebook at `path` and shows its page with `id`, from a link
+/// or a search result. A notebook that is open already is not opened
+/// twice; its page is shown.
+pub fn open_page_in(toasts: &adw::ToastOverlay, path: &Path, id: u64) {
+    if !notebook::is_open(path) {
+        let Some(navigation) = toasts.child().and_downcast::<adw::NavigationView>() else {
+            return;
+        };
+        open_notebook(&navigation, toasts, path);
+    }
+    // The view is laid out a moment after it is shown.
+    let path = path.to_path_buf();
+    glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+        notebook::show_page(&path, id);
+    });
+}
+
+/// Follows a link to the page with `id`: in an open notebook, else in the
+/// library, which is searched off the user interface. Says so when the page
+/// is gone.
+pub fn open_page(toasts: &adw::ToastOverlay, id: u64) {
+    if let Some(path) = notebook::open_notebook_with_page(id) {
+        open_page_in(toasts, &path, id);
+        return;
+    }
+    let dir = library_dir();
+    let toasts = toasts.clone();
+    glib::spawn_future_local(async move {
+        let found = gio::spawn_blocking(move || {
+            kritzel_io::index_pages(&dir)
+                .into_iter()
+                .find(|(_, entries)| entries.iter().any(|entry| entry.id == id))
+                .map(|(path, _)| path)
+        })
+        .await
+        .ok()
+        .flatten();
+        match found {
+            Some(path) => open_page_in(&toasts, &path, id),
+            None => {
+                // Translators: shown when a link to a page leads nowhere,
+                // for example because the page or its notebook was deleted.
+                toasts.add_toast(adw::Toast::new(&gettext(
+                    "The page this link points to was not found",
+                )));
+            }
+        }
+    });
+}
+
 /// Shows `document`, saved at `path`, on top of `navigation`. See
 /// `notebook::new` for the other arguments.
 fn show_notebook(

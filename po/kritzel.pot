@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-26 15:17+0100\n"
+"POT-Creation-Date: 2026-10-27 12:09+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,14 +18,46 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 
 #. Translators: shown when a text box holds more than 1 MiB.
-#: crates/app-gtk/src/canvas.rs
+#. Translators: shown when pasted text is longer than 1 MiB.
+#: crates/app-gtk/src/canvas.rs crates/app-gtk/src/clipboard.rs
 msgid "The text was too long and was shortened"
+msgstr ""
+
+#. Translators: shown after text was pasted onto the page.
+#: crates/app-gtk/src/clipboard.rs
+msgid "Text pasted"
 msgstr ""
 
 #. Translators: the top folder of the library, shown as its title.
 #: crates/app-gtk/src/folder_tree.rs crates/app-gtk/src/library.rs
 #: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs
 msgid "Library"
+msgstr ""
+
+#. Translators: name of the file filter in the dialog that inserts a
+#. picture.
+#: crates/app-gtk/src/images.rs
+msgid "Images"
+msgstr ""
+
+#. Translators: title of the dialog that inserts a picture.
+#: crates/app-gtk/src/images.rs
+msgid "Insert Image"
+msgstr ""
+
+#. Translators: shown when a file chosen as picture is not one.
+#: crates/app-gtk/src/images.rs
+msgid "Could not open the image"
+msgstr ""
+
+#. Translators: shown when a picture is larger than 32 MiB.
+#: crates/app-gtk/src/images.rs
+msgid "The image is too large"
+msgstr ""
+
+#. Translators: shown after a picture was inserted.
+#: crates/app-gtk/src/images.rs
+msgid "Image added"
 msgstr ""
 
 #: crates/app-gtk/src/layers.rs
@@ -167,16 +199,16 @@ msgstr ""
 msgid "Color"
 msgstr ""
 
-#: crates/app-gtk/src/library.rs
+#: crates/app-gtk/src/library.rs crates/app-gtk/src/page_tools.rs
 msgid "Cancel"
 msgstr ""
 
-#: crates/app-gtk/src/library.rs
+#: crates/app-gtk/src/library.rs crates/app-gtk/src/page_tools.rs
 msgid "Save"
 msgstr ""
 
 #. Translators: example tags, separated by commas.
-#: crates/app-gtk/src/library.rs
+#: crates/app-gtk/src/library.rs crates/app-gtk/src/page_tools.rs
 msgid "exam, semester 3"
 msgstr ""
 
@@ -184,7 +216,7 @@ msgstr ""
 msgid "Tags"
 msgstr ""
 
-#: crates/app-gtk/src/library.rs
+#: crates/app-gtk/src/library.rs crates/app-gtk/src/page_tools.rs
 msgid "Separate tags with commas."
 msgstr ""
 
@@ -372,6 +404,10 @@ msgid "There is no notebook “{name}”"
 msgstr ""
 
 #: crates/app-gtk/src/library.rs
+msgid "The page this link points to was not found"
+msgstr ""
+
+#: crates/app-gtk/src/library.rs
 msgid "Remove from Favorites"
 msgstr ""
 
@@ -508,7 +544,23 @@ msgid "Redo"
 msgstr ""
 
 #: crates/app-gtk/src/notebook.rs
+msgid "Insert Image…"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
 msgid "Bookmark Page"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Tags of This Page…"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Copy Link to This Page"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Find Pages by Tag…"
 msgstr ""
 
 #: crates/app-gtk/src/notebook.rs
@@ -560,6 +612,79 @@ msgstr ""
 msgid "Could not export “{name}”"
 msgstr ""
 
+#: crates/app-gtk/src/page_tools.rs
+msgid "Tags of This Page"
+msgstr ""
+
+#. Translators: the text of a link to a page; {number} is the page's
+#. number in its notebook.
+#. Translators: below the preview of a page; {number} is the page number.
+#: crates/app-gtk/src/page_tools.rs crates/app-gtk/src/sidebar.rs
+msgid "Page {number}"
+msgstr ""
+
+#. Translators: shown after the link to a page was copied.
+#: crates/app-gtk/src/page_tools.rs
+msgid "Link to the page copied"
+msgstr ""
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "Save Page as Template…"
+msgstr ""
+
+#. Translators: heading of the list of page templates.
+#: crates/app-gtk/src/page_tools.rs
+msgid "Add Page from Template"
+msgstr ""
+
+#. Translators: example name of a page template.
+#: crates/app-gtk/src/page_tools.rs
+msgid "Weekly plan"
+msgstr ""
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "Save Page as Template"
+msgstr ""
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "Name the template."
+msgstr ""
+
+#. Translators: shown after a page was saved as template.
+#: crates/app-gtk/src/page_tools.rs
+msgid "Template saved"
+msgstr ""
+
+#. Translators: shown when a template could not be saved.
+#: crates/app-gtk/src/page_tools.rs
+msgid "Could not save the template"
+msgstr ""
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "Could not open the template"
+msgstr ""
+
+#. Translators: shown while the library is searched for page tags.
+#: crates/app-gtk/src/page_tools.rs
+msgid "Looking for Tags…"
+msgstr ""
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "Find Pages by Tag"
+msgstr ""
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "No Tagged Pages"
+msgstr ""
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "Add tags with Main Menu › Tags of This Page."
+msgstr ""
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "Page {number} · {tags}"
+msgstr ""
+
 #: crates/app-gtk/src/preferences.rs
 msgid "Folder"
 msgstr ""
@@ -602,11 +727,6 @@ msgstr ""
 
 #: crates/app-gtk/src/sidebar.rs
 msgid "Bookmarks Only"
-msgstr ""
-
-#. Translators: below the preview of a page; {number} is the page number.
-#: crates/app-gtk/src/sidebar.rs
-msgid "Page {number}"
 msgstr ""
 
 #. Translators: tooltip of a color button; {color} is like #1c71d8.

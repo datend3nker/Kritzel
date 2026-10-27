@@ -110,6 +110,35 @@ The page takes up as much space as possible. Around it:
   tap on a task box ticks it, a tap on a web link opens it, and a tap on
   a `[[wiki link]]` opens the notebook of that name from anywhere in the
   library; *Back* returns. An emptied text box disappears.
+- **Images:** *Main Menu › Insert Image…* puts a picture from a file into
+  the middle of the page in view; Ctrl+V pastes a picture from the
+  clipboard, and dropping an image file on the pages inserts it too.
+  Ctrl+V also pastes formatted text from a browser or office app as a text
+  box, with its headings, emphasis, lists, links and tables as Markdown,
+  or plain text as it is. Ctrl+C copies what the lasso selected: other
+  apps receive a picture of it, and for text boxes also their Markdown and
+  HTML. The
+  lasso selects pictures like strokes and text boxes: circling pictures
+  together with other things moves them with the round handle, resizes
+  them with the square one (keeping proportions) and deletes them. A
+  picture selected alone has its own frame that turns with it: the round
+  handle above it moves it, the square one at the lower right corner
+  stretches it freely along its own sides (with Shift it keeps its
+  proportions), the round one with an open circle at the upper right
+  corner turns it about its middle, snapping to steps of 15 degrees, and
+  the round one with a dash below its lower side shears it sideways.
+  Pictures lie below the ink. Notebooks keep
+  them as PNG; they appear in PDF exports but not in Rnote files.
+- **Organizing pages:** *Main Menu › Tags of This Page…* gives the page in
+  view tags, saved in the notebook. *Find Pages by Tag…* lists the tags of
+  all pages in the library and, for the one chosen, its pages; choosing a
+  page opens its notebook there. *Copy Link to This Page* copies a link to
+  paste into a text box; tapping it with the text tool opens the page, or
+  says so when the page is gone. The link names the page by an id that
+  stays when the notebook is renamed or moved. *Add Page* has a menu
+  behind it: *Save Page as Template…* keeps the page in view (paper, ink,
+  text and pictures, but not a PDF background or tags) and lists it under
+  *Add Page from Template*, which adds a copy after the page in view.
 - **Page sidebar:** thumbnails of all pages. Clicking one scrolls there; new
   pages are added at the end or after the current page.
 - **Pages** scroll vertically and continuously.

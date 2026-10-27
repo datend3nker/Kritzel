@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kritzel_core::{
-    Background, Brush, Color, Document, Layer, Page, PageSize, Paper, Stroke, StrokePoint, TextBox,
+    Background, Brush, Color, Document, ImageBox, Layer, Page, PageSize, Paper, Stroke,
+    StrokePoint, TextBox,
 };
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
@@ -148,6 +149,10 @@ pub(crate) struct FilePage {
     #[serde(default)]
     background: Option<(u32, u32)>,
     strokes: Vec<FileStroke>,
+    /// Missing in files from before pictures. Older versions of Kritzel
+    /// ignore it, so saving there drops the pictures.
+    #[serde(default)]
+    images: Vec<FileImage>,
     /// Missing in files from before text boxes.
     #[serde(default)]
     texts: Vec<FileText>,
@@ -158,6 +163,58 @@ pub(crate) struct FilePage {
     /// Missing in files from before bookmarks.
     #[serde(default)]
     bookmarked: bool,
+    /// Missing in files from before page tags.
+    #[serde(default)]
+    tags: Vec<String>,
+    /// Missing in files from before page links; those pages get an id
+    /// when the file is opened.
+    #[serde(default)]
+    id: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct FileImage {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    /// Missing in files from before pictures could be turned; those are
+    /// upright.
+    #[serde(default)]
+    angle: f32,
+    /// Missing in files from before pictures could be sheared.
+    #[serde(default)]
+    skew: f32,
+    /// The PNG file.
+    #[serde(with = "serde_bytes")]
+    png: Vec<u8>,
+}
+
+pub(crate) fn image_to_file(image: &ImageBox) -> FileImage {
+    FileImage {
+        x: image.x,
+        y: image.y,
+        width: image.width,
+        height: image.height,
+        angle: image.angle,
+        skew: image.skew,
+        png: image.png.to_vec(),
+    }
+}
+
+/// The picture, or `None` if a number is not usable or the PNG empty or
+/// too large.
+pub(crate) fn image_from_file(file: FileImage) -> Option<ImageBox> {
+    let image = ImageBox {
+        x: file.x,
+        y: file.y,
+        width: file.width,
+        height: file.height,
+        angle: file.angle,
+        skew: file.skew,
+        png: file.png.into(),
+    };
+    image.is_valid().then_some(image)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -295,6 +352,15 @@ fn write_file(
         zip.write_all(pdf)?;
     }
 
+    // Small, so the library can find pages by tag and id without opening
+    // whole notebooks.
+    zip.start_file(
+        PAGES_ENTRY,
+        SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+    )
+    .map_err(io::Error::other)?;
+    ciborium::into_writer(&page_entries_of(document), &mut zip).map_err(io::Error::other)?;
+
     if let Some(preview) = preview {
         // PNG is compressed already.
         zip.start_file(
@@ -309,6 +375,46 @@ fn write_file(
     // On disk before the rename, so the rename never exposes an empty file.
     file.sync_all()
 }
+
+/// The name of the small file in the ZIP that lists the pages, see
+/// [`PageEntry`].
+const PAGES_ENTRY: &str = "pages.cbor";
+
+/// The most pages `page_entries` reads from one notebook.
+const MAX_PAGE_ENTRIES: usize = 100_000;
+
+/// What the library knows about a page without opening the notebook.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PageEntry {
+    /// See `kritzel_core::Page::id`.
+    pub id: u64,
+    pub tags: Vec<String>,
+}
+
+fn page_entries_of(document: &Document) -> Vec<PageEntry> {
+    (document.pages().iter())
+        .map(|page| PageEntry {
+            id: page.id,
+            tags: page.tags.clone(),
+        })
+        .collect()
+}
+
+/// The pages of the notebook at `path` in order, with their ids and tags,
+/// without reading the rest of it. Notebooks saved by Kritzel from before
+/// page tags are opened for it instead, which takes longer. `None` if the
+/// file cannot be read.
+pub fn page_entries(path: &Path) -> Option<Vec<PageEntry>> {
+    let mut zip = ZipArchive::new(File::open(path).ok()?).ok()?;
+    if let Ok(entry) = zip.by_name(PAGES_ENTRY) {
+        let entries: Vec<PageEntry> = ciborium::from_reader(entry.take(MAX_PAGES_SIZE)).ok()?;
+        return (entries.len() <= MAX_PAGE_ENTRIES).then_some(entries);
+    }
+    load(path).ok().map(|document| page_entries_of(&document))
+}
+
+/// Most bytes `page_entries` reads from the page list.
+const MAX_PAGES_SIZE: u64 = 16 * 1024 * 1024;
 
 /// The preview image of the notebook at `path` as PNG, without reading the
 /// rest of the notebook. `None` if there is none or the file cannot be read;
@@ -430,9 +536,12 @@ pub(crate) fn page_to_file(page: &Page) -> FilePage {
             .background
             .map(|background| (background.pdf as u32, background.page as u32)),
         strokes: page.strokes.iter().map(stroke_to_file).collect(),
+        images: page.images.iter().map(image_to_file).collect(),
         texts: page.texts.iter().map(text_to_file).collect(),
         endless: page.endless,
         bookmarked: page.bookmarked,
+        tags: page.tags.clone(),
+        id: page.id,
     }
 }
 
@@ -528,11 +637,20 @@ pub(crate) fn page_from_file(file_page: FilePage) -> Option<Page> {
     page.origin = file_page.origin;
     page.endless = file_page.endless;
     page.bookmarked = file_page.bookmarked;
+    page.tags = kritzel_core::clean_tags(file_page.tags);
+    if file_page.id != 0 {
+        page.id = file_page.id;
+    }
     page.paper = paper_from_file(file_page.paper);
     page.background = file_page.background.map(|(pdf, page)| Background {
         pdf: pdf as usize,
         page: page as usize,
     });
+    page.images = file_page
+        .images
+        .into_iter()
+        .map(image_from_file)
+        .collect::<Option<_>>()?;
     page.texts = file_page
         .texts
         .into_iter()
@@ -678,6 +796,19 @@ mod tests {
                 layer: 0,
             },
         );
+        document.set_tags(page, ["math", "exam-prep"]);
+        document.add_image(
+            page,
+            ImageBox {
+                x: 5.0,
+                y: 6.0,
+                width: 120.0,
+                height: 80.0,
+                angle: 0.4,
+                skew: 0.25,
+                png: vec![0x89, b'P', b'N', b'G', 0, 255].into(),
+            },
+        );
         document
     }
 
@@ -694,6 +825,33 @@ mod tests {
         let loaded = load(&path).unwrap();
         assert_eq!(loaded.pages(), document.pages());
         assert!(!loaded.can_undo());
+    }
+
+    #[test]
+    fn the_page_list_gives_ids_and_tags_without_opening_the_notebook() {
+        let dir = TestDir::new("page-entries");
+        let path = dir.0.join("notes.kritzel");
+        let document = sample_document();
+        save(&document, 0, None, &path).unwrap();
+        let entries = page_entries(&path).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[1].tags, ["math", "exam-prep"]);
+        assert_eq!(entries[1].id, document.pages()[1].id);
+        // Ids and tags survive opening, too.
+        let loaded = load(&path).unwrap();
+        assert_eq!(loaded.pages()[1].id, document.pages()[1].id);
+        assert_eq!(loaded.pages()[1].tags, ["math", "exam-prep"]);
+    }
+
+    #[test]
+    fn pages_of_older_files_get_ids_and_the_page_list_is_made_by_opening() {
+        let mut file = to_file(&sample_document(), 0);
+        for page in &mut file.pages {
+            page.id = 0;
+        }
+        let document = from_file(file, Vec::new()).unwrap();
+        assert!(document.pages().iter().all(|page| page.id != 0));
+        assert_ne!(document.pages()[0].id, document.pages()[1].id);
     }
 
     /// A stroke whose points carry `tilts`, through the file format and

@@ -17,8 +17,8 @@ use krilla::paint::{Fill, LineCap, LineJoin};
 use krilla::pdf::PdfDocument;
 use krilla::surface::Surface;
 use kritzel_core::{
-    Brush, Color, Document, Layer, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Page,
-    PageSize, PaperPattern, Stroke, StrokePoint, TextBox,
+    Brush, Color, Document, ImageBox, Layer, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH,
+    PAPER_PATTERN_COLOR, Page, PageSize, PaperPattern, Stroke, StrokePoint, TextBox,
 };
 
 /// Why a notebook could not be exported. The text says what went wrong,
@@ -93,6 +93,9 @@ fn draw_page(
         false => page.paper.pattern(page.size),
     };
     draw_paper(surface, &pattern);
+    for image in &page.images {
+        draw_image(surface, image);
+    }
 
     // Layer by layer from the bottom, in the same order as `render`: in each
     // layer its strokes, then its text boxes.
@@ -114,6 +117,38 @@ fn draw_page(
             draw_text(surface, text);
         }
     }
+}
+
+/// Draws a picture in its box. One that cannot be decoded is left out.
+fn draw_image(surface: &mut Surface, image: &ImageBox) {
+    let Ok(picture) = krilla::image::Image::from_png(
+        (Arc::new(image.png.clone()) as Arc<dyn AsRef<[u8]> + Send + Sync>).into(),
+        true,
+    ) else {
+        return;
+    };
+    let Some(size) = Size::from_wh(image.width, image.height) else {
+        return;
+    };
+    let (center_x, center_y) = image.center();
+    surface.push_transform(&Transform::from_rotate_at(
+        image.angle.to_degrees(),
+        center_x,
+        center_y,
+    ));
+    surface.push_transform(&Transform::from_translate(image.x, image.y));
+    surface.push_transform(&Transform::from_row(
+        1.0,
+        0.0,
+        image.skew,
+        1.0,
+        -image.skew * image.height / 2.0,
+        0.0,
+    ));
+    surface.draw_image(picture, size);
+    surface.pop();
+    surface.pop();
+    surface.pop();
 }
 
 /// Draws `strokes` of one layer, highlighters first. Each run of
@@ -365,6 +400,32 @@ mod tests {
         );
         let image = exported.render_page(0, 100, 50).unwrap();
         assert_eq!(rgb_at(&image, 50, 25), (0, 0, 255));
+    }
+
+    #[test]
+    fn exports_pictures() {
+        let mut green = tiny_skia::Pixmap::new(2, 2).unwrap();
+        green.fill(tiny_skia::Color::from_rgba8(0, 255, 0, 255));
+        let mut document = Document::new(PageSize {
+            width: 100.0,
+            height: 50.0,
+        });
+        document.add_image(
+            0,
+            ImageBox {
+                x: 20.0,
+                y: 10.0,
+                width: 40.0,
+                height: 30.0,
+                angle: 0.0,
+                skew: 0.0,
+                png: green.encode_png().unwrap().into(),
+            },
+        );
+        let exported = PdfFile::open(&export(&document).unwrap()).unwrap();
+        let image = exported.render_page(0, 100, 50).unwrap();
+        assert_eq!(rgb_at(&image, 40, 25), (0, 255, 0));
+        assert_eq!(rgb_at(&image, 80, 25), (255, 255, 255));
     }
 
     #[test]
