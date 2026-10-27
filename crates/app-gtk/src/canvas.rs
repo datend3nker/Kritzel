@@ -128,6 +128,14 @@ const HANDLE_REACH: f64 = 20.0;
 /// that resizes the selection, in logical pixels.
 const CORNER_HANDLE_SIZE: f64 = 7.0;
 
+/// Smallest and largest side of a picture, in points, when it is stretched.
+const MIN_IMAGE_SIDE: f32 = 8.0;
+const MAX_IMAGE_SIDE: f32 = 10_000.0;
+
+/// How close, in radians (about 3 degrees), a turned picture comes to a
+/// step of 15 degrees before it snaps to it.
+const IMAGE_SNAP: f32 = 0.05;
+
 /// Smallest and largest scale one drag of the corner handle gives, so
 /// strokes cannot shrink to nothing or grow without end by accident.
 const MIN_SCALE: f32 = 0.1;
@@ -187,6 +195,9 @@ mod imp {
         pub(super) selection: Selection,
         /// While the selection is moved or resized by a handle.
         drag: Option<Drag>,
+        /// While the one selected picture is moved, stretched or turned by
+        /// a handle.
+        image_edit: Option<ImageEdit>,
         /// The text box being edited, if any.
         editor: Option<TextEditor>,
         /// While the text tool holds a text box: which one and how.
@@ -306,6 +317,74 @@ mod imp {
     impl Selection {
         fn is_empty(&self) -> bool {
             self.strokes.is_empty() && self.images.is_empty() && self.texts.is_empty()
+        }
+    }
+
+    /// What a handle of a single selected picture does.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum ImageHandle {
+        Move,
+        /// Stretches the picture by its lower right corner, freely.
+        Stretch,
+        /// Turns the picture about its middle.
+        Turn,
+    }
+
+    /// The one selected picture, held by one of its handles.
+    #[derive(Debug, Clone)]
+    pub(super) struct ImageEdit {
+        pub(super) index: usize,
+        pub(super) handle: ImageHandle,
+        /// The picture as it was when the pen came down.
+        pub(super) before: kritzel_core::ImageBox,
+        /// The picture as dragged so far.
+        pub(super) now: kritzel_core::ImageBox,
+        /// Where the pen came down, in points on the page.
+        pub(super) start: (f32, f32),
+    }
+
+    impl ImageEdit {
+        /// Follows the pen to `point`.
+        pub(super) fn follow(&mut self, point: (f32, f32)) {
+            let before = &self.before;
+            match self.handle {
+                ImageHandle::Move => {
+                    self.now.x = before.x + point.0 - self.start.0;
+                    self.now.y = before.y + point.1 - self.start.1;
+                }
+                ImageHandle::Stretch => {
+                    // The upper left corner stays; the lower right corner
+                    // follows the pen along the picture's own sides.
+                    let (sin, cos) = before.angle.sin_cos();
+                    let [corner, ..] = before.corners();
+                    let (dx, dy) = (point.0 - corner.0, point.1 - corner.1);
+                    let width = (dx * cos + dy * sin).clamp(MIN_IMAGE_SIDE, MAX_IMAGE_SIDE);
+                    let height = (-dx * sin + dy * cos).clamp(MIN_IMAGE_SIDE, MAX_IMAGE_SIDE);
+                    let center = (
+                        corner.0 + (width * cos - height * sin) / 2.0,
+                        corner.1 + (width * sin + height * cos) / 2.0,
+                    );
+                    self.now = kritzel_core::ImageBox {
+                        x: center.0 - width / 2.0,
+                        y: center.1 - height / 2.0,
+                        width,
+                        height,
+                        ..before.clone()
+                    };
+                }
+                ImageHandle::Turn => {
+                    let (cx, cy) = before.center();
+                    let around = |(x, y): (f32, f32)| (y - cy).atan2(x - cx);
+                    let turned = before.angle + around(point) - around(self.start);
+                    // Close to a step of 15 degrees, it snaps to it.
+                    let step = std::f32::consts::PI / 12.0;
+                    let nearest = (turned / step).round() * step;
+                    self.now.angle = match (turned - nearest).abs() < IMAGE_SNAP {
+                        true => nearest,
+                        false => turned,
+                    };
+                }
+            }
         }
     }
 
@@ -554,8 +633,14 @@ mod imp {
 
             // The lasso and the selection frame are part of the interface,
             // not of the page, so they are drawn by GTK on top.
-            let frame = self.selection_bounds_in(state);
-            if state.lasso.is_none() && frame.is_none() {
+            // One picture alone has a frame that turns with it and handles
+            // of its own; anything else a frame around all of it.
+            let single = self.selected_image(state);
+            let frame = match single {
+                Some(_) => None,
+                None => self.selection_bounds_in(state),
+            };
+            if state.lasso.is_none() && frame.is_none() && single.is_none() {
                 return;
             }
             let cr = snapshot.append_cairo(&bounds);
@@ -570,6 +655,18 @@ mod imp {
                 }
                 cr.close_path();
             }
+            if let Some((_, image)) = &single {
+                let center = self.widget_point(image.center());
+                for (number, corner) in image.corners().into_iter().enumerate() {
+                    let (x, y) =
+                        away_from(center, self.widget_point(corner), SELECTION_PADDING * 1.4);
+                    match number {
+                        0 => cr.move_to(x, y),
+                        _ => cr.line_to(x, y),
+                    }
+                }
+                cr.close_path();
+            }
             if let Some(frame) = frame {
                 let (left, top) = self.widget_point((frame.min_x, frame.min_y));
                 cr.rectangle(
@@ -581,6 +678,31 @@ mod imp {
             }
             // Drawing into a snapshot cannot fail in a way we could handle.
             let _ = cr.stroke();
+            if let Some((_, image)) = &single {
+                cr.set_dash(&[], 0.0);
+                cr.set_line_width(2.0);
+                for (handle, (x, y)) in self.image_handles(image) {
+                    match handle {
+                        ImageHandle::Stretch => cr.rectangle(
+                            x - CORNER_HANDLE_SIZE,
+                            y - CORNER_HANDLE_SIZE,
+                            2.0 * CORNER_HANDLE_SIZE,
+                            2.0 * CORNER_HANDLE_SIZE,
+                        ),
+                        _ => cr.arc(x, y, HANDLE_RADIUS, 0.0, std::f64::consts::TAU),
+                    }
+                    let _ = cr.fill_preserve();
+                    cr.set_source_rgb(1.0, 1.0, 1.0);
+                    if handle == ImageHandle::Turn {
+                        // An open circle inside says "turn".
+                        cr.new_sub_path();
+                        cr.arc(x, y, HANDLE_RADIUS * 0.5, 0.5, std::f64::consts::TAU - 0.5);
+                    }
+                    let _ = cr.stroke();
+                    let (red, green, blue) = SELECTION_COLOR;
+                    cr.set_source_rgb(red, green, blue);
+                }
+            }
             if let Some(frame) = frame {
                 cr.set_dash(&[], 0.0);
                 cr.set_line_width(2.0);
@@ -635,7 +757,8 @@ mod imp {
                 raster.draw_paper(page);
                 let still: Vec<&kritzel_core::ImageBox> = (page.images.iter().enumerate())
                     .filter(|(index, _)| {
-                        state.drag.is_none() || !state.selection.images.contains(index)
+                        (state.drag.is_none() || !state.selection.images.contains(index))
+                            && (state.image_edit.as_ref()).is_none_or(|edit| edit.index != *index)
                     })
                     .map(|(_, image)| image)
                     .collect();
@@ -708,6 +831,10 @@ mod imp {
                         .collect(),
                 ),
                 None => (Vec::new(), Vec::new(), Vec::new()),
+            };
+            let images = match &state.image_edit {
+                Some(edit) => vec![&edit.now],
+                None => images,
             };
             // A box that changes its width is laid out anew for every
             // motion, at its place; a moved box keeps its layout.
@@ -957,6 +1084,53 @@ mod imp {
             (f64::from(x - left) * zoom, f64::from(y - top) * zoom)
         }
 
+        /// The one selected picture and its index, if the selection is only
+        /// that. It comes as dragged so far.
+        fn selected_image(&self, state: &State) -> Option<(usize, kritzel_core::ImageBox)> {
+            let selection = &state.selection;
+            if !selection.strokes.is_empty()
+                || !selection.texts.is_empty()
+                || selection.images.len() != 1
+            {
+                return None;
+            }
+            let index = selection.images[0];
+            if let Some(edit) = &state.image_edit {
+                return Some((index, edit.now.clone()));
+            }
+            let document = self.document().borrow();
+            let image = document.pages()[self.page_index.get()].images.get(index)?;
+            Some((index, image.clone()))
+        }
+
+        /// Where the handles of the single selected `image` sit, in
+        /// logical pixels, turning with it: the one that moves it above
+        /// the middle of its top side, the one that stretches it at the
+        /// lower right corner and the one that turns it at the upper right
+        /// corner.
+        fn image_handles(&self, image: &kritzel_core::ImageBox) -> [(ImageHandle, (f64, f64)); 3] {
+            let corners = image.corners().map(|corner| self.widget_point(corner));
+            let center = self.widget_point(image.center());
+            let top_middle = (
+                (corners[0].0 + corners[1].0) / 2.0,
+                (corners[0].1 + corners[1].1) / 2.0,
+            );
+            [
+                (
+                    ImageHandle::Move,
+                    away_from(center, top_middle, SELECTION_PADDING + HANDLE_GAP),
+                ),
+                (
+                    ImageHandle::Stretch,
+                    away_from(center, corners[2], SELECTION_PADDING * 1.4),
+                ),
+                (
+                    ImageHandle::Turn,
+                    away_from(center, corners[1], SELECTION_PADDING + HANDLE_GAP / 2.0),
+                ),
+            ]
+        }
+
         /// Where the handle of a selection with `bounds` (in points) sits,
         /// in logical pixels: centered above its frame, or below it when
         /// the frame touches the top of the page.
@@ -1052,6 +1226,13 @@ mod imp {
                 if let Some(drag) = &mut state.drag {
                     drag.follow(point);
                     drop(state);
+                    self.obj().queue_draw();
+                    return;
+                }
+                if let Some(edit) = &mut state.image_edit {
+                    edit.follow(point);
+                    drop(state);
+                    self.lift();
                     self.obj().queue_draw();
                     return;
                 }
@@ -1418,6 +1599,25 @@ mod imp {
         /// starts moving or resizing it, anywhere else starts a new lasso.
         fn lasso_down(&self, sample: &PenSample) {
             let point = self.page_point(sample);
+            let single = self.selected_image(&self.state.borrow());
+            if let Some((index, image)) = single {
+                let grabbed = (self.image_handles(&image).into_iter())
+                    .map(|(handle, (x, y))| (handle, (sample.x - x).hypot(sample.y - y)))
+                    .filter(|&(_, distance)| distance <= HANDLE_REACH)
+                    .min_by(|a, b| a.1.total_cmp(&b.1));
+                if let Some((handle, _)) = grabbed {
+                    self.state.borrow_mut().image_edit = Some(ImageEdit {
+                        index,
+                        handle,
+                        before: image.clone(),
+                        now: image,
+                        start: point,
+                    });
+                    // The picture leaves the page and is lifted.
+                    self.redraw();
+                    return;
+                }
+            }
             let drag = {
                 let state = self.state.borrow();
                 self.selection_bounds_in(&state).and_then(|frame| {
@@ -1446,6 +1646,18 @@ mod imp {
 
         /// Ends a drag or a lasso. Returns whether one was in progress.
         fn lasso_up(&self) -> bool {
+            let edit = self.state.borrow_mut().image_edit.take();
+            if let Some(edit) = edit {
+                let page = self.page_index.get();
+                if edit.now != edit.before {
+                    self.document()
+                        .borrow_mut()
+                        .set_image(page, edit.index, edit.now);
+                    self.notebook().changed(Changed::Page(page));
+                }
+                self.redraw();
+                return true;
+            }
             let (drag, lasso) = {
                 let mut state = self.state.borrow_mut();
                 (state.drag.take(), state.lasso.take())
@@ -1601,6 +1813,13 @@ fn text_height(text: &kritzel_core::TextBox) -> f32 {
 }
 
 /// The rectangle the text box covers, in points on the page.
+/// The point `distance` beyond `to`, on the line from `from` through it.
+fn away_from(from: (f64, f64), to: (f64, f64), distance: f64) -> (f64, f64) {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let length = dx.hypot(dy).max(1e-6);
+    (to.0 + dx / length * distance, to.1 + dy / length * distance)
+}
+
 /// The smallest upright rectangle around the picture as it is turned.
 fn image_bounds(image: &kritzel_core::ImageBox) -> kritzel_ink::Bounds {
     kritzel_ink::content_bounds([], [image], []).expect("a picture has corners")
@@ -1643,6 +1862,71 @@ fn now_ms() -> u64 {
 mod tests {
     use super::*;
     use kritzel_core::{Color, Document, Layer, PageSize, Stroke};
+
+    fn upright_image() -> kritzel_core::ImageBox {
+        kritzel_core::ImageBox {
+            x: 0.0,
+            y: 0.0,
+            width: 100.0,
+            height: 50.0,
+            angle: 0.0,
+            png: vec![1].into(),
+        }
+    }
+
+    fn edit(handle: imp::ImageHandle, start: (f32, f32)) -> imp::ImageEdit {
+        imp::ImageEdit {
+            index: 0,
+            handle,
+            before: upright_image(),
+            now: upright_image(),
+            start,
+        }
+    }
+
+    #[test]
+    fn a_picture_follows_the_pen_when_moved() {
+        let mut edit = edit(imp::ImageHandle::Move, (10.0, 10.0));
+        edit.follow((30.0, 5.0));
+        assert_eq!((edit.now.x, edit.now.y), (20.0, -5.0));
+    }
+
+    #[test]
+    fn a_picture_is_stretched_freely_from_its_upper_left_corner() {
+        let mut edit = edit(imp::ImageHandle::Stretch, (100.0, 50.0));
+        edit.follow((200.0, 80.0));
+        let image = &edit.now;
+        assert_eq!((image.x, image.y), (0.0, 0.0));
+        assert_eq!((image.width, image.height), (200.0, 80.0));
+    }
+
+    #[test]
+    fn a_turned_picture_is_stretched_along_its_own_sides() {
+        // Turned a quarter: its own width runs down the page.
+        let mut edit = edit(imp::ImageHandle::Stretch, (0.0, 0.0));
+        edit.before.angle = std::f32::consts::FRAC_PI_2;
+        let [corner, ..] = edit.before.corners();
+        edit.follow((corner.0 - 30.0, corner.1 + 120.0));
+        assert!((edit.now.width - 120.0).abs() < 1e-3);
+        assert!((edit.now.height - 30.0).abs() < 1e-3);
+        // The corner that was fixed is still where it was.
+        let [moved, ..] = edit.now.corners();
+        assert!((moved.0 - corner.0).abs() < 1e-3 && (moved.1 - corner.1).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_picture_turns_about_its_middle_and_snaps_to_steps() {
+        // From the right of the middle (50, 25) to below it: a quarter turn.
+        let mut edit = edit(imp::ImageHandle::Turn, (100.0, 25.0));
+        edit.follow((51.0, 75.0));
+        assert!((edit.now.angle - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        // 20 degrees is not near a step of 15 and stays as it is.
+        edit.follow((
+            50.0 + 50.0 * 20f32.to_radians().cos(),
+            25.0 + 50.0 * 20f32.to_radians().sin(),
+        ));
+        assert!((edit.now.angle - 20f32.to_radians()).abs() < 1e-4);
+    }
 
     #[test]
     fn only_shown_content_above_covers_new_ink() {

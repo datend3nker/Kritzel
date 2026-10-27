@@ -111,9 +111,14 @@ The page takes up as much space as possible. Around it:
 - **Images:** *Main Menu › Insert Image…* puts a picture from a file into
   the middle of the page in view; Ctrl+V pastes a picture from the
   clipboard, and dropping an image file on the pages inserts it too. The
-  lasso selects pictures like strokes and text boxes: circling one moves
-  it with the round handle, resizes it with the square one (keeping its
-  proportions) and deletes it. Pictures lie below the ink. Notebooks keep
+  lasso selects pictures like strokes and text boxes: circling pictures
+  together with other things moves them with the round handle, resizes
+  them with the square one (keeping proportions) and deletes them. A
+  picture selected alone has its own frame that turns with it: the round
+  handle above it moves it, the square one at the lower right corner
+  stretches it freely along its own sides, and the round one with an open
+  circle at the upper right corner turns it about its middle, snapping to
+  steps of 15 degrees. Pictures lie below the ink. Notebooks keep
   them as PNG; they appear in PDF exports but not in Rnote files.
 - **Page sidebar:** thumbnails of all pages. Clicking one scrolls there; new
   pages are added at the end or after the current page.
