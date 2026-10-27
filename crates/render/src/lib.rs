@@ -44,7 +44,10 @@ const DECODED_PICTURES: usize = 8;
 /// Pictures decoded lately, newest last, each with the PNG it came from.
 /// Decoding is slow next to drawing, and the same pictures are drawn again
 /// at every scroll and zoom.
-static DECODED: Mutex<Vec<(Arc<[u8]>, Option<Arc<Pixmap>>)>> = Mutex::new(Vec::new());
+static DECODED: Mutex<Vec<DecodedPicture>> = Mutex::new(Vec::new());
+
+/// A PNG and its pixels, `None` if it cannot be decoded.
+type DecodedPicture = (Arc<[u8]>, Option<Arc<Pixmap>>);
 
 /// The pixels of `png`, or `None` if it cannot be decoded. Pictures are
 /// recognized by the allocation of their PNG, which the document shares
@@ -127,6 +130,7 @@ impl Raster {
             raster.draw_background(pixels, width, height, page.size);
         }
         raster.draw_paper(page);
+        raster.draw_images(&page.images);
         raster.draw_layers(layers, &page.strokes, &page.texts);
         Some(raster)
     }

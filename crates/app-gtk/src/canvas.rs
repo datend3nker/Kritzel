@@ -631,6 +631,7 @@ mod imp {
                     raster.draw_background(&image.pixels, image.width, image.height, page.size);
                 }
                 raster.draw_paper(page);
+                raster.draw_images(&page.images);
                 let erased = state.erased.as_deref().unwrap_or_default();
                 // What is dragged is left out here and drawn by `lift`;
                 // the document changes only when the drag ends.
@@ -904,6 +905,7 @@ mod imp {
             let page = &document.pages()[self.page_index.get()];
             kritzel_ink::content_bounds(
                 (state.selection.strokes.iter()).map(|&index| &page.strokes[index]),
+                [],
                 (state.selection.texts.iter()).map(|&index| {
                     let text = &page.texts[index];
                     (text, text_height(text))
