@@ -13,9 +13,11 @@
 //! break breaks the line, as people expect in notes.
 
 mod code;
+mod convert;
 mod diagram;
 mod formula;
 
+pub use convert::{html_from_markdown, markdown_from_html};
 pub use formula::{Formula, typeset as typeset_formula};
 
 use std::collections::HashMap;

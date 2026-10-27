@@ -36,10 +36,10 @@ const PRESSURE_WITHOUT_AXIS: f32 = 1.0;
 const BACKGROUND_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// Width of a new text box, in points, unless the page is too narrow.
-const TEXT_BOX_WIDTH: f32 = 300.0;
+pub(crate) const TEXT_BOX_WIDTH: f32 = 300.0;
 
 /// Narrowest a new text box gets, in points, near the right edge.
-const MIN_TEXT_BOX_WIDTH: f32 = 80.0;
+pub(crate) const MIN_TEXT_BOX_WIDTH: f32 = 80.0;
 
 /// Space kept between a new text box and the right edge, in points.
 const TEXT_BOX_MARGIN: f32 = 24.0;
@@ -104,6 +104,18 @@ impl Canvas {
     pub fn delete_selection(&self) {
         self.imp().delete_selection();
     }
+
+    /// Puts the selection on `clipboard` for other apps. Returns whether
+    /// there was a selection to copy.
+    pub fn copy_selection(&self, clipboard: &gdk::Clipboard) -> bool {
+        match self.imp().copied_selection() {
+            Some(copied) => {
+                copied.put_on(clipboard);
+                true
+            }
+            None => false,
+        }
+    }
 }
 
 /// Color of the lasso and the selection frame: the GNOME accent blue.
@@ -127,6 +139,9 @@ const HANDLE_REACH: f64 = 20.0;
 /// Half the side of the square handle at the frame's lower right corner
 /// that resizes the selection, in logical pixels.
 const CORNER_HANDLE_SIZE: f64 = 7.0;
+
+/// Longest side of the picture a copied selection becomes, in pixels.
+const COPY_MAX_PIXELS: f32 = 4096.0;
 
 /// Smallest and largest side of a picture, in points, when it is stretched.
 const MIN_IMAGE_SIDE: f32 = 8.0;
@@ -1476,6 +1491,51 @@ mod imp {
             };
             self.obj().set_cursor(Some(&cursor));
             self.state.borrow_mut().cursor_for = Some(key);
+        }
+
+        /// The selection as a picture, with the Markdown of its text boxes.
+        pub(super) fn copied_selection(&self) -> Option<crate::clipboard::Copied> {
+            let state = self.state.borrow();
+            let selection = &state.selection;
+            if selection.is_empty() {
+                return None;
+            }
+            let document = self.document().borrow();
+            let page = &document.pages()[self.page_index.get()];
+            let strokes: Vec<&Stroke> = (selection.strokes.iter())
+                .map(|&index| &page.strokes[index])
+                .collect();
+            let images: Vec<&kritzel_core::ImageBox> = (selection.images.iter())
+                .map(|&index| &page.images[index])
+                .collect();
+            let texts: Vec<&TextBox> = (selection.texts.iter())
+                .map(|&index| &page.texts[index])
+                .collect();
+            let area = kritzel_ink::content_bounds(
+                strokes.iter().copied(),
+                images.iter().copied(),
+                texts.iter().map(|&text| (text, text_height(text))),
+            )?;
+            // Twice the page's resolution, but at most this many pixels on
+            // a side.
+            let (width, height) = (area.max_x - area.min_x, area.max_y - area.min_y);
+            let scale = (COPY_MAX_PIXELS / width.max(height)).min(2.0);
+            let mut raster = Raster::for_area(
+                (width * scale).ceil() as u32,
+                (height * scale).ceil() as u32,
+                scale,
+                (area.min_x, area.min_y),
+            )?;
+            raster.draw_images(images);
+            raster.draw_layers(document.layers(), strokes, texts.iter().copied());
+            let markdown = (!texts.is_empty()).then(|| {
+                let parts: Vec<&str> = texts.iter().map(|text| text.markdown.as_str()).collect();
+                parts.join("\n\n")
+            });
+            Some(crate::clipboard::Copied {
+                picture: texture_from(&raster),
+                markdown,
+            })
         }
 
         pub(super) fn clear_selection(&self) {
