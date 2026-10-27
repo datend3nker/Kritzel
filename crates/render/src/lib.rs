@@ -271,9 +271,29 @@ impl Raster {
     }
 
     /// Draws the strokes of a page in `kritzel_ink::drawing_order`.
+    ///
+    /// Strokes that lie outside the part of the page this raster shows are
+    /// skipped; on a page with much ink and a raster of a part of it, that
+    /// is most of them.
     pub fn draw_strokes<'a>(&mut self, strokes: impl IntoIterator<Item = &'a Stroke>) {
+        let (left, top) = self.origin;
+        let (right, bottom) = (
+            left + self.width() as f32 / self.scale,
+            top + self.height() as f32 / self.scale,
+        );
         for stroke in kritzel_ink::drawing_order(strokes) {
-            self.draw_stroke(stroke);
+            // A line can be wider than the stroke's width, for example when
+            // the pen leans; this much room around it is plenty.
+            let room = stroke.width * 4.0;
+            let outside = kritzel_ink::bounds([stroke]).is_some_and(|bounds| {
+                bounds.max_x + room < left
+                    || bounds.min_x - room > right
+                    || bounds.max_y + room < top
+                    || bounds.min_y - room > bottom
+            });
+            if !outside {
+                self.draw_stroke(stroke);
+            }
         }
     }
 
@@ -514,6 +534,24 @@ mod tests {
         assert_eq!(raster.pixmap.pixel(2, 2).unwrap().alpha(), 0);
         raster.draw_stroke(&stroke);
         assert_eq!(raster.pixmap.pixel(10, 10).unwrap().alpha(), 255);
+    }
+
+    #[test]
+    fn strokes_outside_the_raster_are_skipped_and_the_others_drawn() {
+        let mut far = Stroke::new(4.0, PageColor::BLACK);
+        far.push(point(500.0, 500.0, 1.0));
+        let mut near = Stroke::new(4.0, PageColor::BLACK);
+        near.push(point(60.0, 60.0, 1.0));
+        let mut raster = Raster::for_area(20, 20, 1.0, (50.0, 50.0)).unwrap();
+        raster.draw_strokes([&far, &near]);
+        assert_eq!(raster.pixmap.pixel(10, 10).unwrap().red(), 0);
+        let dark = raster
+            .pixmap
+            .pixels()
+            .iter()
+            .filter(|p| p.red() < 255)
+            .count();
+        assert!(dark > 0 && dark < 40, "{dark}");
     }
 
     #[test]
