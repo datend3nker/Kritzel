@@ -28,8 +28,8 @@ use kritzel_core::{Change, Document, PageSize, Step, Transform};
 use serde::{Deserialize, Serialize};
 
 use crate::native::{
-    self, FilePage, FileStroke, FileText, LoadError, page_from_file, page_to_file,
-    stroke_from_file, stroke_to_file, text_from_file, text_to_file,
+    self, FilePage, FileStroke, FileText, LoadError, image_from_file, image_to_file,
+    page_from_file, page_to_file, stroke_from_file, stroke_to_file, text_from_file, text_to_file,
 };
 
 /// First bytes of every journal.
@@ -264,6 +264,21 @@ enum FileStep {
         strokes: Vec<(u32, FileStroke)>,
         texts: Vec<(u32, FileText)>,
     },
+    AddImage {
+        page: u32,
+        image: native::FileImage,
+    },
+    EditImage {
+        page: u32,
+        index: u32,
+        before: native::FileImage,
+        after: native::FileImage,
+    },
+    RemoveImage {
+        page: u32,
+        index: u32,
+        image: native::FileImage,
+    },
     AddText {
         page: u32,
         text: FileText,
@@ -374,6 +389,30 @@ fn step_to_file(step: &Step) -> FileStep {
                 .iter()
                 .map(|(at, text)| (index(at), text_to_file(text)))
                 .collect(),
+        },
+        Change::AddImage { page, image } => FileStep::AddImage {
+            page: index(page),
+            image: image_to_file(image),
+        },
+        Change::EditImage {
+            page,
+            index: at,
+            before,
+            after,
+        } => FileStep::EditImage {
+            page: index(page),
+            index: index(at),
+            before: image_to_file(before),
+            after: image_to_file(after),
+        },
+        Change::RemoveImage {
+            page,
+            index: at,
+            image,
+        } => FileStep::RemoveImage {
+            page: index(page),
+            index: index(at),
+            image: image_to_file(image),
         },
         Change::AddText { page, text } => FileStep::AddText {
             page: index(page),
@@ -506,6 +545,30 @@ fn step_from_file(file: FileStep) -> Option<Step> {
                 .into_iter()
                 .map(|(at, text)| Some((index(at), text_from_file(text)?)))
                 .collect::<Option<_>>()?,
+        },
+        FileStep::AddImage { page, image } => Change::AddImage {
+            page: index(page),
+            image: image_from_file(image)?,
+        },
+        FileStep::EditImage {
+            page,
+            index: at,
+            before,
+            after,
+        } => Change::EditImage {
+            page: index(page),
+            index: index(at),
+            before: image_from_file(before)?,
+            after: image_from_file(after)?,
+        },
+        FileStep::RemoveImage {
+            page,
+            index: at,
+            image,
+        } => Change::RemoveImage {
+            page: index(page),
+            index: index(at),
+            image: image_from_file(image)?,
         },
         FileStep::AddText { page, text } => Change::AddText {
             page: index(page),

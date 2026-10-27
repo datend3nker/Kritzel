@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kritzel_core::{
-    Background, Brush, Color, Document, Layer, Page, PageSize, Paper, Stroke, StrokePoint, TextBox,
+    Background, Brush, Color, Document, ImageBox, Layer, Page, PageSize, Paper, Stroke,
+    StrokePoint, TextBox,
 };
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
@@ -148,6 +149,10 @@ pub(crate) struct FilePage {
     #[serde(default)]
     background: Option<(u32, u32)>,
     strokes: Vec<FileStroke>,
+    /// Missing in files from before pictures. Older versions of Kritzel
+    /// ignore it, so saving there drops the pictures.
+    #[serde(default)]
+    images: Vec<FileImage>,
     /// Missing in files from before text boxes.
     #[serde(default)]
     texts: Vec<FileText>,
@@ -158,6 +163,40 @@ pub(crate) struct FilePage {
     /// Missing in files from before bookmarks.
     #[serde(default)]
     bookmarked: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct FileImage {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    /// The PNG file.
+    #[serde(with = "serde_bytes")]
+    png: Vec<u8>,
+}
+
+pub(crate) fn image_to_file(image: &ImageBox) -> FileImage {
+    FileImage {
+        x: image.x,
+        y: image.y,
+        width: image.width,
+        height: image.height,
+        png: image.png.to_vec(),
+    }
+}
+
+/// The picture, or `None` if a number is not usable or the PNG empty or
+/// too large.
+pub(crate) fn image_from_file(file: FileImage) -> Option<ImageBox> {
+    let image = ImageBox {
+        x: file.x,
+        y: file.y,
+        width: file.width,
+        height: file.height,
+        png: file.png.into(),
+    };
+    image.is_valid().then_some(image)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -430,6 +469,7 @@ pub(crate) fn page_to_file(page: &Page) -> FilePage {
             .background
             .map(|background| (background.pdf as u32, background.page as u32)),
         strokes: page.strokes.iter().map(stroke_to_file).collect(),
+        images: page.images.iter().map(image_to_file).collect(),
         texts: page.texts.iter().map(text_to_file).collect(),
         endless: page.endless,
         bookmarked: page.bookmarked,
@@ -533,6 +573,11 @@ pub(crate) fn page_from_file(file_page: FilePage) -> Option<Page> {
         pdf: pdf as usize,
         page: page as usize,
     });
+    page.images = file_page
+        .images
+        .into_iter()
+        .map(image_from_file)
+        .collect::<Option<_>>()?;
     page.texts = file_page
         .texts
         .into_iter()
@@ -676,6 +721,16 @@ mod tests {
                 size: TextBox::DEFAULT_SIZE,
                 markdown: "# Notes\n- one".to_owned(),
                 layer: 0,
+            },
+        );
+        document.add_image(
+            page,
+            ImageBox {
+                x: 5.0,
+                y: 6.0,
+                width: 120.0,
+                height: 80.0,
+                png: vec![0x89, b'P', b'N', b'G', 0, 255].into(),
             },
         );
         document
