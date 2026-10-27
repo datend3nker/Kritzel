@@ -13,6 +13,7 @@ mod cursor;
 mod debug;
 mod endless;
 mod folder_tree;
+mod images;
 mod layers;
 mod library;
 mod logging;

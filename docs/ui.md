@@ -108,6 +108,13 @@ The page takes up as much space as possible. Around it:
   tap on a task box ticks it, a tap on a web link opens it, and a tap on
   a `[[wiki link]]` opens the notebook of that name from anywhere in the
   library; *Back* returns. An emptied text box disappears.
+- **Images:** *Main Menu › Insert Image…* puts a picture from a file into
+  the middle of the page in view; Ctrl+V pastes a picture from the
+  clipboard, and dropping an image file on the pages inserts it too. The
+  lasso selects pictures like strokes and text boxes: circling one moves
+  it with the round handle, resizes it with the square one (keeping its
+  proportions) and deletes it. Pictures lie below the ink. Notebooks keep
+  them as PNG; they appear in PDF exports but not in Rnote files.
 - **Page sidebar:** thumbnails of all pages. Clicking one scrolls there; new
   pages are added at the end or after the current page.
 - **Pages** scroll vertically and continuously.
