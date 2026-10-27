@@ -26,18 +26,29 @@ use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
 /// Names of the tags the preview uses.
 const HIDDEN: &str = "hidden";
 
-/// The text field, and above it the mode switch and the text size.
+/// The text field, and a bar with the mode switch and the text size. The
+/// canvas puts the field right over the text box and the bar above it.
 pub struct MarkdownEditor {
-    /// Holds the switch, the size and the field; put this on screen.
-    pub widget: gtk::Box,
+    /// The mode switch and the size.
+    pub bar: gtk::CenterBox,
     pub view: gtk::TextView,
     /// The size of the text box's normal text, in points.
     pub size: gtk::SpinButton,
+    /// Sets the field's font size, see [`set_font_size`].
+    font: gtk::CssProvider,
 }
 
-/// Builds the text field with `markdown` in it, `width` logical pixels
-/// wide at least, for a text box with text of `size` points.
-pub fn new(markdown: &str, width: i32, size: f32) -> MarkdownEditor {
+/// Shows the field's text `pixels` high, so it matches the page at the
+/// current zoom.
+pub fn set_font_size(editor: &MarkdownEditor, pixels: f64) {
+    editor.font.load_from_data(&format!(
+        "textview.inline-text {{ font-size: {pixels:.2}px; }}"
+    ));
+}
+
+/// Builds the text field with `markdown` in it, for a text box with text
+/// of `size` points.
+pub fn new(markdown: &str, size: f32) -> MarkdownEditor {
     // A GtkSourceView buffer, since libspelling checks those.
     let buffer = sourceview5::Buffer::new(None);
     create_tags(&buffer);
@@ -45,11 +56,14 @@ pub fn new(markdown: &str, width: i32, size: f32) -> MarkdownEditor {
     let source_view = sourceview5::View::builder()
         .buffer(&buffer)
         .wrap_mode(gtk::WrapMode::WordChar)
-        .top_margin(6)
-        .bottom_margin(6)
-        .left_margin(6)
-        .right_margin(6)
+        .css_classes(["inline-text"])
         .build();
+    // The size follows the zoom, which only the canvas knows.
+    let font = gtk::CssProvider::new();
+    #[allow(deprecated)]
+    source_view
+        .style_context()
+        .add_provider(&font, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     // Misspelled words are underlined; their context menu offers
     // corrections and the language, which follows the user's locale.
     let checker = libspelling::Checker::default();
@@ -142,17 +156,13 @@ pub fn new(markdown: &str, width: i32, size: f32) -> MarkdownEditor {
         .center_widget(&switch)
         .end_widget(&size_row)
         .build();
-    let widget = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    widget.append(&bar);
-    widget.append(
-        &gtk::ScrolledWindow::builder()
-            .child(&view)
-            .min_content_width(width.max(320))
-            .min_content_height(160)
-            .vexpand(true)
-            .build(),
-    );
-    MarkdownEditor { widget, view, size }
+    bar.add_css_class("inline-text-bar");
+    MarkdownEditor {
+        bar,
+        view,
+        size,
+        font,
+    }
 }
 
 /// The Markdown in `buffer`, with the signs the live preview hides.

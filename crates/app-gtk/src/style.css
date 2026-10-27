@@ -44,3 +44,25 @@
 .label-red { background-color: @red_3; }
 .label-purple { background-color: @purple_3; }
 .label-brown { background-color: @brown_3; }
+
+/* The text field of a text box sits right on the page. It is transparent
+   and black like the page's text; a dashed frame shows the box. */
+textview.inline-text,
+textview.inline-text text {
+  background-color: transparent;
+  color: black;
+}
+
+textview.inline-text {
+  outline: 1px dashed alpha(@accent_color, 0.7);
+  outline-offset: 2px;
+}
+
+/* The mode switch and size above the field, on a card so it reads on any
+   page. */
+.inline-text-bar {
+  background-color: @card_bg_color;
+  border-radius: 8px;
+  padding: 4px 8px;
+  box-shadow: 0 1px 4px alpha(black, 0.3);
+}

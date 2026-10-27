@@ -227,14 +227,11 @@ mod imp {
         ink: gdk::Texture,
     }
 
-    /// A popover with a text field over the page, for typing the Markdown
-    /// of a text box. A native text field gives input methods, spell
-    /// checking and accessibility for free (ADR 0010).
+    /// A text field right on the page, over the text box, for typing its
+    /// Markdown, with a bar above it. A native text field gives input
+    /// methods, spell checking and accessibility for free (ADR 0010).
     struct TextEditor {
-        popover: gtk::Popover,
-        view: gtk::TextView,
-        /// The size of the box's text.
-        size: gtk::SpinButton,
+        ui: crate::markdown_editor::MarkdownEditor,
         /// Index of the text box on the page, or `None` for a new one.
         index: Option<usize>,
         /// The text box as it was when editing started.
@@ -247,14 +244,14 @@ mod imp {
             // The field shows whole numbers. A size in between, as from an
             // import, stays as it was until another one is chosen. GTK
             // rounds halves to even, like printf.
-            let chosen = self.size.value();
+            let chosen = self.ui.size.value();
             let size = if chosen == f64::from(self.text.size).round_ties_even() {
                 self.text.size
             } else {
                 chosen as f32
             };
             TextBox {
-                markdown: crate::markdown_editor::markdown(&self.view.buffer()),
+                markdown: crate::markdown_editor::markdown(&self.ui.view.buffer()),
                 size,
                 ..self.text.clone()
             }
@@ -359,7 +356,8 @@ mod imp {
         /// A popover is a child of the canvas and must be removed with it.
         fn dispose(&self) {
             if let Some(editor) = self.state.borrow_mut().editor.take() {
-                editor.popover.unparent();
+                editor.ui.bar.unparent();
+                editor.ui.view.unparent();
             }
         }
 
@@ -484,10 +482,7 @@ mod imp {
                     }
                 ));
             }
-            // Popovers are placed by their parent.
-            if let Some(editor) = &self.state.borrow().editor {
-                editor.popover.present();
-            }
+            self.place_editor();
         }
 
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
@@ -653,13 +648,15 @@ mod imp {
                     (Some(drag), _) if drag.moved() => {
                         texts.remove(drag.index);
                     }
-                    // While a box is edited, it shows what is typed.
-                    (_, Some(editor)) => {
-                        let typed = editor.typed();
-                        match editor.index {
-                            Some(index) => texts[index] = typed,
-                            None => texts.push(typed),
-                        }
+                    // While a box is edited, the text field in its place
+                    // shows it.
+                    (
+                        _,
+                        Some(TextEditor {
+                            index: Some(index), ..
+                        }),
+                    ) => {
+                        texts.remove(*index);
                     }
                     _ => {}
                 }
@@ -978,6 +975,12 @@ mod imp {
 
         fn pen_down(&self, sample: &PenSample) {
             self.report("down", sample);
+            // The text field takes the pen itself; anywhere else ends the
+            // editing.
+            if self.on_editor(sample) {
+                return;
+            }
+            self.close_editor();
             let tool = self.notebook().tool.get();
             if sample.eraser || tool == Tool::Eraser {
                 // Erasing changes the strokes, so a selection would point at
@@ -1300,53 +1303,103 @@ mod imp {
         }
 
         fn open_editor(&self, index: Option<usize>, text: TextBox) {
-            let zoom = self.notebook().zoom.get();
-            let editor = crate::markdown_editor::new(
-                &text.markdown,
-                (f64::from(text.width) * zoom) as i32,
-                text.size,
-            );
-            let view = editor.view.clone();
-            // The page shows the result while typing.
-            view.buffer().connect_changed(glib::clone!(
+            let ui = crate::markdown_editor::new(&text.markdown, text.size);
+            // The field grows with the text, so the box needs a new place.
+            ui.view.buffer().connect_changed(glib::clone!(
                 #[weak(rename_to = canvas)]
                 self.obj(),
-                move |_| canvas.imp().redraw()
+                move |_| canvas.queue_allocate()
             ));
-            editor.size.connect_value_changed(glib::clone!(
+            ui.size.connect_value_changed(glib::clone!(
                 #[weak(rename_to = canvas)]
                 self.obj(),
-                move |_| canvas.imp().redraw()
+                move |_| canvas.queue_allocate()
             ));
-            let canvas = self.obj();
-            // Below the text box, so the box stays in view while typing.
-            let height = kritzel_text::box_height(&text.markdown, text.width, text.size);
-            let (left, top) = self.widget_point((text.x, text.y));
-            let popover = gtk::Popover::builder()
-                .child(&editor.widget)
-                .position(gtk::PositionType::Bottom)
-                .pointing_to(&gdk::Rectangle::new(
-                    left as i32,
-                    top as i32,
-                    (f64::from(text.width) * zoom) as i32,
-                    (f64::from(height) * zoom) as i32,
-                ))
-                .build();
-            popover.set_parent(&*canvas);
-            popover.connect_closed(glib::clone!(
-                #[weak]
-                canvas,
-                move |_| canvas.imp().close_editor()
+            let keys = gtk::EventControllerKey::new();
+            keys.connect_key_pressed(glib::clone!(
+                #[weak(rename_to = canvas)]
+                self.obj(),
+                #[upgrade_or]
+                glib::Propagation::Proceed,
+                move |_, key, _, _| {
+                    if key == gdk::Key::Escape {
+                        canvas.imp().close_editor();
+                        return glib::Propagation::Stop;
+                    }
+                    glib::Propagation::Proceed
+                }
             ));
-            self.state.borrow_mut().editor = Some(TextEditor {
-                popover: popover.clone(),
-                view: view.clone(),
-                size: editor.size.clone(),
-                index,
-                text,
-            });
-            popover.popup();
+            ui.view.add_controller(keys);
+            ui.bar.set_parent(&*self.obj());
+            ui.view.set_parent(&*self.obj());
+            let view = ui.view.clone();
+            self.state.borrow_mut().editor = Some(TextEditor { ui, index, text });
+            self.place_editor();
+            self.redraw();
             view.grab_focus();
+        }
+
+        /// Puts the text field over its text box and the bar above it. The
+        /// field is as wide as the box and as high as its text needs.
+        fn place_editor(&self) {
+            let state = self.state.borrow();
+            let Some(editor) = &state.editor else {
+                return;
+            };
+            let zoom = self.notebook().zoom.get();
+            let (left, top) = self.widget_point((editor.text.x, editor.text.y));
+            let width = ((f64::from(editor.text.width) * zoom) as i32).max(1);
+            // The size field may show a size not yet taken over.
+            let size = editor.ui.size.value();
+            crate::markdown_editor::set_font_size(&editor.ui, size * zoom);
+            let (_, height, _, _) = editor.ui.view.measure(gtk::Orientation::Vertical, width);
+            let height = height.max((size * zoom) as i32);
+            editor.ui.view.allocate(
+                width,
+                height,
+                -1,
+                Some(
+                    gsk::Transform::new().translate(&graphene::Point::new(left as f32, top as f32)),
+                ),
+            );
+            let (_, bar_width, _, _) = editor.ui.bar.measure(gtk::Orientation::Horizontal, -1);
+            let (_, bar_height, _, _) =
+                editor.ui.bar.measure(gtk::Orientation::Vertical, bar_width);
+            // Above the field, or below it at the top of the page.
+            let gap = 8;
+            let bar_top = if top as i32 >= bar_height + gap {
+                top as i32 - bar_height - gap
+            } else {
+                top as i32 + height + gap
+            };
+            editor.ui.bar.allocate(
+                bar_width.max(width.min(360)),
+                bar_height,
+                -1,
+                Some(
+                    gsk::Transform::new()
+                        .translate(&graphene::Point::new(left as f32, bar_top as f32)),
+                ),
+            );
+        }
+
+        /// Whether `sample` lies on the text field, which handles the pen
+        /// itself.
+        fn on_editor(&self, sample: &PenSample) -> bool {
+            let state = self.state.borrow();
+            let Some(editor) = &state.editor else {
+                return false;
+            };
+            let canvas = self.obj();
+            [
+                editor.ui.view.upcast_ref::<gtk::Widget>(),
+                editor.ui.bar.upcast_ref(),
+            ]
+            .into_iter()
+            .filter_map(|widget| widget.compute_bounds(&*canvas))
+            .any(|bounds| {
+                bounds.contains_point(&graphene::Point::new(sample.x as f32, sample.y as f32))
+            })
         }
 
         /// Takes over what was typed and closes the editor. An emptied text
@@ -1356,7 +1409,7 @@ mod imp {
                 return;
             };
             // A size typed into the field counts even without Enter.
-            editor.size.update();
+            editor.ui.size.update();
             let mut typed = editor.typed();
             // Longer text would make the notebook impossible to open again.
             if typed.markdown.len() > TextBox::MAX_LENGTH {
@@ -1370,11 +1423,8 @@ mod imp {
                 // New boxes take the size chosen last.
                 self.notebook().text_size.set(typed.size);
             }
-            // Unparenting while the popover still closes is fine, but it
-            // must not close again and land here twice; `take` above
-            // prevents that.
-            editor.popover.popdown();
-            editor.popover.unparent();
+            editor.ui.bar.unparent();
+            editor.ui.view.unparent();
 
             let page = self.page_index.get();
             let empty = typed.markdown.trim().is_empty();
