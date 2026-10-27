@@ -81,6 +81,38 @@ impl TextBox {
     pub const MAX_LENGTH: usize = 1024 * 1024;
 }
 
+/// A picture on a page, stored as PNG inside the notebook. The app turns
+/// pictures of any other format into PNG before they get here.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageBox {
+    /// Top left corner, in points on the page.
+    pub x: f32,
+    pub y: f32,
+    /// Size in points. Resizing keeps the picture's proportions, which is up
+    /// to the app.
+    pub width: f32,
+    pub height: f32,
+    /// The PNG file. Shared, since undo keeps copies of the box.
+    pub png: std::sync::Arc<[u8]>,
+}
+
+impl ImageBox {
+    /// Largest PNG a notebook takes, in bytes. Files with larger pictures
+    /// are not loaded, so the app keeps pictures within it.
+    pub const MAX_BYTES: usize = 32 * 1024 * 1024;
+
+    /// Whether the place and size are finite and the size positive.
+    pub fn is_valid(&self) -> bool {
+        [self.x, self.y, self.width, self.height]
+            .iter()
+            .all(|value| value.is_finite())
+            && self.width > 0.0
+            && self.height > 0.0
+            && !self.png.is_empty()
+            && self.png.len() <= Self::MAX_BYTES
+    }
+}
+
 /// A layer of a document: a sheet across all pages that strokes and text
 /// boxes lie on. Later layers lie on top; hidden ones are not drawn and
 /// cannot be erased or selected.
@@ -121,6 +153,8 @@ pub struct Page {
     pub size: PageSize,
     pub paper: Paper,
     pub background: Option<Background>,
+    /// Pictures, drawn below the strokes and text.
+    pub images: Vec<ImageBox>,
     /// Text boxes, drawn above the strokes.
     pub texts: Vec<TextBox>,
     /// Strokes in the order they were drawn; later ones are on top.
@@ -141,6 +175,7 @@ impl Page {
             size,
             paper: Paper::Blank,
             background: None,
+            images: Vec::new(),
             texts: Vec::new(),
             strokes: Vec::new(),
             endless: false,
@@ -245,6 +280,22 @@ pub enum Change {
         page: usize,
         index: usize,
         text: TextBox,
+    },
+    /// A picture was added at the end of `page`'s pictures.
+    AddImage { page: usize, image: ImageBox },
+    /// The picture at `index` on `page` changed from `before` to `after`:
+    /// its place or size.
+    EditImage {
+        page: usize,
+        index: usize,
+        before: ImageBox,
+        after: ImageBox,
+    },
+    /// The picture at `index` on `page` was removed.
+    RemoveImage {
+        page: usize,
+        index: usize,
+        image: ImageBox,
     },
     /// The page at `page` was bookmarked, or its bookmark removed.
     SetBookmark { page: usize, bookmarked: bool },
@@ -644,6 +695,43 @@ impl Document {
         }
     }
 
+    /// Adds `image` to the page at `page` and returns its index.
+    ///
+    /// Panics if there is no such page or the image is not valid, see
+    /// [`ImageBox::is_valid`].
+    pub fn add_image(&mut self, page: usize, image: ImageBox) -> usize {
+        assert!(page < self.pages.len(), "no page {page}");
+        assert!(image.is_valid(), "invalid image");
+        self.record(Change::AddImage { page, image });
+        self.pages[page].images.len() - 1
+    }
+
+    /// Replaces the picture at `index` on the page at `page` with `image`,
+    /// as one change. Does nothing if they are the same.
+    ///
+    /// Panics if there is no such page or picture, or the image is not
+    /// valid.
+    pub fn set_image(&mut self, page: usize, index: usize, image: ImageBox) {
+        assert!(image.is_valid(), "invalid image");
+        let before = self.pages[page].images[index].clone();
+        if before != image {
+            self.record(Change::EditImage {
+                page,
+                index,
+                before,
+                after: image,
+            });
+        }
+    }
+
+    /// Removes the picture at `index` from the page at `page`.
+    ///
+    /// Panics if there is no such page or picture.
+    pub fn remove_image(&mut self, page: usize, index: usize) {
+        let image = self.pages[page].images[index].clone();
+        self.record(Change::RemoveImage { page, index, image });
+    }
+
     /// Sets the part of the endless page at `page` the view lays out: its
     /// top left corner `origin` and its `size`, in points. Only room, not
     /// content: nothing to undo. Returns whether the page changed; pages
@@ -743,6 +831,7 @@ impl Document {
         let page = |index: usize| self.pages.get(index);
         let stroke_count = |index: usize| page(index).map_or(0, |page| page.strokes.len());
         let text_count = |index: usize| page(index).map_or(0, |page| page.texts.len());
+        let image_count = |index: usize| page(index).map_or(0, |page| page.images.len());
         match change {
             Change::AddPage { size, .. } => size.is_valid(),
             Change::RemovePage { index, page } => {
@@ -759,6 +848,7 @@ impl Document {
                         .iter()
                         .all(|stroke| stroke.layer < self.layers.len())
                     && page.texts.iter().all(|text| text.layer < self.layers.len())
+                    && page.images.iter().all(ImageBox::is_valid)
             }
             Change::AddStroke {
                 page: index,
@@ -767,6 +857,11 @@ impl Document {
             Change::AddText { page: index, text } => {
                 *index < page_count && text.layer < self.layers.len()
             }
+            Change::AddImage { page: index, image } => *index < page_count && image.is_valid(),
+            Change::EditImage {
+                page, index, after, ..
+            } => *index < image_count(*page) && after.is_valid(),
+            Change::RemoveImage { page, index, .. } => *index < image_count(*page),
             Change::SetBookmark { page: index, .. } => *index < page_count,
             Change::AddLayer { layer } => self.layers.len() < Self::MAX_LAYERS && layer.is_valid(),
             Change::RemoveLayer { index, .. } => {
@@ -932,6 +1027,20 @@ impl Document {
                 self.pages[*page].texts.remove(*index);
                 Changed::Page(*page)
             }
+            Change::AddImage { page, image } => {
+                self.pages[*page].images.push(image.clone());
+                Changed::Page(*page)
+            }
+            Change::EditImage {
+                page, index, after, ..
+            } => {
+                self.pages[*page].images[*index] = after.clone();
+                Changed::Page(*page)
+            }
+            Change::RemoveImage { page, index, .. } => {
+                self.pages[*page].images.remove(*index);
+                Changed::Page(*page)
+            }
             Change::SetBookmark { page, bookmarked } => {
                 self.pages[*page].bookmarked = *bookmarked;
                 Changed::Page(*page)
@@ -1023,6 +1132,23 @@ impl Document {
             }
             Change::RemoveText { page, index, text } => {
                 self.pages[*page].texts.insert(*index, text.clone());
+                Changed::Page(*page)
+            }
+            Change::AddImage { page, .. } => {
+                self.pages[*page].images.pop();
+                Changed::Page(*page)
+            }
+            Change::EditImage {
+                page,
+                index,
+                before,
+                ..
+            } => {
+                self.pages[*page].images[*index] = before.clone();
+                Changed::Page(*page)
+            }
+            Change::RemoveImage { page, index, image } => {
+                self.pages[*page].images.insert(*index, image.clone());
                 Changed::Page(*page)
             }
             Change::SetBookmark { page, bookmarked } => {
@@ -1765,6 +1891,49 @@ mod tests {
         document.undo();
         document.undo();
         assert!(document.pages()[0].texts.is_empty());
+    }
+
+    fn image_box(x: f32) -> ImageBox {
+        ImageBox {
+            x,
+            y: 20.0,
+            width: 100.0,
+            height: 50.0,
+            png: vec![1, 2, 3].into(),
+        }
+    }
+
+    #[test]
+    fn images_can_be_added_moved_and_removed_with_undo() {
+        let mut document = Document::new(PageSize::A4);
+        let index = document.add_image(0, image_box(10.0));
+        document.set_image(0, index, image_box(30.0));
+        assert_eq!(document.pages()[0].images[0].x, 30.0);
+
+        document.undo();
+        assert_eq!(document.pages()[0].images[0].x, 10.0);
+        document.redo();
+        document.remove_image(0, index);
+        assert!(document.pages()[0].images.is_empty());
+
+        document.undo();
+        assert_eq!(document.pages()[0].images[0].x, 30.0);
+        document.undo();
+        document.undo();
+        assert!(document.pages()[0].images.is_empty());
+    }
+
+    #[test]
+    #[should_panic(expected = "invalid image")]
+    fn an_image_without_size_is_refused() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_image(
+            0,
+            ImageBox {
+                width: 0.0,
+                ..image_box(0.0)
+            },
+        );
     }
 
     #[test]
