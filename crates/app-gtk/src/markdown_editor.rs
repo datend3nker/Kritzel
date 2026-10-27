@@ -242,8 +242,8 @@ fn indent_keys(buffer: &sourceview5::Buffer) -> gtk::EventControllerKey {
 
 /// The tags of the preview, which `style` sets anew. Other tags, such as
 /// libspelling's for misspelled words, stay.
-const TAGS: [&str; 11] = [
-    "h1", "h2", "h3", "strong", "emphasis", "strike", "code", "math", "link", "mark", HIDDEN,
+const TAGS: [&str; 10] = [
+    "h1", "h2", "h3", "strong", "emphasis", "strike", "code", "math", "link", HIDDEN,
 ];
 
 fn create_tags(buffer: &impl IsA<gtk::TextBuffer>) {
@@ -280,13 +280,25 @@ fn create_tags(buffer: &impl IsA<gtk::TextBuffer>) {
         .name("link")
         .underline(pango::Underline::Single)
         .build());
-    // The marker yellow of the page, with dark text so it reads in dark
-    // mode too.
+    // The marker colors of the page, with dark text so they read in dark
+    // mode too. The first is the usual yellow.
+    let hex = |(red, green, blue): (u8, u8, u8)| format!("#{red:02x}{green:02x}{blue:02x}");
     add(gtk::TextTag::builder()
         .name("mark")
         .background("#f8e45c")
         .foreground("#000000")
         .build());
+    for number in 1..=kritzel_text::COLORS {
+        add(gtk::TextTag::builder()
+            .name(MARK_TAGS[number])
+            .background(hex(kritzel_text::marker_color(number)))
+            .foreground("#000000")
+            .build());
+        add(gtk::TextTag::builder()
+            .name(COLOR_TAGS[number])
+            .foreground(hex(kritzel_text::text_color(number)))
+            .build());
+    }
     add(gtk::TextTag::builder().name(HIDDEN).invisible(true).build());
 }
 
@@ -296,7 +308,11 @@ type Sign = (Range<usize>, Range<usize>);
 
 fn remove_tags(buffer: &gtk::TextBuffer) {
     let (start, end) = (buffer.start_iter(), buffer.end_iter());
-    for tag in TAGS {
+    for tag in TAGS
+        .into_iter()
+        .chain(MARK_TAGS)
+        .chain(COLOR_TAGS.into_iter().skip(1))
+    {
         buffer.remove_tag_by_name(tag, &start, &end);
     }
 }
@@ -672,18 +688,66 @@ fn sign_pair(signs: &mut Vec<Sign>, range: &Range<usize>, before: usize, after: 
     }
 }
 
-/// Finds `==highlights==` in a piece of text starting at byte `offset`.
+/// Names of the tags for text in the colors of `kritzel_text`, counted from
+/// 1; the first is not used.
+const COLOR_TAGS: [&str; kritzel_text::COLORS + 1] = [
+    "", "color-1", "color-2", "color-3", "color-4", "color-5", "color-6", "color-7",
+];
+
+/// Names of the tags for markers in those colors; the first is the usual
+/// marker.
+const MARK_TAGS: [&str; kritzel_text::COLORS + 1] = [
+    "mark", "mark-1", "mark-2", "mark-3", "mark-4", "mark-5", "mark-6", "mark-7",
+];
+
+/// Finds `==highlights==`, `=={red}highlights==` and `{red}colored{/red}`
+/// text in a piece of text starting at byte `offset`. A sign without its
+/// partner stays as it is.
 fn highlights(source: &str, offset: usize, styles: &mut Vec<Styled>, signs: &mut Vec<Sign>) {
-    let marks: Vec<usize> = source.match_indices("==").map(|(at, _)| at).collect();
-    for pair in marks.chunks_exact(2) {
-        let range = offset + pair[0]..offset + pair[1] + 2;
-        styles.push(Styled {
-            tag: "mark",
-            range: range.clone(),
-        });
-        signs.push((range.start..range.start + 2, range.clone()));
-        signs.push((range.end - 2..range.end, range.clone()));
+    // Where the open highlight and the open colored text began, with the
+    // length of their opening signs and their colors.
+    let mut mark: Option<(usize, usize, usize)> = None;
+    let mut colored: Option<(usize, usize, usize)> = None;
+    let mut at = 0;
+    while at < source.len() {
+        let Some((sign, len)) = kritzel_text::sign_at(&source[at..]) else {
+            at += source[at..].chars().next().map_or(1, char::len_utf8);
+            continue;
+        };
+        match (sign, mark, colored) {
+            (kritzel_text::Sign::Highlight { color }, None, _) => mark = Some((at, len, color)),
+            (kritzel_text::Sign::Highlight { .. }, Some((start, open_len, color)), _) => {
+                let range = offset + start..offset + at + len;
+                add_styled(styles, signs, MARK_TAGS[color], range, open_len, len);
+                mark = None;
+            }
+            (kritzel_text::Sign::Color(color), _, _) => colored = Some((at, len, color)),
+            (kritzel_text::Sign::EndColor, _, Some((start, open_len, color))) => {
+                let range = offset + start..offset + at + len;
+                add_styled(styles, signs, COLOR_TAGS[color], range, open_len, len);
+                colored = None;
+            }
+            (kritzel_text::Sign::EndColor, _, None) => {}
+        }
+        at += len;
     }
+}
+
+/// Styles `range` with `tag` and hides its signs of `before` and `after`
+/// bytes at the start and end.
+fn add_styled(
+    styles: &mut Vec<Styled>,
+    signs: &mut Vec<Sign>,
+    tag: &'static str,
+    range: Range<usize>,
+    before: usize,
+    after: usize,
+) {
+    styles.push(Styled {
+        tag,
+        range: range.clone(),
+    });
+    sign_pair(signs, &range, before, after);
 }
 
 #[cfg(test)]

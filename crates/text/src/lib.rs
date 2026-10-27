@@ -4,7 +4,8 @@
 //!
 //! Supported Markdown: headings, *emphasis*, **strong**, lists, `code` and
 //! code blocks, and from GitHub and Obsidian: tables, task lists,
-//! ~~strikethrough~~, ==highlight==, links and `[[wiki links]]`
+//! ~~strikethrough~~, ==highlight==, colors (`{red}text{/red}`,
+//! `=={yellow}marker==`), links and `[[wiki links]]`
 //! (underlined), footnotes, quotes and callouts (`> [!note]`), and
 //! formulas `$…$` and `$$…$$` (see `formula`), colored code (see `code`)
 //! and Mermaid diagrams (see `diagram`). Everything else shows as plain
@@ -56,13 +57,22 @@ pub struct Layout {
     pub outline: Vec<PathCommand>,
     /// Areas marked with `==highlight==`, to fill in a marker color before
     /// the text.
-    pub highlights: Vec<Rect>,
+    pub highlights: Vec<Highlight>,
     /// Outlines of colored text, such as highlighted code, filled in the
     /// color of their `Ink` after `outline`.
     pub inked: Vec<(Ink, Vec<PathCommand>)>,
     /// Places that do something when tapped: task boxes and links.
     pub actions: Vec<(Rect, Action)>,
     pub height: f32,
+}
+
+/// An area marked with `==highlight==`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Highlight {
+    pub area: Rect,
+    /// The color of `=={green}highlight==` as red, green and blue; `None`
+    /// for the usual marker yellow.
+    pub color: Option<(u8, u8, u8)>,
 }
 
 /// What tapping a place in a text box does.
@@ -131,6 +141,58 @@ impl Ink {
     }
 }
 
+/// The colors text and markers can have, named as in `{red}text{/red}` and
+/// `=={red}marker==`: the English or the German name, then the color of
+/// text (dark enough to read on white paper) and of a marker (light, since
+/// it is multiplied with the page); from the GNOME palette.
+const PALETTE: [PaletteColor; 7] = [
+    PaletteColor::new(["red", "rot"], (0xc0, 0x1c, 0x28), (0xf6, 0x61, 0x51)),
+    PaletteColor::new(["orange", "orange"], (0xc6, 0x46, 0x00), (0xff, 0xbe, 0x6f)),
+    PaletteColor::new(["yellow", "gelb"], (0x9c, 0x6e, 0x00), (0xf8, 0xe4, 0x5c)),
+    PaletteColor::new(["green", "grün"], (0x26, 0xa2, 0x69), (0x8f, 0xf0, 0xa4)),
+    PaletteColor::new(["blue", "blau"], (0x1c, 0x71, 0xd8), (0x99, 0xc1, 0xf1)),
+    PaletteColor::new(["purple", "lila"], (0x81, 0x3d, 0x9c), (0xdc, 0x8a, 0xdd)),
+    PaletteColor::new(["brown", "braun"], (0x86, 0x5e, 0x3c), (0xcd, 0xab, 0x8f)),
+];
+
+struct PaletteColor {
+    names: [&'static str; 2],
+    text: (u8, u8, u8),
+    marker: (u8, u8, u8),
+}
+
+impl PaletteColor {
+    const fn new(names: [&'static str; 2], text: (u8, u8, u8), marker: (u8, u8, u8)) -> Self {
+        Self {
+            names,
+            text,
+            marker,
+        }
+    }
+}
+
+/// How many colors there are; their numbers go from 1 to this.
+pub const COLORS: usize = PALETTE.len();
+
+/// The color of text with this number, as red, green and blue.
+pub fn text_color(number: usize) -> (u8, u8, u8) {
+    PALETTE[number - 1].text
+}
+
+/// The color of a marker with this number, as red, green and blue.
+pub fn marker_color(number: usize) -> (u8, u8, u8) {
+    PALETTE[number - 1].marker
+}
+
+/// The number of the color called `name` in `PALETTE`, counted from 1.
+fn palette_number(name: &str) -> Option<usize> {
+    let name = name.to_lowercase();
+    PALETTE
+        .iter()
+        .position(|color| color.names.contains(&name.as_str()))
+        .map(|index| index + 1)
+}
+
 /// A rectangle relative to the text box, in points.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
@@ -153,10 +215,16 @@ const FORMULA_SHIFT: usize = 20;
 const MAX_FORMULAS: usize = 0xff;
 /// The ink of highlighted code, counted from 1, in the bits from here.
 const INK_SHIFT: usize = 28;
-/// Inks of code get 3 bits; diagrams, counted from 1, the bits from here.
+/// Inks of code get 3 bits; the colors the bits from `TEXT_COLOR_SHIFT`;
+/// diagrams, counted from 1, the bits from `DIAGRAM_SHIFT`.
 const INK_MASK: usize = 0b111;
-const DIAGRAM_SHIFT: usize = 32;
-// Diagrams need the bits above 32 of the metadata.
+/// Colors of text and of a marker, counted from 1 in `PALETTE`, 3 bits
+/// each.
+const TEXT_COLOR_SHIFT: usize = 31;
+const MARK_COLOR_SHIFT: usize = 34;
+const COLOR_MASK: usize = 0b111;
+const DIAGRAM_SHIFT: usize = 40;
+// Diagrams need the bits above 40 of the metadata.
 const _: () = assert!(usize::BITS >= 64, "Kritzel needs a 64-bit target");
 
 /// Width of a no-break space as a share of the font size, for making room
@@ -233,7 +301,14 @@ impl Layout {
         };
         Layout {
             outline: outline(self.outline),
-            highlights: self.highlights.into_iter().map(rect).collect(),
+            highlights: self
+                .highlights
+                .into_iter()
+                .map(|highlight| Highlight {
+                    area: rect(highlight.area),
+                    ..highlight
+                })
+                .collect(),
             inked: self
                 .inked
                 .into_iter()
@@ -383,9 +458,15 @@ fn layout_uncached(markdown: &str, width: f32) -> Layout {
             let at = |point: zeno::Point| (x + point.x, y - point.y);
             let ink = ((glyph.metadata >> INK_SHIFT) & INK_MASK)
                 .checked_sub(1)
-                .and_then(|index| Ink::ALL.get(index));
+                .and_then(|index| Ink::ALL.get(index).copied())
+                .or_else(|| {
+                    ((glyph.metadata >> TEXT_COLOR_SHIFT) & COLOR_MASK)
+                        .checked_sub(1)
+                        .and_then(|index| PALETTE.get(index))
+                        .map(|color| Ink::Color(color.text.0, color.text.1, color.text.2))
+                });
             let target = match ink {
-                Some(&ink) => {
+                Some(ink) => {
                     let index = match layout.inked.iter().position(|(known, _)| *known == ink) {
                         Some(index) => index,
                         None => {
@@ -540,11 +621,18 @@ fn decorate(
         line(run.line_y + size * 0.12);
     }
     if glyph.metadata & HIGHLIGHT != 0 {
-        layout.highlights.push(Rect {
-            x: glyph.x,
-            y: run.line_top,
-            width: glyph.w,
-            height: run.line_height,
+        let color = ((glyph.metadata >> MARK_COLOR_SHIFT) & COLOR_MASK)
+            .checked_sub(1)
+            .and_then(|index| PALETTE.get(index))
+            .map(|color| color.marker);
+        layout.highlights.push(Highlight {
+            area: Rect {
+                x: glyph.x,
+                y: run.line_top,
+                width: glyph.w,
+                height: run.line_height,
+            },
+            color,
         });
     }
 }
@@ -566,6 +654,10 @@ struct TextStyle {
     strike: bool,
     underline: bool,
     highlight: bool,
+    /// The color of the text and of the marker, as in `PALETTE` counted
+    /// from 1; 0 for the usual one.
+    color: usize,
+    mark_color: usize,
     /// Number of the action of this text, counted from 1; 0 for none.
     action: usize,
     /// Number of the formula this text stands for, counted from 1; 0 for
@@ -588,6 +680,8 @@ impl TextStyle {
         strike: false,
         underline: false,
         highlight: false,
+        color: 0,
+        mark_color: 0,
         action: 0,
         formula: 0,
         ink: 0,
@@ -616,6 +710,8 @@ impl TextStyle {
         bits | (action << ACTION_SHIFT)
             | (self.formula << FORMULA_SHIFT)
             | (self.ink.min(INK_MASK) << INK_SHIFT)
+            | (self.color << TEXT_COLOR_SHIFT)
+            | (self.mark_color << MARK_COLOR_SHIFT)
             | (self.diagram << DIAGRAM_SHIFT)
     }
 
@@ -957,6 +1053,8 @@ fn parse(markdown: &str) -> Parsed {
             Event::End(TagEnd::Paragraph | TagEnd::Item) => {
                 // A highlight ends with its paragraph at the latest.
                 style.highlight = false;
+                style.mark_color = 0;
+                style.color = 0;
                 spans.push("\n", style);
             }
             Event::Text(text) if mermaid.is_some() => {
@@ -1059,17 +1157,74 @@ fn math_style(
     }
 }
 
-/// Adds `text`, where each `==` switches highlighting on or off. Markdown
-/// itself has no highlight; this follows Obsidian.
+/// A sign in the text that changes how what follows looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sign {
+    /// `==` or `=={red}`: starts or ends a highlight.
+    Highlight {
+        /// Number of the color, see `COLORS`; 0 for the usual marker.
+        color: usize,
+    },
+    /// `{red}`: starts colored text in the color with this number.
+    Color(usize),
+    /// `{/red}`: ends it.
+    EndColor,
+}
+
+/// The sign at the start of `rest`, and its length in bytes. A `{…}` that
+/// names no color is no sign.
+pub fn sign_at(rest: &str) -> Option<(Sign, usize)> {
+    if let Some(after) = rest.strip_prefix("==") {
+        let (color, len) = match color_sign(after) {
+            Some((Sign::Color(number), len)) => (number, len),
+            _ => (0, 0),
+        };
+        return Some((Sign::Highlight { color }, 2 + len));
+    }
+    color_sign(rest)
+}
+
+/// `{red}` or `{/red}` at the start of `rest`, and its length in bytes.
+fn color_sign(rest: &str) -> Option<(Sign, usize)> {
+    let (closing, name) = match rest.strip_prefix("{/") {
+        Some(name) => (true, name),
+        None => (false, rest.strip_prefix('{')?),
+    };
+    let end = name.find('}')?;
+    let number = palette_number(&name[..end])?;
+    let len = rest.len() - name.len() + end + 1;
+    let sign = if closing {
+        Sign::EndColor
+    } else {
+        Sign::Color(number)
+    };
+    Some((sign, len))
+}
+
+/// Adds `text`, where each `==` switches highlighting on or off, `=={red}`
+/// highlights in a color, and `{red}` … `{/red}` colors the text between.
+/// Markdown itself has none of this; the highlight follows Obsidian.
 fn push_highlighted(spans: &mut Spans, text: &str, style: &mut TextStyle) {
-    let mut parts = text.split("==");
-    if let Some(first) = parts.next() {
-        spans.push(first, *style);
+    let mut plain_from = 0;
+    let mut at = 0;
+    while at < text.len() {
+        let Some((sign, len)) = sign_at(&text[at..]) else {
+            at += text[at..].chars().next().map_or(1, char::len_utf8);
+            continue;
+        };
+        spans.push(&text[plain_from..at], *style);
+        match sign {
+            Sign::Highlight { color } => {
+                style.highlight = !style.highlight;
+                style.mark_color = if style.highlight { color } else { 0 };
+            }
+            Sign::Color(number) => style.color = number,
+            Sign::EndColor => style.color = 0,
+        }
+        at += len;
+        plain_from = at;
     }
-    for part in parts {
-        style.highlight = !style.highlight;
-        spans.push(part, *style);
-    }
+    spans.push(&text[plain_from..], *style);
 }
 
 #[cfg(test)]
@@ -1182,11 +1337,75 @@ mod tests {
         assert_eq!(plain_text("[[Page]]"), "Page");
     }
 
+    /// The text and style of each piece of `markdown`.
+    fn pieces(markdown: &str) -> Vec<(String, usize, usize)> {
+        spans(markdown)
+            .into_iter()
+            .filter(|(text, _)| !text.is_empty())
+            .map(|(text, style)| (text, style.color, style.mark_color))
+            .collect()
+    }
+
+    #[test]
+    fn text_colors_come_in_english_and_german() {
+        let red = palette_number("red").unwrap();
+        assert_eq!(
+            pieces("a {red}b{/red} c"),
+            [
+                ("a ".into(), 0, 0),
+                ("b".into(), red, 0),
+                (" c".into(), 0, 0)
+            ]
+        );
+        assert_eq!(pieces("{rot}b{/Rot}"), [("b".into(), red, 0)]);
+        assert_eq!(plain_text("a {rot}b{/rot}"), "a b");
+    }
+
+    #[test]
+    fn markers_can_have_a_color() {
+        let green = palette_number("grün").unwrap();
+        assert_eq!(
+            pieces("=={grün}x== y"),
+            [("x".into(), 0, green), (" y".into(), 0, 0)]
+        );
+        // Without a color it is the usual marker.
+        assert_eq!(pieces("==x=="), [("x".into(), 0, 0)]);
+        let layout = layout("=={green}x==", 200.0, BODY_SIZE);
+        assert_eq!(layout.highlights.len(), 1);
+        assert_eq!(layout.highlights[0].color, Some((0x8f, 0xf0, 0xa4)));
+    }
+
+    #[test]
+    fn colored_text_is_inked() {
+        let layout = layout("{blue}hi{/blue} ho", 200.0, BODY_SIZE);
+        assert!(
+            layout
+                .inked
+                .iter()
+                .any(|(ink, _)| *ink == Ink::Color(0x1c, 0x71, 0xd8))
+        );
+        assert!(!layout.outline.is_empty());
+    }
+
+    #[test]
+    fn braces_that_name_no_color_stay_text() {
+        assert_eq!(plain_text("{x} {/} {rot"), "{x} {/} {rot");
+        assert_eq!(plain_text("=={rot"), "{rot");
+    }
+
+    #[test]
+    fn colors_end_with_their_paragraph() {
+        let red = palette_number("red").unwrap();
+        let second = pieces("{red}a\n\nb");
+        assert!(second.last().unwrap().0.ends_with('b') && second.last().unwrap().1 == 0);
+        assert!(second.iter().any(|(_, color, _)| *color == red));
+    }
+
     #[test]
     fn highlights_become_areas() {
         let layout = layout("==yes== no", 200.0, BODY_SIZE);
         assert!(!layout.highlights.is_empty());
-        assert!(layout.highlights.iter().all(|area| area.width > 0.0));
+        assert!(layout.highlights.iter().all(|mark| mark.area.width > 0.0));
     }
 
     #[test]
