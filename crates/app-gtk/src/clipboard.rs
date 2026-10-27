@@ -80,7 +80,7 @@ fn in_text_field(view: &adw::ToolbarView) -> bool {
 /// Puts what the clipboard holds on the page: a picture if there is one,
 /// else HTML as Markdown, else plain text.
 async fn paste(
-    notebook: &Notebook,
+    notebook: &Rc<Notebook>,
     pages: &gtk::Box,
     scrolled: &gtk::ScrolledWindow,
     clipboard: &gdk::Clipboard,
@@ -135,7 +135,7 @@ async fn read_html(clipboard: &gdk::Clipboard) -> Option<String> {
 
 /// Puts `markdown` as a new text box into the middle of the page in view.
 fn insert_text(
-    notebook: &Notebook,
+    notebook: &Rc<Notebook>,
     pages: &gtk::Box,
     scrolled: &gtk::ScrolledWindow,
     mut markdown: String,
@@ -171,7 +171,8 @@ fn insert_text(
     document.add_text(index, text);
     drop(document);
     notebook.clear_selection();
-    notebook.changed(Changed::Page(index));
+    // Draws the page again; `changed` alone only tells the listeners.
+    notebook::show_change(notebook, pages, Some(Changed::Page(index)));
     // Translators: shown after text was pasted onto the page.
     notebook::offer_undo(notebook, &gettext("Text pasted"));
 }
