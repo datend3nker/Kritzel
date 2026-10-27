@@ -34,6 +34,8 @@ The library shows the content of one folder as a grid:
   file manager and delete, behind
   the ⋮ button, a right click or a long press. Deleting moves to the system
   trash, so nothing is lost by accident.
+  Dragging a tile onto a folder tile moves it into that folder, the same
+  as *Move To…*.
 - **Favorites:** any folder or notebook can be added to the favorites
   from its menu. It gets a star, and the library's top folder lists the
   favorites first, wherever they are.
