@@ -148,7 +148,7 @@ view described in [ui.md](ui.md#notebook).
   - Pen, highlighter, eraser and lasso; a few color and width presets.
 - [x] **E3.10** Show page thumbnails in a sidebar · `feature` `app-gtk`
   - Clicking a thumbnail scrolls to that page.
-- [ ] **E3.11** Show the selected color and width in the pen cursor · `feature` `app-gtk`
+- [x] **E3.11** Show the selected color and width in the pen cursor · `feature` `app-gtk`
   - Hovering pen or mouse shows a dot in the color and size of the next stroke.
 
 ### E4: Native file format
