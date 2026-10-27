@@ -10,6 +10,12 @@ updates:
     commit-message:
       prefix: build
       include: scope
+    ignore:
+      # hayro 0.8 does not build with krilla 0.8.2, which still uses the
+      # PDF parser of hayro 0.7 (see crates/pdf/Cargo.toml). Remove this
+      # once a krilla release uses hayro-syntax 0.8; update both together.
+      - dependency-name: hayro
+        versions: ["0.8.x"]
     groups:
       # Minor and patch updates are bundled into one pull request a week, so
       # they do not flood the list. Major updates come one by one, because
