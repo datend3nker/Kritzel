@@ -297,13 +297,15 @@ mod imp {
     pub(super) struct Selection {
         /// Indices of the selected strokes.
         strokes: Vec<usize>,
+        /// Indices of the selected pictures.
+        images: Vec<usize>,
         /// Indices of the selected text boxes.
         texts: Vec<usize>,
     }
 
     impl Selection {
         fn is_empty(&self) -> bool {
-            self.strokes.is_empty() && self.texts.is_empty()
+            self.strokes.is_empty() && self.images.is_empty() && self.texts.is_empty()
         }
     }
 
@@ -631,7 +633,13 @@ mod imp {
                     raster.draw_background(&image.pixels, image.width, image.height, page.size);
                 }
                 raster.draw_paper(page);
-                raster.draw_images(&page.images);
+                let still: Vec<&kritzel_core::ImageBox> = (page.images.iter().enumerate())
+                    .filter(|(index, _)| {
+                        state.drag.is_none() || !state.selection.images.contains(index)
+                    })
+                    .map(|(_, image)| image)
+                    .collect();
+                raster.draw_images(still);
                 let erased = state.erased.as_deref().unwrap_or_default();
                 // What is dragged is left out here and drawn by `lift`;
                 // the document changes only when the drag ends.
@@ -683,16 +691,23 @@ mod imp {
             };
             let document = self.document().borrow();
             let page = &document.pages()[self.page_index.get()];
-            let (strokes, mut texts): (Vec<&Stroke>, Vec<TextBox>) = match state.drag {
+            let (strokes, images, mut texts): (
+                Vec<&Stroke>,
+                Vec<&kritzel_core::ImageBox>,
+                Vec<TextBox>,
+            ) = match state.drag {
                 Some(_) => (
                     (state.selection.strokes.iter())
                         .map(|&index| &page.strokes[index])
+                        .collect(),
+                    (state.selection.images.iter())
+                        .map(|&index| &page.images[index])
                         .collect(),
                     (state.selection.texts.iter())
                         .map(|&index| page.texts[index].clone())
                         .collect(),
                 ),
-                None => (Vec::new(), Vec::new()),
+                None => (Vec::new(), Vec::new(), Vec::new()),
             };
             // A box that changes its width is laid out anew for every
             // motion, at its place; a moved box keeps its layout.
@@ -705,7 +720,7 @@ mod imp {
                     false => drag.text.clone(),
                 });
             texts.extend(text);
-            if strokes.is_empty() && texts.is_empty() {
+            if strokes.is_empty() && images.is_empty() && texts.is_empty() {
                 return;
             }
             let (highlights, ink): (Vec<&Stroke>, Vec<&Stroke>) = strokes
@@ -717,6 +732,7 @@ mod imp {
                 texture_from(&highlight_raster)
             });
             let mut ink_raster = raster.blank_like();
+            ink_raster.draw_images(images);
             ink_raster.draw_layers(document.layers(), ink, &texts);
             state.lifted = Some(Lifted {
                 highlights,
@@ -905,7 +921,7 @@ mod imp {
             let page = &document.pages()[self.page_index.get()];
             kritzel_ink::content_bounds(
                 (state.selection.strokes.iter()).map(|&index| &page.strokes[index]),
-                [],
+                (state.selection.images.iter()).map(|&index| &page.images[index]),
                 (state.selection.texts.iter()).map(|&index| {
                     let text = &page.texts[index];
                     (text, text_height(text))
@@ -1078,7 +1094,7 @@ mod imp {
             if let Some(erased) = erased {
                 self.document()
                     .borrow_mut()
-                    .remove_items(self.page_index.get(), &erased, &[]);
+                    .remove_items(self.page_index.get(), &erased, &[], &[]);
                 self.notebook()
                     .changed(Changed::Page(self.page_index.get()));
                 self.redraw();
@@ -1251,9 +1267,12 @@ mod imp {
                 return;
             }
             let page = self.page_index.get();
-            self.document()
-                .borrow_mut()
-                .remove_items(page, &selection.strokes, &selection.texts);
+            self.document().borrow_mut().remove_items(
+                page,
+                &selection.strokes,
+                &selection.images,
+                &selection.texts,
+            );
             self.notebook().selection_changed(false);
             self.notebook().changed(Changed::Page(page));
             self.redraw();
@@ -1434,13 +1453,17 @@ mod imp {
             let page = self.page_index.get();
             if let Some(drag) = drag {
                 let selection = self.state.borrow().selection.clone();
-                let (strokes, texts) = (&selection.strokes, &selection.texts);
+                let Selection {
+                    strokes,
+                    images,
+                    texts,
+                } = &selection;
                 let mut document = self.document().borrow_mut();
                 if drag.resize {
-                    document.scale_items(page, strokes, texts, drag.transform);
+                    document.scale_items(page, strokes, images, texts, drag.transform);
                 } else {
                     let (dx, dy) = drag.transform.offset;
-                    document.move_items(page, strokes, texts, dx, dy);
+                    document.move_items(page, strokes, images, texts, dx, dy);
                 }
                 drop(document);
                 self.notebook().changed(Changed::Page(page));
@@ -1459,6 +1482,12 @@ mod imp {
                         .filter(|(_, stroke)| {
                             on_current_layer(stroke.layer)
                                 && kritzel_ink::lasso_captures(stroke, &lasso)
+                        })
+                        .map(|(index, _)| index)
+                        .collect(),
+                    images: (page.images.iter().enumerate())
+                        .filter(|(_, image)| {
+                            kritzel_ink::lasso_captures_area(image_bounds(image), &lasso)
                         })
                         .map(|(index, _)| index)
                         .collect(),
@@ -1572,6 +1601,15 @@ fn text_height(text: &kritzel_core::TextBox) -> f32 {
 }
 
 /// The rectangle the text box covers, in points on the page.
+fn image_bounds(image: &kritzel_core::ImageBox) -> kritzel_ink::Bounds {
+    kritzel_ink::Bounds {
+        min_x: image.x,
+        min_y: image.y,
+        max_x: image.x + image.width,
+        max_y: image.y + image.height,
+    }
+}
+
 fn text_bounds(text: &kritzel_core::TextBox) -> kritzel_ink::Bounds {
     kritzel_ink::Bounds {
         min_x: text.x,
