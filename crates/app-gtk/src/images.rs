@@ -73,7 +73,7 @@ fn ask_for_file(notebook: &Rc<Notebook>, pages: &gtk::Box, scrolled: &gtk::Scrol
 }
 
 fn insert_file(
-    notebook: &Notebook,
+    notebook: &Rc<Notebook>,
     pages: &gtk::Box,
     scrolled: &gtk::ScrolledWindow,
     file: &gio::File,
@@ -90,7 +90,7 @@ fn insert_file(
 
 /// Puts `texture` as a picture into the middle of the page in view.
 pub(crate) fn insert_texture(
-    notebook: &Notebook,
+    notebook: &Rc<Notebook>,
     pages: &gtk::Box,
     scrolled: &gtk::ScrolledWindow,
     texture: &gdk::Texture,
@@ -133,7 +133,8 @@ pub(crate) fn insert_texture(
     document.add_image(index, image);
     drop(document);
     notebook.clear_selection();
-    notebook.changed(Changed::Page(index));
+    // Draws the page again; `changed` alone only tells the listeners.
+    notebook::show_change(notebook, pages, Some(Changed::Page(index)));
     // Translators: shown after a picture was inserted.
     notebook::offer_undo(notebook, &gettext("Image added"));
 }
