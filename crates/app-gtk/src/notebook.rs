@@ -95,11 +95,11 @@ pub fn save_all() {
 }
 
 /// Smallest and largest zoom. Ink is drawn only for the part of a page in
-/// view, but a PDF background is still rendered for the whole page (about
-/// 32 MB for A4 at zoom 2 on a HiDPI screen); the upper limit keeps that in
-/// check.
+/// view. A PDF background is rendered for the whole page, but at most at
+/// `canvas::MAX_BACKGROUND_PIXELS`, so it gets blurry when zoomed in far
+/// while the ink stays sharp.
 const MIN_ZOOM: f64 = 0.5;
-const MAX_ZOOM: f64 = 2.0;
+const MAX_ZOOM: f64 = 8.0;
 
 /// How long after the last zoom step the pages are drawn sharp again.
 const ZOOM_SETTLE: std::time::Duration = std::time::Duration::from_millis(150);

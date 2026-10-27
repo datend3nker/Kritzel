@@ -134,6 +134,26 @@ const HANDLE_REACH: f64 = 20.0;
 /// that resizes the selection, in logical pixels.
 const CORNER_HANDLE_SIZE: f64 = 7.0;
 
+/// Most pixels the rendering of a page's PDF background may have: 64 MB.
+/// Zoomed in further, the background is a little blurry, but memory stays
+/// in check; the ink and text are always drawn sharp.
+const MAX_BACKGROUND_PIXELS: u64 = 16_000_000;
+
+/// The size to render a PDF background at when the page is `width` ×
+/// `height` device pixels: that size, or smaller with the same proportions
+/// if it would take too much memory.
+fn background_size(width: u32, height: u32) -> (u32, u32) {
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels <= MAX_BACKGROUND_PIXELS {
+        return (width, height);
+    }
+    let shrink = (MAX_BACKGROUND_PIXELS as f64 / pixels as f64).sqrt();
+    (
+        ((f64::from(width) * shrink) as u32).max(1),
+        ((f64::from(height) * shrink) as u32).max(1),
+    )
+}
+
 /// Smallest and largest scale one drag of the corner handle gives, so
 /// strokes cannot shrink to nothing or grow without end by accident.
 const MIN_SCALE: f32 = 0.1;
@@ -785,7 +805,7 @@ mod imp {
             // only part of it.
             let obj = self.obj();
             let scale = obj.scale_factor();
-            let size = ((obj.width() * scale) as u32, (obj.height() * scale) as u32);
+            let size = background_size((obj.width() * scale) as u32, (obj.height() * scale) as u32);
             if size.0 == 0 || size.1 == 0 {
                 return;
             }
@@ -1645,6 +1665,15 @@ fn now_ms() -> u64 {
 mod tests {
     use super::*;
     use kritzel_core::{Color, Document, Layer, PageSize, Stroke};
+
+    #[test]
+    fn a_huge_pdf_background_is_rendered_smaller_in_the_same_proportions() {
+        assert_eq!(background_size(2380, 3368), (2380, 3368));
+        let (width, height) = background_size(9520, 13472);
+        assert!(u64::from(width) * u64::from(height) <= MAX_BACKGROUND_PIXELS);
+        let ratio = f64::from(width) / f64::from(height);
+        assert!((ratio - 9520.0 / 13472.0).abs() < 0.001);
+    }
 
     #[test]
     fn only_shown_content_above_covers_new_ink() {
