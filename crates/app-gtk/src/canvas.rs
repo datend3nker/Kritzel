@@ -267,6 +267,19 @@ mod imp {
         texture: Option<gdk::Texture>,
         /// While a selection or text box is dragged: it, drawn on its own.
         lifted: Option<Lifted>,
+        /// The stroke being written, drawn on its own small raster. Writing
+        /// changes this raster for every new point; changing the big one
+        /// would send all of it to the screen again each time, which is
+        /// slow on large pages.
+        live: Option<Live>,
+    }
+
+    /// The part of the stroke being written that is drawn so far, on a
+    /// see-through raster around it.
+    pub(super) struct Live {
+        pub(super) raster: Raster,
+        /// The raster as a texture; reset whenever it changes.
+        pub(super) texture: Option<gdk::Texture>,
     }
 
     /// What is dragged, drawn once into textures of its own at the place
@@ -710,6 +723,21 @@ mod imp {
                 }
             }
 
+            if let Some(live) = &mut state.live {
+                let ((left, top), (width, height)) = live.raster.page_area();
+                let (x, y) = self.widget_point((left, top));
+                let area = graphene::Rect::new(
+                    x as f32,
+                    y as f32,
+                    (f64::from(width) * zoom) as f32,
+                    (f64::from(height) * zoom) as f32,
+                );
+                let texture = live
+                    .texture
+                    .get_or_insert_with(|| texture_from(&live.raster));
+                snapshot.append_texture(texture, &area);
+            }
+
             // The text field and its bar are children of this widget, which
             // GTK draws only if the widget says so.
             if let Some(editor) = &state.editor {
@@ -895,6 +923,7 @@ mod imp {
                 raster.draw_layers(document.layers(), kept.chain(&state.current), &texts);
             }
             state.texture = None;
+            state.live = None;
             drop(guard);
             self.lift();
         }
@@ -1082,6 +1111,7 @@ mod imp {
             state.raster_zoom = zoom;
             state.raster = raster;
             state.texture = None;
+            state.live = None;
             drop(state);
             if changed {
                 self.redraw();
@@ -1448,6 +1478,18 @@ mod imp {
             self.add_point(sample);
 
             if let Some(stroke) = self.state.borrow_mut().current.take() {
+                // The finished stroke moves from its own raster onto the
+                // page's, which goes to the screen once.
+                {
+                    let mut state = self.state.borrow_mut();
+                    if state.live.take().is_some()
+                        && let Some(raster) = &mut state.raster
+                    {
+                        raster.draw_stroke(&stroke);
+                        state.texture = None;
+                    }
+                }
+                self.obj().queue_draw();
                 self.document()
                     .borrow_mut()
                     .add_stroke(self.page_index.get(), stroke);
@@ -2001,10 +2043,9 @@ mod imp {
                     return;
                 };
                 stroke.push(point);
-                match (&mut state.raster, stroke.brush) {
+                match (&state.raster, stroke.brush) {
                     (Some(raster), Brush::Pen | Brush::Fountain) if !state.current_covered => {
-                        raster.draw_stroke_end(stroke);
-                        state.texture = None;
+                        draw_live(&mut state.live, raster, stroke);
                         true
                     }
                     _ => false,
@@ -2024,6 +2065,57 @@ mod imp {
             }
         }
     }
+}
+
+/// How far around the stroke being written its raster reaches, in device
+/// pixels, so it does not have to grow with every point.
+const LIVE_ROOM: f32 = 400.0;
+
+/// Draws the newest piece of `stroke` onto `live`, which is made, or made
+/// larger by starting anew, when the stroke has left it. `raster` is the
+/// page's: the live raster never reaches beyond it.
+fn draw_live(live: &mut Option<imp::Live>, raster: &Raster, stroke: &kritzel_core::Stroke) {
+    let Some(point) = stroke.points.last() else {
+        return;
+    };
+    let padding = stroke.width * 3.0 + 1.0;
+    let contains = |live: &imp::Live| {
+        let ((left, top), (width, height)) = live.raster.page_area();
+        point.x - padding >= left
+            && point.y - padding >= top
+            && point.x + padding <= left + width
+            && point.y + padding <= top + height
+    };
+    if let Some(live) = live.as_mut().filter(|live| contains(live)) {
+        live.raster.draw_stroke_end(stroke);
+        live.texture = None;
+        return;
+    }
+    // Around the whole stroke so far, with room to grow, within the page's
+    // raster.
+    let Some(around) = kritzel_ink::bounds([stroke]) else {
+        return;
+    };
+    let ((page_left, page_top), (page_width, page_height)) = raster.page_area();
+    let scale = raster.scale();
+    let room = LIVE_ROOM / scale + padding;
+    let left = (around.min_x - room).max(page_left);
+    let top = (around.min_y - room).max(page_top);
+    let right = (around.max_x + room).min(page_left + page_width);
+    let bottom = (around.max_y + room).min(page_top + page_height);
+    *live = Raster::see_through(
+        ((right - left) * scale).ceil() as u32,
+        ((bottom - top) * scale).ceil() as u32,
+        scale,
+        (left, top),
+    )
+    .map(|mut raster| {
+        raster.draw_stroke(stroke);
+        imp::Live {
+            raster,
+            texture: None,
+        }
+    });
 }
 
 /// Whether a stroke or text box on a shown layer above `layer` lies on the
@@ -2201,6 +2293,41 @@ mod tests {
         assert!(u64::from(width) * u64::from(height) <= MAX_BACKGROUND_PIXELS);
         let ratio = f64::from(width) / f64::from(height);
         assert!((ratio - 9520.0 / 13472.0).abs() < 0.001);
+    }
+
+    fn dot(x: f32, y: f32) -> kritzel_core::StrokePoint {
+        kritzel_core::StrokePoint {
+            x,
+            y,
+            pressure: 1.0,
+            time_ms: 0,
+            tilt: None,
+        }
+    }
+
+    #[test]
+    fn the_stroke_being_written_is_drawn_on_a_small_raster_of_its_own() {
+        // A page raster of 2000 × 2000 points; the stroke starts in the middle.
+        let page = Raster::new(2000, 2000, 1.0).unwrap();
+        let mut stroke = Stroke::new(4.0, Color::BLACK);
+        stroke.push(dot(1000.0, 1000.0));
+        let mut live = None;
+        draw_live(&mut live, &page, &stroke);
+        let first = live.as_ref().expect("a raster for the first point");
+        let ((_, _), (width, height)) = first.raster.page_area();
+        assert!(width < 1500.0 && height < 1500.0, "{width} × {height}");
+
+        // A point within it only draws the new piece.
+        stroke.push(dot(1050.0, 1000.0));
+        draw_live(&mut live, &page, &stroke);
+        let ((left, top), _) = live.as_ref().unwrap().raster.page_area();
+        assert!(left < 1000.0 && top < 1000.0);
+
+        // One far outside makes a larger raster that holds the whole stroke.
+        stroke.push(dot(1700.0, 1000.0));
+        draw_live(&mut live, &page, &stroke);
+        let ((left, _), (width, _)) = live.as_ref().unwrap().raster.page_area();
+        assert!(left <= 1000.0 && left + width >= 1700.0);
     }
 
     #[test]
