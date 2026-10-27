@@ -210,6 +210,14 @@ impl Raster {
                 image.width / pixmap.width() as f32,
                 image.height / pixmap.height() as f32,
             )
+            .post_concat(Transform::from_row(
+                1.0,
+                0.0,
+                image.skew,
+                1.0,
+                -image.skew * image.height / 2.0,
+                0.0,
+            ))
             .post_translate(image.x, image.y)
             .post_rotate_at(image.angle.to_degrees(), image.center().0, image.center().1)
             .post_concat(self.transform());
@@ -583,6 +591,7 @@ mod tests {
             width: 10.0,
             height: 10.0,
             angle: 0.0,
+            skew: 0.0,
             png: red.encode_png().unwrap().into(),
         };
         let mut raster = Raster::new(20, 20, 1.0).unwrap();

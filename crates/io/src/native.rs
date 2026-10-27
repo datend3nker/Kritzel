@@ -175,6 +175,9 @@ pub(crate) struct FileImage {
     /// upright.
     #[serde(default)]
     angle: f32,
+    /// Missing in files from before pictures could be sheared.
+    #[serde(default)]
+    skew: f32,
     /// The PNG file.
     #[serde(with = "serde_bytes")]
     png: Vec<u8>,
@@ -187,6 +190,7 @@ pub(crate) fn image_to_file(image: &ImageBox) -> FileImage {
         width: image.width,
         height: image.height,
         angle: image.angle,
+        skew: image.skew,
         png: image.png.to_vec(),
     }
 }
@@ -200,6 +204,7 @@ pub(crate) fn image_from_file(file: FileImage) -> Option<ImageBox> {
         width: file.width,
         height: file.height,
         angle: file.angle,
+        skew: file.skew,
         png: file.png.into(),
     };
     image.is_valid().then_some(image)
@@ -737,6 +742,7 @@ mod tests {
                 width: 120.0,
                 height: 80.0,
                 angle: 0.4,
+                skew: 0.25,
                 png: vec![0x89, b'P', b'N', b'G', 0, 255].into(),
             },
         );

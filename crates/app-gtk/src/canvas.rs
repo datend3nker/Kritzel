@@ -328,6 +328,8 @@ mod imp {
         Stretch,
         /// Turns the picture about its middle.
         Turn,
+        /// Shears the picture sideways by the middle of its lower side.
+        Shear,
     }
 
     /// The one selected picture, held by one of its handles.
@@ -345,7 +347,8 @@ mod imp {
 
     impl ImageEdit {
         /// Follows the pen to `point`.
-        pub(super) fn follow(&mut self, point: (f32, f32)) {
+        /// With `keep_shape` the picture keeps its proportions when stretched.
+        pub(super) fn follow(&mut self, point: (f32, f32), keep_shape: bool) {
             let before = &self.before;
             match self.handle {
                 ImageHandle::Move => {
@@ -354,15 +357,27 @@ mod imp {
                 }
                 ImageHandle::Stretch => {
                     // The upper left corner stays; the lower right corner
-                    // follows the pen along the picture's own sides.
+                    // follows the pen along the picture's own sides. Its
+                    // distance from the upper left one is the width plus
+                    // the shear over the height, and the height.
                     let (sin, cos) = before.angle.sin_cos();
                     let [corner, ..] = before.corners();
                     let (dx, dy) = (point.0 - corner.0, point.1 - corner.1);
-                    let width = (dx * cos + dy * sin).clamp(MIN_IMAGE_SIDE, MAX_IMAGE_SIDE);
-                    let height = (-dx * sin + dy * cos).clamp(MIN_IMAGE_SIDE, MAX_IMAGE_SIDE);
+                    let (along, down) = (dx * cos + dy * sin, -dx * sin + dy * cos);
+                    let mut height = down;
+                    let mut width = along - before.skew * down;
+                    if keep_shape {
+                        let scale = (width * before.width + height * before.height)
+                            / (before.width.powi(2) + before.height.powi(2));
+                        (width, height) = (scale * before.width, scale * before.height);
+                    }
+                    let width = width.clamp(MIN_IMAGE_SIDE, MAX_IMAGE_SIDE);
+                    let height = height.clamp(MIN_IMAGE_SIDE, MAX_IMAGE_SIDE);
+                    // The upper left corner lies this far from the middle.
+                    let (left, top) = (-width / 2.0 - before.skew * height / 2.0, -height / 2.0);
                     let center = (
-                        corner.0 + (width * cos - height * sin) / 2.0,
-                        corner.1 + (width * sin + height * cos) / 2.0,
+                        corner.0 - (left * cos - top * sin),
+                        corner.1 - (left * sin + top * cos),
                     );
                     self.now = kritzel_core::ImageBox {
                         x: center.0 - width / 2.0,
@@ -371,6 +386,16 @@ mod imp {
                         height,
                         ..before.clone()
                     };
+                }
+                ImageHandle::Shear => {
+                    // The lower side's middle follows the pen along the
+                    // picture's width.
+                    let (sin, cos) = before.angle.sin_cos();
+                    let along = (point.0 - self.start.0) * cos + (point.1 - self.start.1) * sin;
+                    self.now.skew = (before.skew + 2.0 * along / before.height).clamp(
+                        -kritzel_core::ImageBox::MAX_SKEW,
+                        kritzel_core::ImageBox::MAX_SKEW,
+                    );
                 }
                 ImageHandle::Turn => {
                     let (cx, cy) = before.center();
@@ -693,10 +718,18 @@ mod imp {
                     }
                     let _ = cr.fill_preserve();
                     cr.set_source_rgb(1.0, 1.0, 1.0);
-                    if handle == ImageHandle::Turn {
+                    match handle {
                         // An open circle inside says "turn".
-                        cr.new_sub_path();
-                        cr.arc(x, y, HANDLE_RADIUS * 0.5, 0.5, std::f64::consts::TAU - 0.5);
+                        ImageHandle::Turn => {
+                            cr.new_sub_path();
+                            cr.arc(x, y, HANDLE_RADIUS * 0.5, 0.5, std::f64::consts::TAU - 0.5);
+                        }
+                        // A dash says "slide sideways".
+                        ImageHandle::Shear => {
+                            cr.move_to(x - HANDLE_RADIUS * 0.5, y);
+                            cr.line_to(x + HANDLE_RADIUS * 0.5, y);
+                        }
+                        _ => {}
                     }
                     let _ = cr.stroke();
                     let (red, green, blue) = SELECTION_COLOR;
@@ -1108,7 +1141,7 @@ mod imp {
         /// the middle of its top side, the one that stretches it at the
         /// lower right corner and the one that turns it at the upper right
         /// corner.
-        fn image_handles(&self, image: &kritzel_core::ImageBox) -> [(ImageHandle, (f64, f64)); 3] {
+        fn image_handles(&self, image: &kritzel_core::ImageBox) -> [(ImageHandle, (f64, f64)); 4] {
             let corners = image.corners().map(|corner| self.widget_point(corner));
             let center = self.widget_point(image.center());
             let top_middle = (
@@ -1127,6 +1160,17 @@ mod imp {
                 (
                     ImageHandle::Turn,
                     away_from(center, corners[1], SELECTION_PADDING + HANDLE_GAP / 2.0),
+                ),
+                (
+                    ImageHandle::Shear,
+                    away_from(
+                        center,
+                        (
+                            (corners[2].0 + corners[3].0) / 2.0,
+                            (corners[2].1 + corners[3].1) / 2.0,
+                        ),
+                        SELECTION_PADDING + HANDLE_GAP / 2.0,
+                    ),
                 ),
             ]
         }
@@ -1230,7 +1274,7 @@ mod imp {
                     return;
                 }
                 if let Some(edit) = &mut state.image_edit {
-                    edit.follow(point);
+                    edit.follow(point, sample.shift);
                     drop(state);
                     self.lift();
                     self.obj().queue_draw();
@@ -1870,6 +1914,7 @@ mod tests {
             width: 100.0,
             height: 50.0,
             angle: 0.0,
+            skew: 0.0,
             png: vec![1].into(),
         }
     }
@@ -1887,14 +1932,14 @@ mod tests {
     #[test]
     fn a_picture_follows_the_pen_when_moved() {
         let mut edit = edit(imp::ImageHandle::Move, (10.0, 10.0));
-        edit.follow((30.0, 5.0));
+        edit.follow((30.0, 5.0), false);
         assert_eq!((edit.now.x, edit.now.y), (20.0, -5.0));
     }
 
     #[test]
     fn a_picture_is_stretched_freely_from_its_upper_left_corner() {
         let mut edit = edit(imp::ImageHandle::Stretch, (100.0, 50.0));
-        edit.follow((200.0, 80.0));
+        edit.follow((200.0, 80.0), false);
         let image = &edit.now;
         assert_eq!((image.x, image.y), (0.0, 0.0));
         assert_eq!((image.width, image.height), (200.0, 80.0));
@@ -1906,7 +1951,7 @@ mod tests {
         let mut edit = edit(imp::ImageHandle::Stretch, (0.0, 0.0));
         edit.before.angle = std::f32::consts::FRAC_PI_2;
         let [corner, ..] = edit.before.corners();
-        edit.follow((corner.0 - 30.0, corner.1 + 120.0));
+        edit.follow((corner.0 - 30.0, corner.1 + 120.0), false);
         assert!((edit.now.width - 120.0).abs() < 1e-3);
         assert!((edit.now.height - 30.0).abs() < 1e-3);
         // The corner that was fixed is still where it was.
@@ -1915,16 +1960,52 @@ mod tests {
     }
 
     #[test]
+    fn shift_keeps_the_proportions_of_a_stretched_picture() {
+        let mut edit = edit(imp::ImageHandle::Stretch, (100.0, 50.0));
+        // The pen lies far from the diagonal; the picture stays 2 : 1.
+        edit.follow((300.0, 100.0), true);
+        let image = &edit.now;
+        assert!((image.width / image.height - 2.0).abs() < 1e-4);
+        assert_eq!((image.x, image.y), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_sheared_picture_keeps_its_upper_left_corner_when_stretched() {
+        let mut edit = edit(imp::ImageHandle::Stretch, (0.0, 0.0));
+        edit.before.skew = 0.5;
+        edit.before.angle = 0.3;
+        let [corner, ..] = edit.before.corners();
+        edit.follow((corner.0 + 150.0, corner.1 + 90.0), false);
+        let [moved, ..] = edit.now.corners();
+        assert!((moved.0 - corner.0).abs() < 1e-3 && (moved.1 - corner.1).abs() < 1e-3);
+        assert_eq!(edit.now.skew, 0.5);
+    }
+
+    #[test]
+    fn the_shear_handle_slides_the_lower_side_sideways() {
+        // The lower side's middle moves 25 points right: over half the
+        // height of 50, that is a shear of 1.
+        let mut edit = edit(imp::ImageHandle::Shear, (50.0, 50.0));
+        edit.follow((75.0, 50.0), false);
+        assert!((edit.now.skew - 1.0).abs() < 1e-6);
+        let [_, _, bottom_right, bottom_left] = edit.now.corners();
+        assert!((bottom_right.0 - 125.0).abs() < 1e-4 && (bottom_left.0 - 25.0).abs() < 1e-4);
+    }
+
+    #[test]
     fn a_picture_turns_about_its_middle_and_snaps_to_steps() {
         // From the right of the middle (50, 25) to below it: a quarter turn.
         let mut edit = edit(imp::ImageHandle::Turn, (100.0, 25.0));
-        edit.follow((51.0, 75.0));
+        edit.follow((51.0, 75.0), false);
         assert!((edit.now.angle - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         // 20 degrees is not near a step of 15 and stays as it is.
-        edit.follow((
-            50.0 + 50.0 * 20f32.to_radians().cos(),
-            25.0 + 50.0 * 20f32.to_radians().sin(),
-        ));
+        edit.follow(
+            (
+                50.0 + 50.0 * 20f32.to_radians().cos(),
+                25.0 + 50.0 * 20f32.to_radians().sin(),
+            ),
+            false,
+        );
         assert!((edit.now.angle - 20f32.to_radians()).abs() < 1e-4);
     }
 

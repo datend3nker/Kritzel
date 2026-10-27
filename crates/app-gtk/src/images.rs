@@ -179,6 +179,7 @@ fn insert_texture(
         width,
         height,
         angle: 0.0,
+        skew: 0.0,
         png: png.to_vec().into(),
     };
     if !image.is_valid() {

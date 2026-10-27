@@ -116,9 +116,11 @@ The page takes up as much space as possible. Around it:
   them with the square one (keeping proportions) and deletes them. A
   picture selected alone has its own frame that turns with it: the round
   handle above it moves it, the square one at the lower right corner
-  stretches it freely along its own sides, and the round one with an open
-  circle at the upper right corner turns it about its middle, snapping to
-  steps of 15 degrees. Pictures lie below the ink. Notebooks keep
+  stretches it freely along its own sides (with Shift it keeps its
+  proportions), the round one with an open circle at the upper right
+  corner turns it about its middle, snapping to steps of 15 degrees, and
+  the round one with a dash below its lower side shears it sideways.
+  Pictures lie below the ink. Notebooks keep
   them as PNG; they appear in PDF exports but not in Rnote files.
 - **Page sidebar:** thumbnails of all pages. Clicking one scrolls there; new
   pages are added at the end or after the current page.

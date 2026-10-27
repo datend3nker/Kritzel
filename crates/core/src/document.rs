@@ -95,6 +95,10 @@ pub struct ImageBox {
     /// How far the picture is turned about its middle, in radians;
     /// positive turns clockwise on the page.
     pub angle: f32,
+    /// How much the picture is sheared sideways before it is turned: a
+    /// point moves right by `skew` points per point it lies below the
+    /// middle. 0 for none.
+    pub skew: f32,
     /// The PNG file. Shared, since undo keeps copies of the box.
     pub png: std::sync::Arc<[u8]>,
 }
@@ -121,14 +125,27 @@ impl ImageBox {
             (half_w, half_h),
             (-half_w, half_h),
         ]
+        .map(|(dx, dy)| (dx + self.skew * dy, dy))
         .map(|(dx, dy)| (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos))
     }
 
-    /// Whether the place, size and angle are finite and the size positive.
+    /// The largest shear a picture may have, in either direction.
+    pub const MAX_SKEW: f32 = 4.0;
+
+    /// Whether the place, size, angle and shear are finite and the size
+    /// positive.
     pub fn is_valid(&self) -> bool {
-        [self.x, self.y, self.width, self.height, self.angle]
-            .iter()
-            .all(|value| value.is_finite())
+        [
+            self.x,
+            self.y,
+            self.width,
+            self.height,
+            self.angle,
+            self.skew,
+        ]
+        .iter()
+        .all(|value| value.is_finite())
+            && self.skew.abs() <= Self::MAX_SKEW
             && self.width > 0.0
             && self.height > 0.0
             && !self.png.is_empty()
@@ -1292,9 +1309,16 @@ fn is_finite_stroke(stroke: &Stroke) -> bool {
 
 /// Whether the place and size of `image` are finite.
 fn is_finite_image(image: &ImageBox) -> bool {
-    [image.x, image.y, image.width, image.height, image.angle]
-        .iter()
-        .all(|value| value.is_finite())
+    [
+        image.x,
+        image.y,
+        image.width,
+        image.height,
+        image.angle,
+        image.skew,
+    ]
+    .iter()
+    .all(|value| value.is_finite())
 }
 
 /// Whether the place and width of `text` are finite.
@@ -1998,6 +2022,7 @@ mod tests {
             width: 100.0,
             height: 50.0,
             angle: 0.0,
+            skew: 0.0,
             png: vec![1, 2, 3].into(),
         }
     }

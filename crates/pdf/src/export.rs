@@ -137,7 +137,16 @@ fn draw_image(surface: &mut Surface, image: &ImageBox) {
         center_y,
     ));
     surface.push_transform(&Transform::from_translate(image.x, image.y));
+    surface.push_transform(&Transform::from_row(
+        1.0,
+        0.0,
+        image.skew,
+        1.0,
+        -image.skew * image.height / 2.0,
+        0.0,
+    ));
     surface.draw_image(picture, size);
+    surface.pop();
     surface.pop();
     surface.pop();
 }
@@ -409,6 +418,7 @@ mod tests {
                 width: 40.0,
                 height: 30.0,
                 angle: 0.0,
+                skew: 0.0,
                 png: green.encode_png().unwrap().into(),
             },
         );
