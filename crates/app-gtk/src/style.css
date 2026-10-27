@@ -50,6 +50,7 @@
   outline: 2px solid @accent_color;
   outline-offset: 2px;
   border-radius: 12px;
+}
 
 /* The text field of a text box sits right on the page. It is transparent
    and black like the page's text; a dashed frame shows the box. */
