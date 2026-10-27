@@ -205,12 +205,66 @@ pub struct Page {
     pub endless: bool,
     /// Bookmarked pages are listed for quick access.
     pub bookmarked: bool,
+    /// Tags to find the page by, see [`clean_tags`].
+    pub tags: Vec<String>,
+    /// Names the page for links, and stays when the page is moved or its
+    /// notebook renamed. Random, so it is also unique across notebooks;
+    /// see [`new_page_id`].
+    pub id: u64,
+}
+
+/// A new random page id, never 0. Not secret, only unlikely to repeat: it
+/// mixes the random keys of the standard library's hasher, the time and a
+/// counter.
+pub fn new_page_id() -> u64 {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_nanos());
+    hasher.write_u128(nanos);
+    hasher.finish().max(1)
+}
+
+/// Most tags a page may have, and the longest tag in characters.
+pub const MAX_TAGS: usize = 16;
+pub const MAX_TAG_LENGTH: usize = 40;
+
+/// `tags` as a page keeps them: without a leading `#`, spaces inside turned
+/// into `-`, empty ones and repeats (ignoring case) dropped, too long ones
+/// shortened and no more than [`MAX_TAGS`].
+pub fn clean_tags<S: AsRef<str>>(tags: impl IntoIterator<Item = S>) -> Vec<String> {
+    let mut cleaned: Vec<String> = Vec::new();
+    for tag in tags {
+        let words: Vec<&str> = tag
+            .as_ref()
+            .trim()
+            .trim_start_matches('#')
+            .split_whitespace()
+            .collect();
+        let tag: String = words.join("-").chars().take(MAX_TAG_LENGTH).collect();
+        let repeated = cleaned
+            .iter()
+            .any(|kept| kept.to_lowercase() == tag.to_lowercase());
+        if !tag.is_empty() && !repeated && cleaned.len() < MAX_TAGS {
+            cleaned.push(tag);
+        }
+    }
+    cleaned
 }
 
 impl Page {
     /// Creates an empty page of blank paper.
     pub fn new(size: PageSize) -> Self {
         Self {
+            tags: Vec::new(),
+            id: new_page_id(),
             origin: (0.0, 0.0),
             size,
             paper: Paper::Blank,
@@ -273,7 +327,13 @@ pub enum Change {
         size: PageSize,
         paper: Paper,
         endless: bool,
+        /// The new page's id, see `Page::id`. Part of the change, so
+        /// undoing and redoing give the page the same id.
+        id: u64,
     },
+    /// A page was inserted at `index`, with everything on it: from a
+    /// template, for example.
+    InsertPage { index: usize, page: Page },
     /// The page at `index` was removed, with everything on it.
     RemovePage { index: usize, page: Page },
     /// A stroke was added on top of `page`.
@@ -323,6 +383,12 @@ pub enum Change {
         page: usize,
         index: usize,
         text: TextBox,
+    },
+    /// The tags of `page` changed from `before` to `after`.
+    SetTags {
+        page: usize,
+        before: Vec<String>,
+        after: Vec<String>,
     },
     /// A picture was added at the end of `page`'s pictures.
     AddImage { page: usize, image: ImageBox },
@@ -592,8 +658,46 @@ impl Document {
             size,
             paper,
             endless,
+            id: new_page_id(),
         });
         self.pages.len() - 1
+    }
+
+    /// Inserts a copy of `template` as a page at `index` (at the end if
+    /// that is past it) and returns its index. The copy gets an id of its
+    /// own and no bookmark; everything else stays, so a template can hold
+    /// paper, text and pictures.
+    pub fn insert_page_from(&mut self, index: usize, template: &Page) -> usize {
+        let index = index.min(self.pages.len());
+        let page = Page {
+            id: new_page_id(),
+            bookmarked: false,
+            ..template.clone()
+        };
+        self.record(Change::InsertPage { index, page });
+        index
+    }
+
+    /// Replaces the tags of the page at `page` by `tags`, cleaned as
+    /// [`clean_tags`] says, as one change. Does nothing if they are the
+    /// same.
+    ///
+    /// Panics if there is no such page.
+    pub fn set_tags<S: AsRef<str>>(&mut self, page: usize, tags: impl IntoIterator<Item = S>) {
+        let after = clean_tags(tags);
+        let before = self.pages[page].tags.clone();
+        if before != after {
+            self.record(Change::SetTags {
+                page,
+                before,
+                after,
+            });
+        }
+    }
+
+    /// The index of the page with `id`, if this document has it.
+    pub fn page_by_id(&self, id: u64) -> Option<usize> {
+        self.pages.iter().position(|page| page.id == id)
     }
 
     /// Removes the page at `index` with everything on it. Returns `false`,
@@ -892,6 +996,31 @@ impl Document {
         let image_count = |index: usize| page(index).map_or(0, |page| page.images.len());
         match change {
             Change::AddPage { size, .. } => size.is_valid(),
+            Change::SetTags {
+                page: index,
+                before,
+                after,
+            } => {
+                *index < page_count
+                    && *before == self.pages[*index].tags
+                    && *after == clean_tags(after)
+            }
+            Change::InsertPage { index, page } => {
+                *index <= page_count
+                    && page.size.is_valid()
+                    && page.origin.0.is_finite()
+                    && page.origin.1.is_finite()
+                    && page
+                        .background
+                        .is_none_or(|background| background.pdf < self.pdfs.len())
+                    && page
+                        .strokes
+                        .iter()
+                        .all(|stroke| stroke.layer < self.layers.len())
+                    && page.texts.iter().all(|text| text.layer < self.layers.len())
+                    && page.images.iter().all(ImageBox::is_valid)
+                    && page.tags == clean_tags(&page.tags)
+            }
             Change::RemovePage { index, page } => {
                 *index < page_count
                     && page_count > 1
@@ -1029,12 +1158,22 @@ impl Document {
                 size,
                 paper,
                 endless,
+                id,
             } => {
                 let mut page = Page::new(*size);
                 page.paper = *paper;
                 page.endless = *endless;
+                page.id = *id;
                 self.pages.push(page);
                 Changed::PageAdded(self.pages.len() - 1)
+            }
+            Change::InsertPage { index, page } => {
+                self.pages.insert(*index, page.clone());
+                Changed::PageAdded(*index)
+            }
+            Change::SetTags { page, after, .. } => {
+                self.pages[*page].tags = after.clone();
+                Changed::Page(*page)
             }
             Change::RemovePage { index, .. } => {
                 self.pages.remove(*index);
@@ -1148,6 +1287,14 @@ impl Document {
             Change::AddPage { .. } => {
                 self.pages.pop();
                 Changed::PageRemoved(self.pages.len())
+            }
+            Change::InsertPage { index, .. } => {
+                self.pages.remove(*index);
+                Changed::PageRemoved(*index)
+            }
+            Change::SetTags { page, before, .. } => {
+                self.pages[*page].tags = before.clone();
+                Changed::Page(*page)
             }
             Change::RemovePage { index, page } => {
                 self.pages.insert(*index, page.clone());
@@ -1357,7 +1504,8 @@ mod tests {
 
     #[test]
     fn replaying_steps_rebuilds_document_and_history() {
-        let mut original = Document::new(PageSize::A4);
+        let start = Document::new(PageSize::A4);
+        let mut original = start.clone();
         original.record_steps();
         original.add_stroke(0, stroke_down_to(100.0));
         original.add_page();
@@ -1380,7 +1528,7 @@ mod tests {
         original.redo();
         original.remove_items(1, &[0], &[], &[]);
 
-        let mut copy = Document::new(PageSize::A4);
+        let mut copy = start;
         for step in original.take_steps() {
             copy.replay(step).unwrap();
         }
@@ -1393,7 +1541,8 @@ mod tests {
 
     #[test]
     fn steps_that_do_not_fit_change_nothing() {
-        let mut document = Document::new(PageSize::A4);
+        let start = Document::new(PageSize::A4);
+        let mut document = start.clone();
         let stroke = stroke_down_to(100.0);
         let bad = [
             Step::Change(Change::AddStroke {
@@ -1428,6 +1577,7 @@ mod tests {
                 },
                 paper: Paper::Blank,
                 endless: false,
+                id: 1,
             }),
             Step::Undo,
             Step::Redo,
@@ -1435,7 +1585,7 @@ mod tests {
         for step in bad {
             assert_eq!(document.replay(step), Err(StepDoesNotFit));
         }
-        assert_eq!(document, Document::new(PageSize::A4));
+        assert_eq!(document, start);
     }
 
     #[test]
@@ -2089,6 +2239,61 @@ mod tests {
         let scaled = doubled.image(&image);
         assert_eq!(scaled.angle, image.angle);
         assert_eq!(scaled.center(), (120.0, 90.0));
+    }
+
+    #[test]
+    fn tags_are_cleaned() {
+        let cleaned = clean_tags(["  #Math ", "math", "linear algebra", "", "#", "Physics"]);
+        assert_eq!(cleaned, ["Math", "linear-algebra", "Physics"]);
+        let many: Vec<String> = (0..40).map(|number| format!("tag{number}")).collect();
+        assert_eq!(clean_tags(&many).len(), MAX_TAGS);
+        let long = "x".repeat(100);
+        assert_eq!(clean_tags([long])[0].chars().count(), MAX_TAG_LENGTH);
+    }
+
+    #[test]
+    fn tags_can_be_set_and_undone() {
+        let mut document = Document::new(PageSize::A4);
+        document.set_tags(0, ["#a", "b"]);
+        assert_eq!(document.pages()[0].tags, ["a", "b"]);
+        // The same tags again are no change.
+        document.set_tags(0, ["a", "b"]);
+        document.undo();
+        assert!(document.pages()[0].tags.is_empty());
+        assert!(!document.can_undo());
+        document.redo();
+        assert_eq!(document.pages()[0].tags, ["a", "b"]);
+    }
+
+    #[test]
+    fn pages_keep_their_ids_through_undo_and_redo() {
+        let mut document = Document::new(PageSize::A4);
+        let first = document.pages()[0].id;
+        let added = document.add_page();
+        let id = document.pages()[added].id;
+        assert_ne!(first, id);
+        assert_eq!(document.page_by_id(id), Some(added));
+        document.undo();
+        assert_eq!(document.page_by_id(id), None);
+        document.redo();
+        assert_eq!(document.page_by_id(id), Some(added));
+    }
+
+    #[test]
+    fn a_page_from_a_template_gets_its_own_id_and_the_templates_content() {
+        let mut template = Page::new(PageSize::A4);
+        template.paper = Paper::Lined;
+        template.bookmarked = true;
+        template.tags = vec!["weekly".to_owned()];
+        let mut document = Document::new(PageSize::A4);
+        let index = document.insert_page_from(0, &template);
+        let page = &document.pages()[index];
+        assert_eq!(page.paper, Paper::Lined);
+        assert_eq!(page.tags, ["weekly"]);
+        assert!(!page.bookmarked);
+        assert_ne!(page.id, template.id);
+        document.undo();
+        assert_eq!(document.pages().len(), 1);
     }
 
     #[test]

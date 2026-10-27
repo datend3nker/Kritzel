@@ -24,7 +24,7 @@ use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 
-use kritzel_core::{Change, Document, PageSize, Step, Transform};
+use kritzel_core::{Change, Document, PageSize, Step, Transform, new_page_id};
 use serde::{Deserialize, Serialize};
 
 use crate::native::{
@@ -235,6 +235,19 @@ enum FileStep {
         height: f32,
         paper: native::FilePaper,
         endless: bool,
+        /// Missing in journals from before page ids; those pages get a
+        /// new id.
+        #[serde(default)]
+        id: u64,
+    },
+    InsertPage {
+        index: u32,
+        page: FilePage,
+    },
+    SetTags {
+        page: u32,
+        before: Vec<String>,
+        after: Vec<String>,
     },
     RemovePage {
         index: u32,
@@ -335,11 +348,26 @@ fn step_to_file(step: &Step) -> FileStep {
             size,
             paper,
             endless,
+            id,
         } => FileStep::AddPage {
             width: size.width,
             height: size.height,
             paper: native::paper_to_file(*paper),
             endless: *endless,
+            id: *id,
+        },
+        Change::InsertPage { index: at, page } => FileStep::InsertPage {
+            index: index(at),
+            page: page_to_file(page),
+        },
+        Change::SetTags {
+            page,
+            before,
+            after,
+        } => FileStep::SetTags {
+            page: index(page),
+            before: before.clone(),
+            after: after.clone(),
         },
         Change::RemovePage { index: at, page } => FileStep::RemovePage {
             index: index(at),
@@ -494,6 +522,7 @@ fn step_from_file(file: FileStep) -> Option<Step> {
             height,
             paper,
             endless,
+            id,
         } => {
             let size = PageSize { width, height };
             if !size.is_valid() {
@@ -503,8 +532,22 @@ fn step_from_file(file: FileStep) -> Option<Step> {
                 size,
                 paper: native::paper_from_file(paper),
                 endless,
+                id: if id == 0 { new_page_id() } else { id },
             }
         }
+        FileStep::InsertPage { index: at, page } => Change::InsertPage {
+            index: index(at),
+            page: page_from_file(page)?,
+        },
+        FileStep::SetTags {
+            page,
+            before,
+            after,
+        } => Change::SetTags {
+            page: index(page),
+            before,
+            after,
+        },
         FileStep::RemovePage { index: at, page } => Change::RemovePage {
             index: index(at),
             page: page_from_file(page)?,
@@ -702,6 +745,10 @@ mod tests {
                 ..text.clone()
             },
         );
+        document.set_tags(0, ["journal"]);
+        document.add_page();
+        let template = document.pages()[0].clone();
+        document.insert_page_from(1, &template);
         document.move_items(0, &[0], &[], &[index], 0.0, 3.0);
         document.scale_items(
             0,
