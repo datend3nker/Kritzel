@@ -211,6 +211,7 @@ impl Raster {
                 image.height / pixmap.height() as f32,
             )
             .post_translate(image.x, image.y)
+            .post_rotate_at(image.angle.to_degrees(), image.center().0, image.center().1)
             .post_concat(self.transform());
             self.pixmap
                 .draw_pixmap(0, 0, pixmap.as_ref().as_ref(), &paint, transform, None);
@@ -581,6 +582,7 @@ mod tests {
             y: 5.0,
             width: 10.0,
             height: 10.0,
+            angle: 0.0,
             png: red.encode_png().unwrap().into(),
         };
         let mut raster = Raster::new(20, 20, 1.0).unwrap();

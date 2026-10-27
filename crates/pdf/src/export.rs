@@ -130,8 +130,15 @@ fn draw_image(surface: &mut Surface, image: &ImageBox) {
     let Some(size) = Size::from_wh(image.width, image.height) else {
         return;
     };
+    let (center_x, center_y) = image.center();
+    surface.push_transform(&Transform::from_rotate_at(
+        image.angle.to_degrees(),
+        center_x,
+        center_y,
+    ));
     surface.push_transform(&Transform::from_translate(image.x, image.y));
     surface.draw_image(picture, size);
+    surface.pop();
     surface.pop();
 }
 
@@ -401,6 +408,7 @@ mod tests {
                 y: 10.0,
                 width: 40.0,
                 height: 30.0,
+                angle: 0.0,
                 png: green.encode_png().unwrap().into(),
             },
         );

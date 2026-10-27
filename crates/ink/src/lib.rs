@@ -487,11 +487,16 @@ pub fn content_bounds<'a>(
     images: impl IntoIterator<Item = &'a ImageBox>,
     texts: impl IntoIterator<Item = (&'a TextBox, f32)>,
 ) -> Option<Bounds> {
-    let images = images.into_iter().map(|image| Bounds {
-        min_x: image.x,
-        min_y: image.y,
-        max_x: image.x + image.width,
-        max_y: image.y + image.height,
+    let images = images.into_iter().map(|image| {
+        let corners = image.corners();
+        let xs = corners.map(|corner| corner.0);
+        let ys = corners.map(|corner| corner.1);
+        Bounds {
+            min_x: xs.into_iter().fold(f32::MAX, f32::min),
+            min_y: ys.into_iter().fold(f32::MAX, f32::min),
+            max_x: xs.into_iter().fold(f32::MIN, f32::max),
+            max_y: ys.into_iter().fold(f32::MIN, f32::max),
+        }
     });
     let texts = texts.into_iter().map(|(text, height)| Bounds {
         min_x: text.x,

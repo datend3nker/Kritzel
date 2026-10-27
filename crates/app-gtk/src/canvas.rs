@@ -1601,13 +1601,9 @@ fn text_height(text: &kritzel_core::TextBox) -> f32 {
 }
 
 /// The rectangle the text box covers, in points on the page.
+/// The smallest upright rectangle around the picture as it is turned.
 fn image_bounds(image: &kritzel_core::ImageBox) -> kritzel_ink::Bounds {
-    kritzel_ink::Bounds {
-        min_x: image.x,
-        min_y: image.y,
-        max_x: image.x + image.width,
-        max_y: image.y + image.height,
-    }
+    kritzel_ink::content_bounds([], [image], []).expect("a picture has corners")
 }
 
 fn text_bounds(text: &kritzel_core::TextBox) -> kritzel_ink::Bounds {

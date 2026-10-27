@@ -171,6 +171,10 @@ pub(crate) struct FileImage {
     y: f32,
     width: f32,
     height: f32,
+    /// Missing in files from before pictures could be turned; those are
+    /// upright.
+    #[serde(default)]
+    angle: f32,
     /// The PNG file.
     #[serde(with = "serde_bytes")]
     png: Vec<u8>,
@@ -182,6 +186,7 @@ pub(crate) fn image_to_file(image: &ImageBox) -> FileImage {
         y: image.y,
         width: image.width,
         height: image.height,
+        angle: image.angle,
         png: image.png.to_vec(),
     }
 }
@@ -194,6 +199,7 @@ pub(crate) fn image_from_file(file: FileImage) -> Option<ImageBox> {
         y: file.y,
         width: file.width,
         height: file.height,
+        angle: file.angle,
         png: file.png.into(),
     };
     image.is_valid().then_some(image)
@@ -730,6 +736,7 @@ mod tests {
                 y: 6.0,
                 width: 120.0,
                 height: 80.0,
+                angle: 0.4,
                 png: vec![0x89, b'P', b'N', b'G', 0, 255].into(),
             },
         );

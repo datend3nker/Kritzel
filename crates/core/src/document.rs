@@ -92,6 +92,9 @@ pub struct ImageBox {
     /// to the app.
     pub width: f32,
     pub height: f32,
+    /// How far the picture is turned about its middle, in radians;
+    /// positive turns clockwise on the page.
+    pub angle: f32,
     /// The PNG file. Shared, since undo keeps copies of the box.
     pub png: std::sync::Arc<[u8]>,
 }
@@ -101,9 +104,29 @@ impl ImageBox {
     /// are not loaded, so the app keeps pictures within it.
     pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 
-    /// Whether the place and size are finite and the size positive.
+    /// The middle of the picture, which it turns about.
+    pub fn center(&self) -> (f32, f32) {
+        (self.x + self.width / 2.0, self.y + self.height / 2.0)
+    }
+
+    /// The corners as they lie on the page, turned: top left, top right,
+    /// bottom right, bottom left.
+    pub fn corners(&self) -> [(f32, f32); 4] {
+        let (cx, cy) = self.center();
+        let (half_w, half_h) = (self.width / 2.0, self.height / 2.0);
+        let (sin, cos) = self.angle.sin_cos();
+        [
+            (-half_w, -half_h),
+            (half_w, -half_h),
+            (half_w, half_h),
+            (-half_w, half_h),
+        ]
+        .map(|(dx, dy)| (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos))
+    }
+
+    /// Whether the place, size and angle are finite and the size positive.
     pub fn is_valid(&self) -> bool {
-        [self.x, self.y, self.width, self.height]
+        [self.x, self.y, self.width, self.height, self.angle]
             .iter()
             .all(|value| value.is_finite())
             && self.width > 0.0
@@ -1269,7 +1292,7 @@ fn is_finite_stroke(stroke: &Stroke) -> bool {
 
 /// Whether the place and size of `image` are finite.
 fn is_finite_image(image: &ImageBox) -> bool {
-    [image.x, image.y, image.width, image.height]
+    [image.x, image.y, image.width, image.height, image.angle]
         .iter()
         .all(|value| value.is_finite())
 }
@@ -1974,6 +1997,7 @@ mod tests {
             y: 20.0,
             width: 100.0,
             height: 50.0,
+            angle: 0.0,
             png: vec![1, 2, 3].into(),
         }
     }
@@ -2020,6 +2044,26 @@ mod tests {
         document.undo();
         document.undo();
         assert_eq!(document.pages()[0].images[0], image_box(10.0));
+    }
+
+    #[test]
+    fn a_turned_image_has_turned_corners() {
+        // A 100 × 50 picture with its middle at (60, 45), turned a quarter
+        // clockwise: it now stands 50 wide and 100 high.
+        let image = ImageBox {
+            angle: std::f32::consts::FRAC_PI_2,
+            ..image_box(10.0)
+        };
+        let [top_left, ..] = image.corners();
+        assert!((top_left.0 - 85.0).abs() < 1e-3 && (top_left.1 + 5.0).abs() < 1e-3);
+        let doubled = Transform {
+            about: (0.0, 0.0),
+            scale: 2.0,
+            offset: (0.0, 0.0),
+        };
+        let scaled = doubled.image(&image);
+        assert_eq!(scaled.angle, image.angle);
+        assert_eq!(scaled.center(), (120.0, 90.0));
     }
 
     #[test]

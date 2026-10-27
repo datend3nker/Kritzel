@@ -45,15 +45,17 @@ impl Transform {
         stroke
     }
 
-    /// The picture moved and scaled with its corner and size.
+    /// The picture moved and scaled: its middle moves like a point and its
+    /// size grows. It keeps its angle.
     pub fn image(&self, image: &ImageBox) -> ImageBox {
         self.check_scale();
-        let (x, y) = self.point(image.x, image.y);
+        let (width, height) = (image.width * self.scale, image.height * self.scale);
+        let (center_x, center_y) = self.point(image.center().0, image.center().1);
         ImageBox {
-            x,
-            y,
-            width: image.width * self.scale,
-            height: image.height * self.scale,
+            x: center_x - width / 2.0,
+            y: center_y - height / 2.0,
+            width,
+            height,
             ..image.clone()
         }
     }
