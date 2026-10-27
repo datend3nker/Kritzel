@@ -669,6 +669,7 @@ impl Place {
                     move |notebook| place.open_notebook(&notebook.path),
                 )
             };
+            self.add_drag_and_drop(&tile, &entry);
             grid.append(&tile);
         }
         grid
@@ -999,17 +1000,76 @@ impl Place {
             let Some(target) = result.ok().and_then(|folder| folder.path()) else {
                 return;
             };
-            match kritzel_io::move_into(&path, &target) {
-                Ok(moved) => {
-                    crate::settings::update(|settings| settings.favorite_moved(&path, &moved));
-                    place.refresh();
+            place.move_path(&path, &target);
+        });
+    }
+
+    /// Moves the folder or notebook at `path` into the folder `target`,
+    /// keeping its favorite star, tags and color, and shows the result.
+    fn move_path(self: &Rc<Self>, path: &Path, target: &Path) {
+        match kritzel_io::move_into(path, target) {
+            Ok(moved) => {
+                crate::settings::update(|settings| settings.favorite_moved(path, &moved));
+                self.refresh();
+            }
+            Err(error) => {
+                glib::g_warning!("kritzel", "Could not move {}: {error}", path.display());
+                self.toast(&file_error_message(&error, &notebook::file_title(path)));
+            }
+        }
+    }
+
+    /// Lets the tile of `entry` be dragged onto the tile of a folder, which
+    /// moves it there, and, if it is a folder, take what is dropped on it.
+    fn add_drag_and_drop(self: &Rc<Self>, tile: &gtk::Overlay, entry: &kritzel_io::Entry) {
+        let source = gtk::DragSource::builder()
+            .actions(gdk::DragAction::MOVE)
+            .content(&gdk::ContentProvider::for_value(
+                &entry.path.to_string_lossy().to_value(),
+            ))
+            .build();
+        tile.add_controller(source);
+        if !entry.path.is_dir() {
+            return;
+        }
+        let target = gtk::DropTarget::new(String::static_type(), gdk::DragAction::MOVE);
+        target.connect_enter({
+            let tile = tile.downgrade();
+            move |_, _, _| {
+                if let Some(tile) = tile.upgrade() {
+                    tile.add_css_class("drop-hover");
                 }
-                Err(error) => {
-                    glib::g_warning!("kritzel", "Could not move {}: {error}", path.display());
-                    place.toast(&file_error_message(&error, &notebook::file_title(&path)));
+                gdk::DragAction::MOVE
+            }
+        });
+        target.connect_leave({
+            let tile = tile.downgrade();
+            move |_| {
+                if let Some(tile) = tile.upgrade() {
+                    tile.remove_css_class("drop-hover");
                 }
             }
         });
+        target.connect_drop({
+            let (place, folder) = (self.clone(), entry.path.clone());
+            let tile = tile.downgrade();
+            move |_, value, _, _| {
+                if let Some(tile) = tile.upgrade() {
+                    tile.remove_css_class("drop-hover");
+                }
+                let Ok(dropped) = value.get::<String>() else {
+                    return false;
+                };
+                let dropped = PathBuf::from(dropped);
+                // Onto itself or into its own content: nothing to move.
+                if dropped == folder || folder.starts_with(&dropped) {
+                    return false;
+                }
+                place.move_path(&dropped, &folder);
+                true
+            }
+        });
+        tile.add_controller(target);
     }
 
     /// Asks where to export the notebook at `path` as `format`, then
