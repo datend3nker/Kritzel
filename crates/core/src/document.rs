@@ -238,11 +238,12 @@ pub enum Change {
     RemovePage { index: usize, page: Page },
     /// A stroke was added on top of `page`.
     AddStroke { page: usize, stroke: Stroke },
-    /// The strokes and text boxes at these indices on `page` were moved by
-    /// (`dx`, `dy`). Indices are ascending.
+    /// The strokes, pictures and text boxes at these indices on `page` were
+    /// moved by (`dx`, `dy`). Indices are ascending.
     MoveItems {
         page: usize,
         strokes: Vec<usize>,
+        images: Vec<usize>,
         texts: Vec<usize>,
         dx: f32,
         dy: f32,
@@ -254,15 +255,17 @@ pub enum Change {
     ScaleItems {
         page: usize,
         strokes: Vec<(usize, Stroke)>,
+        images: Vec<(usize, ImageBox)>,
         texts: Vec<(usize, TextBox)>,
         transform: Transform,
     },
-    /// Strokes and text boxes were removed from `page` together. Each comes
+    /// Strokes, pictures and text boxes were removed from `page` together. Each comes
     /// with the index it had, in ascending order, so they can be put back
     /// in their place.
     RemoveItems {
         page: usize,
         strokes: Vec<(usize, Stroke)>,
+        images: Vec<(usize, ImageBox)>,
         texts: Vec<(usize, TextBox)>,
     },
     /// A text box was added at the end of `page`'s text boxes.
@@ -579,7 +582,7 @@ impl Document {
         self.record(Change::AddStroke { page, stroke });
     }
 
-    /// Moves the strokes and text boxes at these indices on the page at
+    /// Moves the strokes, pictures and text boxes at these indices on the page at
     /// `page` by (`dx`, `dy`) points, as one change. Indices may come in any
     /// order; duplicates count once. Does nothing if both are empty or the
     /// distance is zero.
@@ -589,6 +592,7 @@ impl Document {
         &mut self,
         page: usize,
         strokes: &[usize],
+        images: &[usize],
         texts: &[usize],
         dx: f32,
         dy: f32,
@@ -601,20 +605,23 @@ impl Document {
             indices
         }
         let strokes = checked(strokes, self.pages[page].strokes.len());
+        let images = checked(images, self.pages[page].images.len());
         let texts = checked(texts, self.pages[page].texts.len());
-        if (strokes.is_empty() && texts.is_empty()) || (dx == 0.0 && dy == 0.0) {
+        if (strokes.is_empty() && images.is_empty() && texts.is_empty()) || (dx == 0.0 && dy == 0.0)
+        {
             return;
         }
         self.record(Change::MoveItems {
             page,
             strokes,
+            images,
             texts,
             dx,
             dy,
         });
     }
 
-    /// Scales and moves the strokes and text boxes at these indices on the
+    /// Scales and moves the strokes, pictures and text boxes at these indices on the
     /// page at `page` by `transform`, as one change: a selection that was
     /// resized. Indices may come in any order; duplicates count once. Does
     /// nothing if both are empty or `transform` changes nothing. A move
@@ -626,6 +633,7 @@ impl Document {
         &mut self,
         page: usize,
         strokes: &[usize],
+        images: &[usize],
         texts: &[usize],
         transform: Transform,
     ) {
@@ -634,8 +642,9 @@ impl Document {
             "{transform:?} is not a valid transform"
         );
         let strokes = taken(&self.pages[page].strokes, strokes);
+        let images = taken(&self.pages[page].images, images);
         let texts = taken(&self.pages[page].texts, texts);
-        if (strokes.is_empty() && texts.is_empty())
+        if (strokes.is_empty() && images.is_empty() && texts.is_empty())
             || (transform.scale == 1.0 && transform.offset == (0.0, 0.0))
         {
             return;
@@ -643,25 +652,34 @@ impl Document {
         self.record(Change::ScaleItems {
             page,
             strokes,
+            images,
             texts,
             transform,
         });
     }
 
-    /// Removes the strokes and text boxes at these indices from the page at
+    /// Removes the strokes, pictures and text boxes at these indices from the page at
     /// `page`, as one change. Indices may come in any order; duplicates
     /// count once. Does nothing if both are empty.
     ///
     /// Panics if there is no such page, stroke or text box.
-    pub fn remove_items(&mut self, page: usize, strokes: &[usize], texts: &[usize]) {
+    pub fn remove_items(
+        &mut self,
+        page: usize,
+        strokes: &[usize],
+        images: &[usize],
+        texts: &[usize],
+    ) {
         let strokes = taken(&self.pages[page].strokes, strokes);
+        let images = taken(&self.pages[page].images, images);
         let texts = taken(&self.pages[page].texts, texts);
-        if strokes.is_empty() && texts.is_empty() {
+        if strokes.is_empty() && images.is_empty() && texts.is_empty() {
             return;
         }
         self.record(Change::RemoveItems {
             page,
             strokes,
+            images,
             texts,
         });
     }
@@ -872,16 +890,18 @@ impl Document {
             Change::MoveItems {
                 page,
                 strokes,
+                images,
                 texts,
                 dx,
                 dy,
             } => {
                 *page < page_count
-                    && !(strokes.is_empty() && texts.is_empty())
+                    && !(strokes.is_empty() && images.is_empty() && texts.is_empty())
                     && dx.is_finite()
                     && dy.is_finite()
                     && (*dx != 0.0 || *dy != 0.0)
                     && ascending_below(strokes.iter().copied(), stroke_count(*page))
+                    && ascending_below(images.iter().copied(), image_count(*page))
                     && ascending_below(texts.iter().copied(), text_count(*page))
                     && {
                         // Far enough, a move would leave numbers that are
@@ -891,6 +911,9 @@ impl Document {
                         strokes
                             .iter()
                             .all(|&index| is_finite_stroke(&moved.stroke(&content.strokes[index])))
+                            && images
+                                .iter()
+                                .all(|&index| is_finite_image(&moved.image(&content.images[index])))
                             && texts
                                 .iter()
                                 .all(|&index| is_finite_text(&moved.text(&content.texts[index])))
@@ -902,15 +925,20 @@ impl Document {
             Change::ScaleItems {
                 page,
                 strokes,
+                images,
                 texts,
                 transform,
             } => {
                 let layers = self.layers.len();
                 *page < page_count
                     && transform.is_valid()
-                    && !(strokes.is_empty() && texts.is_empty())
+                    && !(strokes.is_empty() && images.is_empty() && texts.is_empty())
                     && ascending_below(strokes.iter().map(|item| item.0), stroke_count(*page))
+                    && ascending_below(images.iter().map(|item| item.0), image_count(*page))
                     && ascending_below(texts.iter().map(|item| item.0), text_count(*page))
+                    && images
+                        .iter()
+                        .all(|(_, image)| is_finite_image(&transform.image(image)))
                     && strokes.iter().all(|(_, stroke)| {
                         stroke.layer < layers && is_finite_stroke(&transform.stroke(stroke))
                     })
@@ -921,13 +949,16 @@ impl Document {
             Change::RemoveItems {
                 page,
                 strokes,
+                images,
                 texts,
             } => {
                 let layers = self.layers.len();
                 *page < page_count
-                    && !(strokes.is_empty() && texts.is_empty())
+                    && !(strokes.is_empty() && images.is_empty() && texts.is_empty())
                     && ascending_below(strokes.iter().map(|item| item.0), stroke_count(*page))
+                    && ascending_below(images.iter().map(|item| item.0), image_count(*page))
                     && ascending_below(texts.iter().map(|item| item.0), text_count(*page))
+                    && images.iter().all(|(_, image)| image.is_valid())
                     && strokes.iter().all(|(_, stroke)| stroke.layer < layers)
                     && texts.iter().all(|(_, text)| text.layer < layers)
             }
@@ -976,22 +1007,27 @@ impl Document {
             Change::MoveItems {
                 page,
                 strokes,
+                images,
                 texts,
                 dx,
                 dy,
             } => {
-                self.shift(*page, strokes, texts, *dx, *dy);
+                self.shift(*page, strokes, images, texts, *dx, *dy);
                 Changed::Page(*page)
             }
             Change::ScaleItems {
                 page,
                 strokes,
+                images,
                 texts,
                 transform,
             } => {
                 let page_content = &mut self.pages[*page];
                 for (index, before) in strokes {
                     page_content.strokes[*index] = transform.stroke(before);
+                }
+                for (index, before) in images {
+                    page_content.images[*index] = transform.image(before);
                 }
                 for (index, before) in texts {
                     page_content.texts[*index] = transform.text(before);
@@ -1001,12 +1037,16 @@ impl Document {
             Change::RemoveItems {
                 page,
                 strokes,
+                images,
                 texts,
             } => {
                 // From the back, so the remaining indices stay valid.
                 let page_content = &mut self.pages[*page];
                 for (index, _) in strokes.iter().rev() {
                     page_content.strokes.remove(*index);
+                }
+                for (index, _) in images.iter().rev() {
+                    page_content.images.remove(*index);
                 }
                 for (index, _) in texts.iter().rev() {
                     page_content.texts.remove(*index);
@@ -1080,22 +1120,27 @@ impl Document {
             Change::MoveItems {
                 page,
                 strokes,
+                images,
                 texts,
                 dx,
                 dy,
             } => {
-                self.shift(*page, strokes, texts, -dx, -dy);
+                self.shift(*page, strokes, images, texts, -dx, -dy);
                 Changed::Page(*page)
             }
             Change::ScaleItems {
                 page,
                 strokes,
+                images,
                 texts,
                 ..
             } => {
                 let page_content = &mut self.pages[*page];
                 for (index, before) in strokes {
                     page_content.strokes[*index] = before.clone();
+                }
+                for (index, before) in images {
+                    page_content.images[*index] = before.clone();
                 }
                 for (index, before) in texts {
                     page_content.texts[*index] = before.clone();
@@ -1105,12 +1150,16 @@ impl Document {
             Change::RemoveItems {
                 page,
                 strokes,
+                images,
                 texts,
             } => {
                 // From the front, so each lands at its old index.
                 let page_content = &mut self.pages[*page];
                 for (index, stroke) in strokes {
                     page_content.strokes.insert(*index, stroke.clone());
+                }
+                for (index, image) in images {
+                    page_content.images.insert(*index, image.clone());
                 }
                 for (index, text) in texts {
                     page_content.texts.insert(*index, text.clone());
@@ -1174,13 +1223,26 @@ impl Document {
 
     /// Moves every point of the strokes at `strokes` and the corner of the
     /// text boxes at `texts` by (`dx`, `dy`).
-    fn shift(&mut self, page: usize, strokes: &[usize], texts: &[usize], dx: f32, dy: f32) {
+    fn shift(
+        &mut self,
+        page: usize,
+        strokes: &[usize],
+        images: &[usize],
+        texts: &[usize],
+        dx: f32,
+        dy: f32,
+    ) {
         let page = &mut self.pages[page];
         for &index in strokes {
             for point in &mut page.strokes[index].points {
                 point.x += dx;
                 point.y += dy;
             }
+        }
+        for &index in images {
+            let image = &mut page.images[index];
+            image.x += dx;
+            image.y += dy;
         }
         for &index in texts {
             let text = &mut page.texts[index];
@@ -1203,6 +1265,13 @@ fn is_finite_stroke(stroke: &Stroke) -> bool {
             .points
             .iter()
             .all(|point| point.x.is_finite() && point.y.is_finite())
+}
+
+/// Whether the place and size of `image` are finite.
+fn is_finite_image(image: &ImageBox) -> bool {
+    [image.x, image.y, image.width, image.height]
+        .iter()
+        .all(|value| value.is_finite())
 }
 
 /// Whether the place and width of `text` are finite.
@@ -1246,12 +1315,13 @@ mod tests {
         original.add_stroke(0, stroke_down_to(100.0));
         original.add_page();
         original.add_stroke(1, stroke_down_to(200.0));
-        original.remove_items(0, &[0], &[]);
+        original.remove_items(0, &[0], &[], &[]);
         original.undo();
-        original.move_items(1, &[0], &[], 5.0, 5.0);
+        original.move_items(1, &[0], &[], &[], 5.0, 5.0);
         original.scale_items(
             1,
             &[0],
+            &[],
             &[],
             Transform {
                 about: (0.0, 0.0),
@@ -1261,7 +1331,7 @@ mod tests {
         );
         original.undo();
         original.redo();
-        original.remove_items(1, &[0], &[]);
+        original.remove_items(1, &[0], &[], &[]);
 
         let mut copy = Document::new(PageSize::A4);
         for step in original.take_steps() {
@@ -1286,17 +1356,20 @@ mod tests {
             Step::Change(Change::RemoveItems {
                 page: 0,
                 strokes: vec![(0, stroke)],
+                images: Vec::new(),
                 texts: Vec::new(),
             }),
             Step::Change(Change::ScaleItems {
                 page: 0,
                 strokes: Vec::new(),
+                images: Vec::new(),
                 texts: Vec::new(),
                 transform: Transform::moving((1.0, 0.0)),
             }),
             Step::Change(Change::MoveItems {
                 page: 0,
                 strokes: vec![0],
+                images: Vec::new(),
                 texts: Vec::new(),
                 dx: 1.0,
                 dy: 1.0,
@@ -1578,7 +1651,7 @@ mod tests {
         for width in [1.0, 2.0, 3.0, 4.0] {
             document.add_stroke(0, stroke(width));
         }
-        document.remove_items(0, &[3, 1, 1], &[]);
+        document.remove_items(0, &[3, 1, 1], &[], &[]);
         assert_eq!(widths(&document, 0), [1.0, 3.0]);
 
         document.undo();
@@ -1590,7 +1663,7 @@ mod tests {
     #[test]
     fn removing_nothing_is_not_a_change() {
         let mut document = Document::new(PageSize::A4);
-        document.remove_items(0, &[], &[]);
+        document.remove_items(0, &[], &[], &[]);
         assert!(!document.can_undo());
     }
 
@@ -1633,7 +1706,7 @@ mod tests {
                 layer: 0,
             },
         );
-        document.move_items(0, &[0], &[0, 0], 10.0, 20.0);
+        document.move_items(0, &[0], &[], &[0, 0], 10.0, 20.0);
         let point = document.pages()[0].strokes[0].points[0];
         assert_eq!((point.x, point.y), (11.0, 22.0));
         let text = &document.pages()[0].texts[0];
@@ -1653,7 +1726,7 @@ mod tests {
         document.add_stroke(0, stroke(1.0));
         document.undo();
         document.redo();
-        document.move_items(0, &[0], &[], 0.0, 0.0);
+        document.move_items(0, &[0], &[], &[], 0.0, 0.0);
         document.undo();
         assert!(!document.can_undo());
     }
@@ -1684,7 +1757,7 @@ mod tests {
             scale: 2.0,
             offset: (10.0, 0.0),
         };
-        document.scale_items(0, &[0, 0], &[0], transform);
+        document.scale_items(0, &[0, 0], &[], &[0], transform);
         let after = (transform.stroke(&scaled), transform.text(&text));
         assert_eq!(document.pages()[0].strokes[0], after.0);
         assert_eq!(document.pages()[0].texts[0], after.1);
@@ -1704,7 +1777,7 @@ mod tests {
         document.add_stroke(0, stroke(1.0));
         document.undo();
         document.redo();
-        document.scale_items(0, &[0], &[], Transform::moving((0.0, 0.0)));
+        document.scale_items(0, &[0], &[], &[], Transform::moving((0.0, 0.0)));
         document.undo();
         assert!(!document.can_undo());
     }
@@ -1718,7 +1791,7 @@ mod tests {
             scale: 0.0,
             ..Transform::moving((0.0, 0.0))
         };
-        document.scale_items(0, &[0], &[], transform);
+        document.scale_items(0, &[0], &[], &[], transform);
     }
 
     #[test]
@@ -1738,7 +1811,7 @@ mod tests {
         document.add_text(0, text("a"));
         document.add_text(0, text("b"));
         let before = document.pages()[0].clone();
-        document.remove_items(0, &[2, 0], &[0]);
+        document.remove_items(0, &[2, 0], &[], &[0]);
         assert_eq!(widths(&document, 0), [2.0]);
         assert_eq!(document.pages()[0].texts, [text("b")]);
         document.undo();
@@ -1815,6 +1888,7 @@ mod tests {
         let moved = Step::Change(Change::MoveItems {
             page: 0,
             strokes: vec![0],
+            images: Vec::new(),
             texts: Vec::new(),
             dx: 3e38,
             dy: 0.0,
@@ -1823,6 +1897,7 @@ mod tests {
         let scaled = Step::Change(Change::ScaleItems {
             page: 0,
             strokes: vec![(0, far)],
+            images: Vec::new(),
             texts: Vec::new(),
             transform: Transform {
                 about: (0.0, 0.0),
@@ -1921,6 +1996,30 @@ mod tests {
         document.undo();
         document.undo();
         assert!(document.pages()[0].images.is_empty());
+    }
+
+    #[test]
+    fn images_move_scale_and_vanish_with_a_selection() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_image(0, image_box(10.0));
+        document.move_items(0, &[], &[0], &[], 5.0, 0.0);
+        assert_eq!(document.pages()[0].images[0].x, 15.0);
+
+        let doubled = Transform {
+            about: (0.0, 0.0),
+            scale: 2.0,
+            offset: (0.0, 0.0),
+        };
+        document.scale_items(0, &[], &[0], &[], doubled);
+        let image = &document.pages()[0].images[0];
+        assert_eq!((image.x, image.width, image.height), (30.0, 200.0, 100.0));
+
+        document.remove_items(0, &[], &[0], &[]);
+        assert!(document.pages()[0].images.is_empty());
+        document.undo();
+        document.undo();
+        document.undo();
+        assert_eq!(document.pages()[0].images[0], image_box(10.0));
     }
 
     #[test]

@@ -247,6 +247,8 @@ enum FileStep {
     MoveItems {
         page: u32,
         strokes: Vec<u32>,
+        #[serde(default)]
+        images: Vec<u32>,
         texts: Vec<u32>,
         dx: f32,
         dy: f32,
@@ -254,6 +256,8 @@ enum FileStep {
     ScaleItems {
         page: u32,
         strokes: Vec<(u32, FileStroke)>,
+        #[serde(default)]
+        images: Vec<(u32, native::FileImage)>,
         texts: Vec<(u32, FileText)>,
         about: (f32, f32),
         scale: f32,
@@ -262,6 +266,8 @@ enum FileStep {
     RemoveItems {
         page: u32,
         strokes: Vec<(u32, FileStroke)>,
+        #[serde(default)]
+        images: Vec<(u32, native::FileImage)>,
         texts: Vec<(u32, FileText)>,
     },
     AddImage {
@@ -346,12 +352,14 @@ fn step_to_file(step: &Step) -> FileStep {
         Change::MoveItems {
             page,
             strokes,
+            images,
             texts,
             dx,
             dy,
         } => FileStep::MoveItems {
             page: index(page),
             strokes: strokes.iter().map(index).collect(),
+            images: images.iter().map(index).collect(),
             texts: texts.iter().map(index).collect(),
             dx: *dx,
             dy: *dy,
@@ -359,6 +367,7 @@ fn step_to_file(step: &Step) -> FileStep {
         Change::ScaleItems {
             page,
             strokes,
+            images,
             texts,
             transform,
         } => FileStep::ScaleItems {
@@ -366,6 +375,10 @@ fn step_to_file(step: &Step) -> FileStep {
             strokes: strokes
                 .iter()
                 .map(|(at, stroke)| (index(at), stroke_to_file(stroke)))
+                .collect(),
+            images: images
+                .iter()
+                .map(|(at, image)| (index(at), image_to_file(image)))
                 .collect(),
             texts: texts
                 .iter()
@@ -378,12 +391,17 @@ fn step_to_file(step: &Step) -> FileStep {
         Change::RemoveItems {
             page,
             strokes,
+            images,
             texts,
         } => FileStep::RemoveItems {
             page: index(page),
             strokes: strokes
                 .iter()
                 .map(|(at, stroke)| (index(at), stroke_to_file(stroke)))
+                .collect(),
+            images: images
+                .iter()
+                .map(|(at, image)| (index(at), image_to_file(image)))
                 .collect(),
             texts: texts
                 .iter()
@@ -498,12 +516,14 @@ fn step_from_file(file: FileStep) -> Option<Step> {
         FileStep::MoveItems {
             page,
             strokes,
+            images,
             texts,
             dx,
             dy,
         } => Change::MoveItems {
             page: index(page),
             strokes: strokes.into_iter().map(index).collect(),
+            images: images.into_iter().map(index).collect(),
             texts: texts.into_iter().map(index).collect(),
             dx,
             dy,
@@ -511,6 +531,7 @@ fn step_from_file(file: FileStep) -> Option<Step> {
         FileStep::ScaleItems {
             page,
             strokes,
+            images,
             texts,
             about,
             scale,
@@ -520,6 +541,10 @@ fn step_from_file(file: FileStep) -> Option<Step> {
             strokes: strokes
                 .into_iter()
                 .map(|(at, stroke)| Some((index(at), stroke_from_file(stroke)?)))
+                .collect::<Option<_>>()?,
+            images: images
+                .into_iter()
+                .map(|(at, image)| Some((index(at), image_from_file(image)?)))
                 .collect::<Option<_>>()?,
             texts: texts
                 .into_iter()
@@ -534,12 +559,17 @@ fn step_from_file(file: FileStep) -> Option<Step> {
         FileStep::RemoveItems {
             page,
             strokes,
+            images,
             texts,
         } => Change::RemoveItems {
             page: index(page),
             strokes: strokes
                 .into_iter()
                 .map(|(at, stroke)| Some((index(at), stroke_from_file(stroke)?)))
+                .collect::<Option<_>>()?,
+            images: images
+                .into_iter()
+                .map(|(at, image)| Some((index(at), image_from_file(image)?)))
                 .collect::<Option<_>>()?,
             texts: texts
                 .into_iter()
@@ -650,8 +680,8 @@ mod tests {
         document.record_steps();
         document.add_stroke(0, stroke(100.0));
         document.add_stroke(0, stroke(200.0));
-        document.move_items(0, &[1], &[], 5.0, 0.0);
-        document.remove_items(0, &[0], &[]);
+        document.move_items(0, &[1], &[], &[], 5.0, 0.0);
+        document.remove_items(0, &[0], &[], &[]);
         document.undo();
         document.redo();
         document.undo();
@@ -672,10 +702,11 @@ mod tests {
                 ..text.clone()
             },
         );
-        document.move_items(0, &[0], &[index], 0.0, 3.0);
+        document.move_items(0, &[0], &[], &[index], 0.0, 3.0);
         document.scale_items(
             0,
             &[0],
+            &[],
             &[index],
             Transform {
                 about: (0.0, 0.0),
@@ -683,7 +714,7 @@ mod tests {
                 offset: (0.0, 0.0),
             },
         );
-        document.remove_items(0, &[1], &[index]);
+        document.remove_items(0, &[1], &[], &[index]);
         document.undo();
         document.add_page();
         document.add_page();

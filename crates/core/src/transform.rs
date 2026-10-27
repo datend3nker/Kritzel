@@ -1,6 +1,6 @@
 //! Moving and scaling what lies on a page.
 
-use crate::{Stroke, TextBox};
+use crate::{ImageBox, Stroke, TextBox};
 
 /// Scaling about a point, then moving: how a selection is moved and
 /// resized. Lines and text grow with the scale.
@@ -43,6 +43,19 @@ impl Transform {
             (point.x, point.y) = self.point(point.x, point.y);
         }
         stroke
+    }
+
+    /// The picture moved and scaled with its corner and size.
+    pub fn image(&self, image: &ImageBox) -> ImageBox {
+        self.check_scale();
+        let (x, y) = self.point(image.x, image.y);
+        ImageBox {
+            x,
+            y,
+            width: image.width * self.scale,
+            height: image.height * self.scale,
+            ..image.clone()
+        }
     }
 
     /// The text box moved and scaled: its corner, width and text size.
