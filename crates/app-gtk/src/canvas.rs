@@ -545,6 +545,14 @@ mod imp {
                 }
             }
 
+            // The text field and its bar are children of this widget, which
+            // GTK draws only if the widget says so.
+            if let Some(editor) = &state.editor {
+                let (view, bar) = (editor.ui.view.clone(), editor.ui.bar.clone());
+                obj.snapshot_child(&view, snapshot);
+                obj.snapshot_child(&bar, snapshot);
+            }
+
             // The lasso and the selection frame are part of the interface,
             // not of the page, so they are drawn by GTK on top.
             let frame = self.selection_bounds_in(state);
