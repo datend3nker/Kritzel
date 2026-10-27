@@ -83,7 +83,8 @@ pub enum Action {
     /// Ticks or unticks the task list box at `range` in the Markdown, the
     /// `[ ]` or `[x]`; see `toggle_task`.
     ToggleTask { range: std::ops::Range<usize> },
-    /// Opens a web or mail link.
+    /// Opens a web or mail link, or a `kritzel://` link to a page of a
+    /// notebook, which the app follows.
     OpenLink { url: String },
     /// Opens the notebook named `name`, from a `[[wiki link]]`.
     OpenNote { name: String },
@@ -932,7 +933,7 @@ fn parse(markdown: &str) -> Parsed {
                     (!name.is_empty()).then(|| Action::OpenNote {
                         name: name.to_owned(),
                     })
-                } else if ["http://", "https://", "mailto:"]
+                } else if ["http://", "https://", "mailto:", "kritzel://"]
                     .iter()
                     .any(|scheme| dest_url.starts_with(scheme))
                 {
@@ -1426,6 +1427,17 @@ mod tests {
         assert_eq!(tapped, Some(action));
         assert_eq!(toggle_task(markdown, 2..5), "- [x] milk\n- [x] eggs");
         assert_eq!(toggle_task(markdown, 13..16), "- [ ] milk\n- [ ] eggs");
+    }
+
+    #[test]
+    fn links_to_pages_are_actions() {
+        let layout = layout("[Page 3](kritzel://page/ab12)", 300.0, BODY_SIZE);
+        assert!(layout.actions.iter().any(|(_, action)| {
+            *action
+                == Action::OpenLink {
+                    url: "kritzel://page/ab12".to_owned(),
+                }
+        }));
     }
 
     #[test]

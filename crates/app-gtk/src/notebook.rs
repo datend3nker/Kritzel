@@ -54,6 +54,40 @@ pub fn is_open(path: &std::path::Path) -> bool {
     })
 }
 
+/// Scrolls a notebook's view to the page at an index.
+type ShowPage = Box<dyn Fn(usize)>;
+
+/// The path of the open notebook that has a page with `id`, if any. Pages
+/// added since the last save count, so a fresh link works.
+pub fn open_notebook_with_page(id: u64) -> Option<PathBuf> {
+    OPEN_NOTEBOOKS.with_borrow(|open| {
+        open.iter().filter_map(Weak::upgrade).find_map(|notebook| {
+            let found = notebook.document.borrow().page_by_id(id).is_some();
+            found.then(|| notebook.path.clone())
+        })
+    })
+}
+
+/// Scrolls the open notebook at `path` to its page with `id`. Returns
+/// whether it is open and has the page.
+pub fn show_page(path: &std::path::Path, id: u64) -> bool {
+    let notebook = OPEN_NOTEBOOKS.with_borrow(|open| {
+        open.iter()
+            .filter_map(Weak::upgrade)
+            .find(|notebook| notebook.path == path)
+    });
+    let Some(notebook) = notebook else {
+        return false;
+    };
+    let Some(index) = notebook.document.borrow().page_by_id(id) else {
+        return false;
+    };
+    if let Some(scroll) = &*notebook.show_page.borrow() {
+        scroll(index);
+    }
+    true
+}
+
 /// Saves the notebook at `path` now, if it is open and has unsaved
 /// changes.
 pub fn save_open(path: &std::path::Path) {
@@ -170,7 +204,10 @@ pub struct Notebook {
     saving_in_background: Cell<bool>,
     /// Where to tell the user that saving failed. Weak, because the window
     /// holds the pages, which hold the notebook.
-    toasts: glib::WeakRef<adw::ToastOverlay>,
+    pub(crate) toasts: glib::WeakRef<adw::ToastOverlay>,
+    /// Scrolls to the page at an index; set once the view exists. Weak
+    /// parts, so the notebook and its view do not hold each other.
+    show_page: RefCell<Option<ShowPage>>,
     /// The notebook itself, for the delayed save.
     weak_self: Weak<Notebook>,
 }
@@ -590,6 +627,7 @@ pub fn new(
         written: Written::default(),
         saving_in_background: Cell::new(false),
         toasts: toasts.downgrade(),
+        show_page: RefCell::default(),
         weak_self: weak_self.clone(),
     });
     OPEN_NOTEBOOKS.with_borrow_mut(|open| {
@@ -615,9 +653,13 @@ pub fn new(
         pages.append(&Canvas::new(notebook.clone(), index));
     }
 
-    let add_page = gtk::Button::builder()
+    // The menu behind the button saves pages as templates and adds pages
+    // from them; `page_tools` fills it.
+    let templates_menu = gio::Menu::new();
+    let add_page = adw::SplitButton::builder()
         .icon_name("list-add-symbolic")
         .tooltip_text(gettext("Add Page"))
+        .menu_model(&templates_menu)
         .build();
     add_page.connect_clicked({
         let notebook = notebook.clone();
@@ -660,6 +702,18 @@ pub fn new(
         Some(&gettext("Bookmark Page")),
         Some("notebook.bookmark-page"),
     );
+    main_menu.append(
+        Some(&gettext("Tags of This Page…")),
+        Some("notebook.page-tags"),
+    );
+    main_menu.append(
+        Some(&gettext("Copy Link to This Page")),
+        Some("notebook.copy-page-link"),
+    );
+    main_menu.append(
+        Some(&gettext("Find Pages by Tag…")),
+        Some("notebook.find-pages"),
+    );
     main_menu.append(Some(&gettext("Delete Page")), Some("notebook.delete-page"));
     main_menu.append_section(None, &crate::app_menu_section());
     header_bar.pack_end(
@@ -683,7 +737,7 @@ pub fn new(
         .child(&pages)
         .css_classes(["notebook-desk"])
         .build();
-    add_actions(&notebook, &pages, &scrolled, &view);
+    add_actions(&notebook, &pages, &scrolled, &view, &templates_menu);
     add_zoom_controllers(&notebook, &pages, &scrolled);
     // Endless pages keep room to scroll on in every direction. Fitting
     // them may change their size, so it waits until GTK is done laying
@@ -807,6 +861,7 @@ fn add_actions(
     pages: &gtk::Box,
     scrolled: &gtk::ScrolledWindow,
     view: &adw::ToolbarView,
+    templates_menu: &gio::Menu,
 ) {
     notebook.delete_page_action.connect_activate({
         let notebook = notebook.clone();
@@ -884,6 +939,15 @@ fn add_actions(
     actions.add_action(&notebook.delete_action);
     actions.add_action(&notebook.delete_page_action);
     actions.add_action(&bookmark);
+    crate::page_tools::install(notebook, pages, scrolled, &actions, templates_menu);
+    {
+        let (pages, scrolled) = (pages.downgrade(), scrolled.downgrade());
+        *notebook.show_page.borrow_mut() = Some(Box::new(move |index| {
+            if let (Some(pages), Some(scrolled)) = (pages.upgrade(), scrolled.upgrade()) {
+                scroll_to_page(&pages, &scrolled, index);
+            }
+        }));
+    }
     for (name, format) in [
         ("export-pdf", ExportFormat::Pdf),
         ("export-rnote", ExportFormat::Rnote),
@@ -1023,7 +1087,7 @@ fn export_to(
 }
 
 /// Updates the pages after undo or redo changed the document.
-fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Changed>) {
+pub(crate) fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Changed>) {
     let Some(changed) = changed else {
         return;
     };

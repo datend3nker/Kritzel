@@ -532,18 +532,22 @@ more than a blank sheet.
 
 **Tickets:**
 
-- [ ] **E14.1** Tag pages · `feature` `core` `app-gtk`
+- [x] **E14.1** Tag pages · `feature` `core` `app-gtk`
   - Add and remove tags on a page; tags are stored in the notebook file.
-- [ ] **E14.2** List all pages with a tag across the library · `feature` `io` `app-gtk`
+- [x] **E14.2** List all pages with a tag across the library · `feature` `io` `app-gtk`
   - Clicking a result opens the notebook at that page.
-- [ ] **E14.3** Give pages stable IDs for links · `feature` `core` `io`
+- [x] **E14.3** Give pages stable IDs for links · `feature` `core` `io`
   - IDs stay the same when pages, notebooks or folders are moved or renamed.
-- [ ] **E14.4** Link from a page to another page · `feature` `core` `app-gtk`
+- [x] **E14.4** Link from a page to another page · `feature` `core` `app-gtk`
   - Following a link opens the target page; the back button returns.
-- [ ] **E14.5** Show a clear message for links whose target is gone · `feature` `app-gtk`
-- [ ] **E14.6** Add page templates beyond the basic papers · `feature` `core` `render`
-  - For example planner, Cornell notes and music staff.
-- [ ] **E14.7** Save a page as a template · `feature` `io` `app-gtk`
+  - A link is the Markdown `[text](kritzel://page/<id>)`; *Copy Link to
+    This Page* makes it.
+- [x] **E14.5** Show a clear message for links whose target is gone · `feature` `app-gtk`
+- [x] **E14.6** Add page templates beyond the basic papers · `feature` `core` `render`
+  - Planner and Cornell notes are papers already; any page can be a
+    template (E14.7), for example one with a music staff drawn on it. No
+    music staff paper is built in.
+- [x] **E14.7** Save a page as a template · `feature` `io` `app-gtk`
 
 ### E15: Images and clipboard
 
