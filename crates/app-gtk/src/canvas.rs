@@ -1477,7 +1477,9 @@ mod imp {
             }
             self.add_point(sample);
 
-            if let Some(stroke) = self.state.borrow_mut().current.take() {
+            // Taken first: the borrow must end before the block borrows again.
+            let finished = self.state.borrow_mut().current.take();
+            if let Some(stroke) = finished {
                 // The finished stroke moves from its own raster onto the
                 // page's, which goes to the screen once.
                 {
