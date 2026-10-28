@@ -75,14 +75,12 @@ pub fn paper_choices() -> [(String, PaperChoice, Paper); 6] {
 }
 
 /// The page sizes a new notebook can have, with their names, and whether
-/// the page is endless. An endless page starts as large as the paper the
-/// user's region uses.
-pub fn size_choices() -> [(String, SizeChoice, PageSize, bool); 3] {
-    let regional = if prefers_letter() {
-        PageSize::LETTER
-    } else {
-        PageSize::A4
-    };
+/// the page is endless.
+///
+/// Endless pages are not offered for now: they are too slow and buggy to
+/// use (ADR 0014). Notebooks that have them still open, and
+/// `SizeChoice::Endless` stays so saved settings still read.
+pub fn size_choices() -> [(String, SizeChoice, PageSize, bool); 2] {
     [
         ("A4".to_owned(), SizeChoice::A4, PageSize::A4, false),
         // Translators: the US paper size.
@@ -92,9 +90,6 @@ pub fn size_choices() -> [(String, SizeChoice, PageSize, bool); 3] {
             PageSize::LETTER,
             false,
         ),
-        // Translators: a page size: one page that reaches in every
-        // direction, like a whiteboard.
-        (gettext("Endless"), SizeChoice::Endless, regional, true),
     ]
 }
 
@@ -1168,9 +1163,11 @@ pub fn new_notebook_rows() -> (adw::ComboRow, adw::ComboRow) {
         sizes.iter().map(|(label, _, _, _)| label.as_str()),
     );
     let wanted = settings.new_size.unwrap_or_else(regional_size);
-    let size_index = sizes
-        .iter()
-        .position(|(_, choice, _, _)| *choice == wanted)
+    // A saved choice that is not offered any more (endless) gives way to the
+    // region's paper.
+    let position = |wanted| sizes.iter().position(|(_, choice, _, _)| *choice == wanted);
+    let size_index = position(wanted)
+        .or_else(|| position(regional_size()))
         .unwrap_or(0);
     size.set_selected(size_index as u32);
     (paper, size)

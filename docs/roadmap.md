@@ -194,7 +194,8 @@ GoodNotes. See [ui.md](ui.md#library) and
 - [x] **E5.3** Show the library as a grid with a folder path · `feature` `app-gtk`
   - Opening a folder shows its content, the path leads back up.
 - [x] **E5.4** Create a notebook with title, paper and page size · `feature` `core` `app-gtk`
-  - Paper: blank, lined, squared or dotted. Page size: A4, Letter or endless.
+  - Paper: blank, lined, squared or dotted. Page size: A4 or Letter (endless
+    pages are paused, see ADR 0014).
 - [x] **E5.5** Create, rename and move folders and notebooks · `feature` `io` `app-gtk`
 - [x] **E5.6** Move deleted folders and notebooks to the trash · `feature` `io` `app-gtk`
   - Deleted items can be restored from the system trash.
