@@ -36,11 +36,20 @@ pub struct MarkdownEditor {
     pub size: gtk::SpinButton,
     /// Sets the field's font size, see [`set_font_size`].
     font: gtk::CssProvider,
+    /// The size `font` was last set to, see [`set_font_size`].
+    font_pixels: std::cell::Cell<f64>,
 }
 
 /// Shows the field's text `pixels` high, so it matches the page at the
 /// current zoom.
+///
+/// Changing the style makes the field lay out its text again and ask for
+/// room again, which places it again: so only a size that changed is set.
 pub fn set_font_size(editor: &MarkdownEditor, pixels: f64) {
+    if (editor.font_pixels.get() - pixels).abs() < 0.01 {
+        return;
+    }
+    editor.font_pixels.set(pixels);
     editor.font.load_from_data(&format!(
         "textview.inline-text {{ font-size: {pixels:.2}px; }}"
     ));
@@ -162,6 +171,7 @@ pub fn new(markdown: &str, size: f32) -> MarkdownEditor {
         view,
         size,
         font,
+        font_pixels: std::cell::Cell::new(0.0),
     }
 }
 

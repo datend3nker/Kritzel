@@ -212,6 +212,9 @@ mod imp {
         texture: Option<gdk::Texture>,
         /// While a selection or text box is dragged: it, drawn on its own.
         lifted: Option<Lifted>,
+        /// Width, height, screen scale, zoom and page origin the widget was
+        /// last laid out for, see `size_allocate`.
+        allocation: Option<(i32, i32, i32, f64, (f32, f32))>,
     }
 
     /// What is dragged, drawn once into textures of its own at the place
@@ -457,8 +460,27 @@ mod imp {
             self.parent_size_allocate(width, height, baseline);
 
             self.state.borrow_mut().allocated_for = Some((self.page_origin(), self.page_size()));
-            self.rebuild_raster();
-            self.schedule_background();
+            // The raster only has to be made anew for another size, zoom or
+            // screen scale. A child of the page asking for room (the text
+            // field) lays out the page again without any of them changing,
+            // and drawing the page for that would make typing slow.
+            let key = (
+                width,
+                height,
+                self.obj().scale_factor(),
+                self.notebook().zoom.get(),
+                self.page_origin(),
+            );
+            let unchanged = {
+                let mut state = self.state.borrow_mut();
+                let unchanged = state.raster.is_some() && state.allocation == Some(key);
+                state.allocation = Some(key);
+                unchanged
+            };
+            if !unchanged {
+                self.rebuild_raster();
+                self.schedule_background();
+            }
             // An endless page fits itself to the view once it is laid out:
             // when the notebook opens, and to catch up with scrolling that
             // happened while it waited for its new size.
