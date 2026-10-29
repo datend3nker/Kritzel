@@ -162,6 +162,10 @@ mod imp {
         state: RefCell<State>,
     }
 
+    /// What a page depends on for its raster: width, height, screen scale,
+    /// zoom and the page's origin.
+    type Allocation = (i32, i32, i32, f64, (f32, f32));
+
     #[derive(Default)]
     struct State {
         /// The stroke being written right now, if the pen is down.
@@ -214,7 +218,7 @@ mod imp {
         lifted: Option<Lifted>,
         /// Width, height, screen scale, zoom and page origin the widget was
         /// last laid out for, see `size_allocate`.
-        allocation: Option<(i32, i32, i32, f64, (f32, f32))>,
+        allocation: Option<Allocation>,
     }
 
     /// What is dragged, drawn once into textures of its own at the place
