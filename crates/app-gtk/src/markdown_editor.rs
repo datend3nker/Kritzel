@@ -104,6 +104,7 @@ pub fn new(markdown: &str, size: f32) -> MarkdownEditor {
     });
     restyle();
     view.add_controller(indent_keys(&buffer));
+    view.add_controller(complete_keys(&buffer));
     buffer.connect_changed({
         let restyle = restyle.clone();
         move |_| restyle()
@@ -262,6 +263,227 @@ fn indent_keys(buffer: &sourceview5::Buffer) -> gtk::EventControllerKey {
         glib::Propagation::Stop
     });
     keys
+}
+
+/// A change a typed key makes in place of the key's own text: the
+/// characters after the cursor it replaces, the text put there, and how
+/// far the cursor goes back from the end of that text.
+#[derive(Debug, PartialEq)]
+struct Completion {
+    delete_after: usize,
+    insert: String,
+    back: usize,
+}
+
+impl Completion {
+    fn new(delete_after: usize, insert: &str, back: usize) -> Self {
+        Self {
+            delete_after,
+            insert: insert.to_owned(),
+            back,
+        }
+    }
+}
+
+/// The closing character of a bracket.
+fn closer(opener: char) -> Option<char> {
+    match opener {
+        '(' => Some(')'),
+        '[' => Some(']'),
+        '{' => Some('}'),
+        _ => None,
+    }
+}
+
+/// Markdown signs that open and close with the same character.
+fn is_marker(c: char) -> bool {
+    matches!(c, '*' | '_' | '~' | '`' | '$')
+}
+
+/// What typing `typed` does in a line, split at the cursor into `before`
+/// and `after`: close a bracket or emphasis right away, step over a
+/// closing character that is already there, and turn the second dollar
+/// sign or the third backtick on a line of their own into a block.
+/// `None` leaves the key alone.
+fn completion(before: &str, after: &str, typed: char) -> Option<Completion> {
+    let prev = before.chars().next_back();
+    let next = after.chars().next();
+    let closes_here = next.is_none_or(|c| c.is_whitespace() || matches!(c, ')' | ']' | '}'));
+
+    if let Some(close) = closer(typed) {
+        return closes_here.then(|| Completion::new(0, &format!("{typed}{close}"), 1));
+    }
+    if matches!(typed, ')' | ']' | '}') {
+        return (next == Some(typed)).then(|| Completion::new(1, &typed.to_string(), 0));
+    }
+    if !is_marker(typed) {
+        return None;
+    }
+    // `$` then `$`, or two backticks then a third, alone on the line.
+    let alone = before.trim_start();
+    if typed == '$' && alone == "$" && after == "$" {
+        return Some(Completion::new(1, "$\n\n$$", 3));
+    }
+    if typed == '`' && alone == "``" && after == "``" {
+        return Some(Completion::new(2, "`\n\n```", 4));
+    }
+    // A marker typed between the two halves of a pair makes a longer pair.
+    if prev == Some(typed) && next == Some(typed) {
+        return Some(Completion::new(0, &typed.to_string().repeat(2), 1));
+    }
+    if next == Some(typed) {
+        return Some(Completion::new(1, &typed.to_string(), 0));
+    }
+    // A bullet (`* item`) and a marker inside a word (`snake_case`) are not
+    // the start of a pair.
+    let starts_pair = !before.trim().is_empty() || typed != '*';
+    let after_word = prev.is_some_and(char::is_alphanumeric);
+    (closes_here && starts_pair && !after_word)
+        .then(|| Completion::new(0, &typed.to_string().repeat(2), 1))
+}
+
+/// Whether Backspace after `before` and before `after` removes an empty
+/// pair, such as `()` or `$$`, whole.
+fn removes_pair(before: &str, after: &str) -> bool {
+    match (before.chars().next_back(), after.chars().next()) {
+        (Some(open), Some(close)) => {
+            closer(open) == Some(close) || (open == close && matches!(open, '`' | '$'))
+        }
+        _ => false,
+    }
+}
+
+/// What Enter does in a list item or quote: `Some` of the text the new line
+/// starts with, or `None` when the line is no item. `before` is the line up
+/// to the cursor. An item with nothing after its marker gives `Some("")`:
+/// Enter ends the list there.
+fn list_continuation(before: &str) -> Option<String> {
+    let indent_len = before.len() - before.trim_start().len();
+    let (indent, rest) = before.split_at(indent_len);
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    let (marker, after_marker) = if digits > 0 {
+        let (number, tail) = rest.split_at(digits);
+        let delimiter = tail.chars().next().filter(|c| matches!(c, '.' | ')'))?;
+        let next: u64 = number.parse().ok()?;
+        (format!("{}{delimiter}", next + 1), &tail[1..])
+    } else {
+        let bullet = rest
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '-' | '*' | '+' | '>'))?;
+        (bullet.to_string(), &rest[1..])
+    };
+    let content = after_marker.strip_prefix(' ')?;
+    if content.trim().is_empty() {
+        return Some(String::new());
+    }
+    Some(format!("{indent}{marker} "))
+}
+
+/// Closes brackets and Markdown signs when they are opened, continues
+/// lists on Enter, and removes empty pairs with Backspace. The keys are
+/// handled before the text field sees them.
+fn complete_keys(buffer: &sourceview5::Buffer) -> gtk::EventControllerKey {
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let buffer = buffer.clone();
+    keys.connect_key_pressed(move |_, key, _, state| {
+        if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
+            return glib::Propagation::Proceed;
+        }
+        let cursor = buffer.iter_at_mark(&buffer.get_insert());
+        let line_start = buffer
+            .iter_at_line(cursor.line())
+            .expect("a line of the buffer");
+        let mut line_end = cursor;
+        if !line_end.ends_line() {
+            line_end.forward_to_line_end();
+        }
+        let before = buffer.slice(&line_start, &cursor, true).to_string();
+        let after = buffer.slice(&cursor, &line_end, true).to_string();
+        let handled = match key {
+            gdk::Key::Return | gdk::Key::KP_Enter
+                if !state.contains(gdk::ModifierType::SHIFT_MASK) =>
+            {
+                match list_continuation(&before) {
+                    // Nothing after the marker: the list ends, the marker goes.
+                    Some(next) if next.is_empty() && after.is_empty() => {
+                        let mut from = line_start;
+                        buffer.delete(&mut from, &mut line_end);
+                        true
+                    }
+                    Some(next) if !next.is_empty() => {
+                        buffer.insert_at_cursor(&format!("\n{next}"));
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            gdk::Key::BackSpace
+                if buffer.selection_bounds().is_none() && removes_pair(&before, &after) =>
+            {
+                let mut from = cursor;
+                from.backward_char();
+                let mut to = cursor;
+                to.forward_char();
+                buffer.delete(&mut from, &mut to);
+                true
+            }
+            _ => match key.to_unicode() {
+                Some(typed) => type_char(&buffer, &before, &after, typed),
+                None => false,
+            },
+        };
+        if handled {
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    keys
+}
+
+/// Applies what typing `typed` does, if anything. A selection is put
+/// between the sign and its closing half instead of being replaced.
+fn type_char(buffer: &sourceview5::Buffer, before: &str, after: &str, typed: char) -> bool {
+    if let Some((start, end)) = buffer.selection_bounds() {
+        let close = closer(typed).or_else(|| is_marker(typed).then_some(typed));
+        let Some(close) = close else { return false };
+        buffer.begin_user_action();
+        let start_mark = buffer.create_mark(None, &start, true);
+        buffer.insert(
+            &mut buffer.iter_at_mark(&buffer.create_mark(None, &end, false)),
+            &close.to_string(),
+        );
+        buffer.insert(&mut buffer.iter_at_mark(&start_mark), &typed.to_string());
+        let (from, to) = (
+            buffer.iter_at_mark(&start_mark),
+            buffer.iter_at_mark(&start_mark),
+        );
+        let mut from = from;
+        from.forward_char();
+        let mut to = to;
+        to.forward_chars(end.offset() - start.offset() + 1);
+        buffer.select_range(&from, &to);
+        buffer.end_user_action();
+        return true;
+    }
+    let Some(edit) = completion(before, after, typed) else {
+        return false;
+    };
+    buffer.begin_user_action();
+    let mut from = buffer.iter_at_mark(&buffer.get_insert());
+    if edit.delete_after > 0 {
+        let mut to = from;
+        to.forward_chars(edit.delete_after as i32);
+        buffer.delete(&mut from, &mut to);
+    }
+    buffer.insert_at_cursor(&edit.insert);
+    let mut cursor = buffer.iter_at_mark(&buffer.get_insert());
+    cursor.backward_chars(edit.back as i32);
+    buffer.place_cursor(&cursor);
+    buffer.end_user_action();
+    true
 }
 
 /// The tags of the preview, which `style` sets anew. Other tags, such as
@@ -787,6 +1009,68 @@ mod tests {
         for other in ["", "text", "-a", "1.a", "**bold**", "-"] {
             assert!(!is_list_item(other), "{other}");
         }
+    }
+
+    #[test]
+    fn brackets_and_signs_close_themselves() {
+        let done = |before, after, typed| completion(before, after, typed);
+        assert_eq!(done("a ", "", '('), Some(Completion::new(0, "()", 1)));
+        assert_eq!(done("a ", "", '*'), Some(Completion::new(0, "**", 1)));
+        assert_eq!(done("a ", "", '$'), Some(Completion::new(0, "$$", 1)));
+        // Not in front of a word, in a word, or as a bullet.
+        assert_eq!(done("a ", "word", '('), None);
+        assert_eq!(done("snake", "", '_'), None);
+        assert_eq!(done("", "", '*'), None);
+        assert_eq!(done("a", "", 'b'), None);
+    }
+
+    #[test]
+    fn closing_characters_are_stepped_over() {
+        assert_eq!(completion("(a", ")", ')'), Some(Completion::new(1, ")", 0)));
+        assert_eq!(
+            completion("**a", "**", '*'),
+            Some(Completion::new(1, "*", 0))
+        );
+        assert_eq!(completion("(a", "", ')'), None);
+    }
+
+    #[test]
+    fn doubled_signs_make_longer_pairs_and_blocks() {
+        assert_eq!(completion("*", "*", '*'), Some(Completion::new(0, "**", 1)));
+        assert_eq!(
+            completion("$", "$", '$'),
+            Some(Completion::new(1, "$\n\n$$", 3))
+        );
+        assert_eq!(
+            completion("``", "``", '`'),
+            Some(Completion::new(2, "`\n\n```", 4))
+        );
+        // Mid-line a doubled dollar sign stays inline math.
+        assert_eq!(
+            completion("a $", "$", '$'),
+            Some(Completion::new(0, "$$", 1))
+        );
+    }
+
+    #[test]
+    fn backspace_removes_empty_pairs() {
+        assert!(removes_pair("a(", ")"));
+        assert!(removes_pair("`", "`"));
+        assert!(!removes_pair("(", "]"));
+        assert!(!removes_pair("*", "*"));
+        assert!(!removes_pair("", ")"));
+    }
+
+    #[test]
+    fn enter_continues_lists() {
+        assert_eq!(list_continuation("- a").as_deref(), Some("- "));
+        assert_eq!(list_continuation("  * a").as_deref(), Some("  * "));
+        assert_eq!(list_continuation("9. a").as_deref(), Some("10. "));
+        assert_eq!(list_continuation("> a").as_deref(), Some("> "));
+        assert_eq!(list_continuation("- ").as_deref(), Some(""));
+        assert_eq!(list_continuation("text"), None);
+        assert_eq!(list_continuation("**bold**"), None);
+        assert_eq!(list_continuation("-a"), None);
     }
 
     #[test]

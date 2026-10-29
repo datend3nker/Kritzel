@@ -99,7 +99,11 @@ The page takes up as much space as possible. Around it:
   cursor. A bar above the field has the switch to source mode, plain
   Markdown in a monospace font (Kritzel keeps the choice), and the text
   size. Misspelled words are underlined in both; their context menu offers
-  corrections. Tables, task lists and diagrams show formatted once the
+  corrections. Typing an opening bracket or sign (`(`, `[`, `{`, `*`, `_`,
+  `~`, `` ` ``, `$`) adds the closing one; typing the closing one steps over
+  it. A second `$` or a third `` ` `` on an empty line makes a formula or code
+  block with the cursor inside. Enter continues a list, numbered list or
+  quote, and ends it on an empty item. Tables, task lists and diagrams show formatted once the
   field is closed, by tapping elsewhere or pressing Escape. Dragging a text box
   moves it, dragging its right edge changes its width. The page shows the
   formatted text: besides headings, emphasis, lists and code also tables,
