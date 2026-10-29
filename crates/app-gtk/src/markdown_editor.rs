@@ -42,6 +42,8 @@ pub struct MarkdownEditor {
     font: gtk::CssProvider,
     /// The size `font` was last set to, see [`set_font_size`].
     font_pixels: std::cell::Cell<f64>,
+    /// Styles the text again, see [`set_font_size`].
+    restyle: Rc<dyn Fn()>,
 }
 
 /// Shows the field's text `pixels` high, so it matches the page at the
@@ -49,6 +51,8 @@ pub struct MarkdownEditor {
 ///
 /// Changing the style makes the field lay out its text again and ask for
 /// room again, which places it again: so only a size that changed is set.
+/// Typeset formulas depend on the size, so the text is styled again once
+/// the new size has taken effect.
 pub fn set_font_size(editor: &MarkdownEditor, pixels: f64) {
     if (editor.font_pixels.get() - pixels).abs() < 0.01 {
         return;
@@ -57,6 +61,8 @@ pub fn set_font_size(editor: &MarkdownEditor, pixels: f64) {
     editor.font.load_from_data(&format!(
         "textview.inline-text {{ font-size: {pixels:.2}px; }}"
     ));
+    let restyle = editor.restyle.clone();
+    glib::idle_add_local_once(move || restyle());
 }
 
 /// Builds the text field with `markdown` in it, for a text box with text
@@ -103,6 +109,7 @@ pub fn new(markdown: &str, size: f32) -> MarkdownEditor {
         move |view| place_formulas(view, &preview.borrow())
     });
     restyle();
+    let restyle_later: Rc<dyn Fn()> = Rc::new(restyle.clone());
     view.add_controller(indent_keys(&buffer));
     view.add_controller(complete_keys(&buffer));
     buffer.connect_changed({
@@ -177,6 +184,7 @@ pub fn new(markdown: &str, size: f32) -> MarkdownEditor {
         size,
         font,
         font_pixels: std::cell::Cell::new(0.0),
+        restyle: restyle_later,
     }
 }
 
