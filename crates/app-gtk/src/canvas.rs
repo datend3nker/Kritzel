@@ -996,7 +996,7 @@ mod imp {
                 self.update_shape(sample);
                 return;
             }
-            if tool == Tool::Lasso {
+            if matches!(tool, Tool::Lasso | Tool::Select) {
                 self.lasso_down(sample);
                 return;
             }
@@ -1053,7 +1053,12 @@ mod imp {
                     return;
                 }
                 if let Some(lasso) = &mut state.lasso {
-                    lasso.push(point);
+                    if self.notebook().tool.get() == Tool::Select {
+                        let (x0, y0) = lasso[0];
+                        *lasso = vec![(x0, y0), (point.0, y0), point, (x0, point.1)];
+                    } else {
+                        lasso.push(point);
+                    }
                     drop(state);
                     self.obj().queue_draw();
                     return;
@@ -1226,6 +1231,8 @@ mod imp {
                     cursor::new(Shape::Dot(pen.color), f64::from(pen.width) * zoom)
                 }
                 Tool::Eraser => cursor::new(Shape::Ring, ERASER_RADIUS * 2.0),
+                Tool::Select => gdk::Cursor::from_name("default", None)
+                    .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
                 Tool::Lasso | Tool::Shape => gdk::Cursor::from_name("crosshair", None)
                     .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
                 Tool::Text => gdk::Cursor::from_name("text", None)
@@ -1417,10 +1424,79 @@ mod imp {
                 self.redraw();
                 return;
             }
+            if self.notebook().tool.get() == Tool::Select && self.select_down(point) {
+                return;
+            }
             self.obj().clear_selection();
             self.notebook().take_selection(&self.obj());
             self.state.borrow_mut().lasso = Some(vec![point]);
             self.obj().queue_draw();
+        }
+
+        /// With the select tool: a touch inside the selection frame or on an
+        /// object starts moving the selection, selecting the object first
+        /// if it is not selected yet. Returns false on empty paper, where a
+        /// rectangle is dragged instead.
+        fn select_down(&self, point: (f32, f32)) -> bool {
+            let inside = |frame: Bounds| {
+                (frame.min_x..=frame.max_x).contains(&point.0)
+                    && (frame.min_y..=frame.max_y).contains(&point.1)
+            };
+            let frame = self.selection_bounds_in(&self.state.borrow());
+            let frame = match frame.filter(|&frame| inside(frame)) {
+                Some(frame) => frame,
+                None => {
+                    let Some(hit) = self.item_at(point) else {
+                        return false;
+                    };
+                    self.state.borrow_mut().selection = hit;
+                    self.notebook().selection_changed(true);
+                    let frame = self.selection_bounds_in(&self.state.borrow());
+                    let Some(frame) = frame else {
+                        return false;
+                    };
+                    frame
+                }
+            };
+            self.state.borrow_mut().drag = Some(Drag {
+                start: point,
+                frame,
+                resize: false,
+                transform: Transform::moving((0.0, 0.0)),
+            });
+            self.redraw();
+            true
+        }
+
+        /// The topmost object of the current layers at `point`, as a
+        /// selection of just it: a stroke the point touches, else a text
+        /// box it lies in.
+        fn item_at(&self, point: (f32, f32)) -> Option<Selection> {
+            let document = self.document().borrow();
+            let on_current_layer = self.notebook().on_current_layer(&document);
+            let page = &document.pages()[self.page_index.get()];
+            let radius = (ERASER_RADIUS / self.notebook().zoom.get()) as f32;
+            let inside = |bounds: kritzel_ink::Bounds| {
+                (bounds.min_x..=bounds.max_x).contains(&point.0)
+                    && (bounds.min_y..=bounds.max_y).contains(&point.1)
+            };
+            let stroke = (page.strokes.iter().enumerate()).rev().find(|(_, stroke)| {
+                on_current_layer(stroke.layer)
+                    && kritzel_ink::hits(stroke, point.0, point.1, radius)
+            });
+            if let Some((index, _)) = stroke {
+                return Some(Selection {
+                    strokes: vec![index],
+                    ..Selection::default()
+                });
+            }
+            (page.texts.iter().enumerate())
+                .rev()
+                .find(|(_, text)| on_current_layer(text.layer) && inside(text_bounds(text)))
+                .map(|(index, _)| Selection {
+                    texts: vec![index],
+                    ..Selection::default()
+                })
         }
 
         /// Ends a drag or a lasso. Returns whether one was in progress.

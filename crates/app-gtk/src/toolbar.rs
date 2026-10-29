@@ -29,6 +29,9 @@ pub enum Tool {
     Eraser,
     /// Selects strokes to move or delete them.
     Lasso,
+    /// Selects the object that is tapped, or those inside a rectangle, and
+    /// moves them.
+    Select,
     /// Adds and edits text boxes.
     Text,
     /// Draws a line, arrow, rectangle or ellipse with the pen's color and
@@ -310,6 +313,13 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         &gettext("Lasso"),
         Some(&pen_tool),
     );
+    let select_tool = tool_button(
+        notebook,
+        Tool::Select,
+        &drawn_icon(draw_select_icon),
+        &gettext("Select"),
+        Some(&pen_tool),
+    );
     let text_tool = tool_button(
         notebook,
         Tool::Text,
@@ -324,6 +334,7 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         &highlighter_tool,
         &eraser_tool,
         &lasso_tool,
+        &select_tool,
         &text_tool,
         &shape_tool,
     ];
@@ -517,6 +528,19 @@ fn draw_lasso_icon(cr: &gtk::cairo::Context) {
     cr.set_dash(&[], 0.0);
     cr.move_to(5.0, 11.5);
     cr.curve_to(4.0, 14.0, 6.0, 16.0, 4.0, 16.5);
+    let _ = cr.stroke();
+}
+
+/// A mouse pointer arrow.
+fn draw_select_icon(cr: &gtk::cairo::Context) {
+    cr.move_to(5.0, 3.0);
+    cr.line_to(5.0, 14.5);
+    cr.line_to(8.0, 11.5);
+    cr.line_to(10.5, 16.0);
+    cr.line_to(12.0, 15.0);
+    cr.line_to(9.5, 10.5);
+    cr.line_to(13.5, 10.5);
+    cr.close_path();
     let _ = cr.stroke();
 }
 
