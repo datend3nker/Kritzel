@@ -91,6 +91,10 @@ The page takes up as much space as possible. Around it:
   lasso drawn anywhere else, even inside the frame, selects anew. A
   floating *Delete* button below the pages (or the Delete key) removes
   them.
+- **Select:** tapping a stroke or text box with the select tool
+  selects it; dragging it, or anything inside the dashed frame, moves it.
+  Dragging a rectangle over empty paper selects what lies inside, and the
+  frame's handles work as with the lasso.
 - **Text:** tapping the page with the text tool opens a small text field
   for Markdown below it; tapping a text box edits it. The field previews
   like Obsidian: headings, emphasis, code, links and highlights look
