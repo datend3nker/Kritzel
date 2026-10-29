@@ -203,6 +203,14 @@ pub enum Change {
     RemovePage { index: usize, page: Page },
     /// A stroke was added on top of `page`.
     AddStroke { page: usize, stroke: Stroke },
+    /// The stroke at `index` on `page` changed from `before` to `after`:
+    /// the points and shape of a shape that was adjusted.
+    EditStroke {
+        page: usize,
+        index: usize,
+        before: Stroke,
+        after: Stroke,
+    },
     /// The strokes and text boxes at these indices on `page` were moved by
     /// (`dx`, `dy`). Indices are ascending.
     MoveItems {
@@ -528,6 +536,22 @@ impl Document {
         self.record(Change::AddStroke { page, stroke });
     }
 
+    /// Replaces the stroke at `index` on the page at `page` with `stroke`,
+    /// as one change. Does nothing if they are the same.
+    ///
+    /// Panics if there is no such page or stroke.
+    pub fn set_stroke(&mut self, page: usize, index: usize, stroke: Stroke) {
+        let before = self.pages[page].strokes[index].clone();
+        if before != stroke {
+            self.record(Change::EditStroke {
+                page,
+                index,
+                before,
+                after: stroke,
+            });
+        }
+    }
+
     /// Moves the strokes and text boxes at these indices on the page at
     /// `page` by (`dx`, `dy`) points, as one change. Indices may come in any
     /// order; duplicates count once. Does nothing if both are empty or the
@@ -801,6 +825,17 @@ impl Document {
                                 .all(|&index| is_finite_text(&moved.text(&content.texts[index])))
                     }
             }
+            Change::EditStroke {
+                page,
+                index,
+                before,
+                after,
+            } => {
+                *index < stroke_count(*page)
+                    && before.layer < self.layers.len()
+                    && after.layer < self.layers.len()
+                    && is_finite_stroke(after)
+            }
             Change::EditText { page, index, .. } | Change::RemoveText { page, index, .. } => {
                 *index < text_count(*page)
             }
@@ -922,6 +957,12 @@ impl Document {
                 self.pages[*page].texts.push(text.clone());
                 Changed::Page(*page)
             }
+            Change::EditStroke {
+                page, index, after, ..
+            } => {
+                self.pages[*page].strokes[*index] = after.clone();
+                Changed::Page(*page)
+            }
             Change::EditText {
                 page, index, after, ..
             } => {
@@ -1012,6 +1053,15 @@ impl Document {
                 self.pages[*page].texts.pop();
                 Changed::Page(*page)
             }
+            Change::EditStroke {
+                page,
+                index,
+                before,
+                ..
+            } => {
+                self.pages[*page].strokes[*index] = before.clone();
+                Changed::Page(*page)
+            }
             Change::EditText {
                 page,
                 index,
@@ -1051,9 +1101,14 @@ impl Document {
     fn shift(&mut self, page: usize, strokes: &[usize], texts: &[usize], dx: f32, dy: f32) {
         let page = &mut self.pages[page];
         for &index in strokes {
-            for point in &mut page.strokes[index].points {
+            let stroke = &mut page.strokes[index];
+            for point in &mut stroke.points {
                 point.x += dx;
                 point.y += dy;
+            }
+            if let Some(shape) = &mut stroke.shape {
+                shape.from = (shape.from.0 + dx, shape.from.1 + dy);
+                shape.to = (shape.to.0 + dx, shape.to.1 + dy);
             }
         }
         for &index in texts {
@@ -1073,6 +1128,11 @@ pub fn shown(layers: &[Layer], index: usize) -> bool {
 /// Whether every number of `stroke` is finite.
 fn is_finite_stroke(stroke: &Stroke) -> bool {
     stroke.width.is_finite()
+        && stroke.shape.is_none_or(|shape| {
+            [shape.from.0, shape.from.1, shape.to.0, shape.to.1]
+                .iter()
+                .all(|number| number.is_finite())
+        })
         && stroke
             .points
             .iter()
@@ -1111,7 +1171,7 @@ fn ascending_below(indices: impl IntoIterator<Item = usize>, limit: usize) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Color, StrokePoint};
+    use crate::{Color, Shape, ShapeKind, StrokePoint};
 
     #[test]
     fn replaying_steps_rebuilds_document_and_history() {
@@ -1146,6 +1206,54 @@ mod tests {
         assert_eq!(copy.undo(), original.undo());
         assert_eq!(copy.pages(), original.pages());
         assert_eq!(original.take_steps(), vec![Step::Undo]);
+    }
+
+    #[test]
+    fn a_shape_follows_moving_and_scaling() {
+        let mut document = Document::new(PageSize::A4);
+        let mut stroke = stroke_down_to(100.0);
+        stroke.shape = Some(Shape {
+            kind: ShapeKind::Line,
+            from: (10.0, 10.0),
+            to: (20.0, 30.0),
+        });
+        document.add_stroke(0, stroke);
+        document.move_items(0, &[0], &[], 5.0, -5.0);
+        let shape = document.pages()[0].strokes[0].shape.unwrap();
+        assert_eq!((shape.from, shape.to), ((15.0, 5.0), (25.0, 25.0)));
+
+        document.scale_items(
+            0,
+            &[0],
+            &[],
+            Transform {
+                about: (15.0, 5.0),
+                scale: 2.0,
+                offset: (0.0, 0.0),
+            },
+        );
+        let shape = document.pages()[0].strokes[0].shape.unwrap();
+        assert_eq!((shape.from, shape.to), ((15.0, 5.0), (35.0, 45.0)));
+    }
+
+    #[test]
+    fn undo_and_redo_editing_a_stroke() {
+        let mut document = Document::new(PageSize::A4);
+        document.add_stroke(0, stroke_down_to(100.0));
+        let before = document.pages()[0].strokes[0].clone();
+        let mut after = before.clone();
+        after.width = 9.0;
+        document.set_stroke(0, 0, after.clone());
+        // Setting the same stroke again records nothing.
+        document.set_stroke(0, 0, after.clone());
+        assert_eq!(document.pages()[0].strokes[0], after);
+        document.undo();
+        assert_eq!(document.pages()[0].strokes[0], before);
+        document.redo();
+        assert_eq!(document.pages()[0].strokes[0], after);
+        document.undo();
+        document.undo();
+        assert!(document.pages()[0].strokes.is_empty());
     }
 
     #[test]

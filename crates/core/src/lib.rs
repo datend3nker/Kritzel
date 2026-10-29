@@ -14,5 +14,5 @@ pub use document::{
     shown,
 };
 pub use paper::{PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR, Paper, PaperPattern};
-pub use stroke::{Brush, Color, Stroke, StrokePoint};
+pub use stroke::{Brush, Color, Shape, ShapeKind, Stroke, StrokePoint};
 pub use transform::Transform;
