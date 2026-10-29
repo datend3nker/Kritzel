@@ -23,6 +23,10 @@ use gettextrs::gettext;
 use kritzel_core::TextBox;
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
 
+/// How much of its size the placeholder character of a typeset formula
+/// keeps, so that it is no more than a dot under the picture.
+const SIGN_SCALE: f64 = 0.01;
+
 /// Names of the tags the preview uses.
 const HIDDEN: &str = "hidden";
 
@@ -469,12 +473,12 @@ fn show_formula(
     buffer.apply_tag_by_name(HIDDEN, &first_end, end);
     buffer.remove_tag_by_name(HIDDEN, start, &first_end);
 
-    // The first character, a dollar sign in the formula's font, is widened
+    // The first character, a dollar sign, is shrunk to a dot (GTK ignores
+    // the alpha of a tag's color, so it cannot be made see-through), widened
     // to the picture's width, and its line made tall enough.
     let layout = view.create_pango_layout(Some("$"));
     if let Some(mut font) = view.pango_context().font_description() {
-        font.set_family("monospace");
-        font.set_style(pango::Style::Italic);
+        font.set_size(((f64::from(font.size()) * SIGN_SCALE) as i32).max(1));
         layout.set_font_description(Some(&font));
     }
     let (sign_width, line_height) = layout.pixel_size();
@@ -489,6 +493,7 @@ fn show_formula(
         .or_insert_with(|| {
             let tag = gtk::TextTag::builder()
                 .foreground_rgba(&gdk::RGBA::new(0.0, 0.0, 0.0, 0.0))
+                .scale(SIGN_SCALE)
                 .letter_spacing(spacing as i32)
                 .pixels_above_lines(extra)
                 .pixels_below_lines(extra)
