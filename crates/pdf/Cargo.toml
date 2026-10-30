@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 # Renders PDF pages in safe Rust, see ADR 0009. 0.7 shares its PDF parser
 # (`hayro-syntax`) with the krilla version below.
-hayro = "0.7"
+hayro = "0.8"
 # Writes the exported PDF, see ADR 0009. The `pdf` feature embeds the pages
 # of imported PDFs unchanged; `raster-images` embeds the pictures of pages
 # (they are PNG, but it pulls in the other decoders too). Text is drawn as
