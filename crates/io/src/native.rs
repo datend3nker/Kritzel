@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kritzel_core::{
-    Background, Brush, Color, Document, ImageBox, Layer, Page, PageSize, Paper, Stroke,
-    StrokePoint, TextBox,
+    Background, Brush, Color, Document, ImageBox, Layer, Page, PageSize, Paper, Shape, ShapeKind,
+    Stroke, StrokePoint, TextBox,
 };
 use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
@@ -268,6 +268,31 @@ pub(crate) struct FileStroke {
     /// left out when there is none; older versions of Kritzel ignore it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tilts: Vec<(f32, f32)>,
+    /// Set if the shape tool drew the stroke and it can be adjusted. Missing
+    /// before shapes and left out for other strokes; older versions of
+    /// Kritzel ignore it and show the points as an ordinary stroke.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shape: Option<FileShape>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct FileShape {
+    kind: FileShapeKind,
+    from: (f32, f32),
+    to: (f32, f32),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum FileShapeKind {
+    Line,
+    Arrow,
+    Rectangle,
+    Ellipse,
+    /// A shape of a newer Kritzel: the stroke stays, without being
+    /// adjustable.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -589,6 +614,16 @@ pub(crate) fn stroke_to_file(stroke: &Stroke) -> FileStroke {
             .map(|point| point.tilt)
             .collect::<Option<Vec<_>>>()
             .unwrap_or_default(),
+        shape: stroke.shape.map(|shape| FileShape {
+            kind: match shape.kind {
+                ShapeKind::Line => FileShapeKind::Line,
+                ShapeKind::Arrow => FileShapeKind::Arrow,
+                ShapeKind::Rectangle => FileShapeKind::Rectangle,
+                ShapeKind::Ellipse => FileShapeKind::Ellipse,
+            },
+            from: shape.from,
+            to: shape.to,
+        }),
     }
 }
 
@@ -707,6 +742,11 @@ pub(crate) fn is_valid_stroke(stroke: &Stroke) -> bool {
     stroke.width.is_finite()
         && stroke.width >= 0.0
         && stroke.layer < Document::MAX_LAYERS
+        && stroke.shape.is_none_or(|shape| {
+            [shape.from.0, shape.from.1, shape.to.0, shape.to.1]
+                .iter()
+                .all(|number| number.is_finite())
+        })
         && stroke.points.iter().all(|point| {
             point.x.is_finite()
                 && point.y.is_finite()
@@ -728,6 +768,20 @@ pub(crate) fn stroke_from_file(file: FileStroke) -> Option<Stroke> {
     };
     stroke.started_at_ms = file.started_at_ms;
     stroke.layer = file.layer as usize;
+    stroke.shape = file.shape.and_then(|shape| {
+        let kind = match shape.kind {
+            FileShapeKind::Line => ShapeKind::Line,
+            FileShapeKind::Arrow => ShapeKind::Arrow,
+            FileShapeKind::Rectangle => ShapeKind::Rectangle,
+            FileShapeKind::Ellipse => ShapeKind::Ellipse,
+            FileShapeKind::Unknown => return None,
+        };
+        Some(Shape {
+            kind,
+            from: shape.from,
+            to: shape.to,
+        })
+    });
     // Tilt that does not belong to every point, or is not finite, is
     // dropped; the stroke itself is fine without it.
     let tilts = (file.tilts.len() == file.points.len()
@@ -868,6 +922,31 @@ mod tests {
             });
         }
         stroke_from_file(stroke_to_file(&stroke)).unwrap()
+    }
+
+    #[test]
+    fn a_shape_is_kept() {
+        let mut stroke = through_file([None, None]);
+        stroke.shape = Some(Shape {
+            kind: ShapeKind::Ellipse,
+            from: (1.0, 2.0),
+            to: (30.0, 40.0),
+        });
+        let kept = stroke_from_file(stroke_to_file(&stroke)).unwrap();
+        assert_eq!(kept.shape, stroke.shape);
+    }
+
+    #[test]
+    fn a_shape_of_a_newer_version_leaves_a_plain_stroke() {
+        let mut file = stroke_to_file(&through_file([None, None]));
+        file.shape = Some(FileShape {
+            kind: FileShapeKind::Unknown,
+            from: (0.0, 0.0),
+            to: (1.0, 1.0),
+        });
+        let stroke = stroke_from_file(file).unwrap();
+        assert_eq!(stroke.shape, None);
+        assert_eq!(stroke.points.len(), 2);
     }
 
     #[test]

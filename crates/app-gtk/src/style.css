@@ -45,13 +45,6 @@
 .label-purple { background-color: @purple_3; }
 .label-brown { background-color: @brown_3; }
 
-/* The folder tile under a notebook or folder being dragged to it. */
-.drop-hover {
-  outline: 2px solid @accent_color;
-  outline-offset: 2px;
-  border-radius: 12px;
-}
-
 /* The text field of a text box sits right on the page. It is transparent
    and black like the page's text; a dashed frame shows the box. */
 textview.inline-text,
@@ -72,4 +65,11 @@ textview.inline-text {
   border-radius: 8px;
   padding: 4px 8px;
   box-shadow: 0 1px 4px alpha(black, 0.3);
+}
+
+/* The folder tile under a notebook or folder being dragged to it. */
+.drop-hover {
+  outline: 2px solid @accent_color;
+  outline-offset: 2px;
+  border-radius: 12px;
 }

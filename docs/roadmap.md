@@ -99,17 +99,19 @@ measurements and decisions stay.
   - Pen values are logged per event via `GdkDeviceTool` and axes.
 - [x] **E2.2** Draw strokes with pressure-dependent width · `feature` `render`
   - Harder pressure gives visibly wider strokes.
-- [ ] **E2.3** Prototype rendering with vello/wgpu and tiny-skia · `research` `render`
+- [x] **E2.3** Prototype rendering with vello/wgpu and tiny-skia · `research` `render`
   - Both prototypes draw the same strokes.
+  - Only tiny-skia was built; vello/wgpu was dropped, see
+    [ADR 0006](decisions/0006-platforms-and-portable-rendering.md).
 - [ ] **E2.4** Measure latency from input event to frame · `research` `render`
-  - Numbers for both prototypes are recorded in the ADR.
-  - `KRITZEL_DEBUG=latency` measures it (see development.md); numbers
-    from a real tablet are still missing.
+  - Numbers for the renderer are recorded in the ADR.
+  - `KRITZEL_DEBUG=latency` measures it (see development.md); the numbers
+    from a real tablet still have to be entered in the ADR.
 - [ ] **E2.5** Test pen input on native Linux and WSLg · `research` `app-gtk`
   - Results per environment are documented in [development.md](development.md).
-- [ ] **E2.6** Decide the rendering backend · `research` `docs`
+- [x] **E2.6** Decide the rendering backend · `research` `docs`
   - ADR accepted ([ADR 0006](decisions/0006-platforms-and-portable-rendering.md)).
-- [ ] **E2.7** Confirm or revise GTK4 as UI toolkit · `research` `docs`
+- [x] **E2.7** Confirm or revise GTK4 as UI toolkit · `research` `docs`
   - ADR 0002 is accepted or superseded.
 
 ---
@@ -194,7 +196,8 @@ GoodNotes. See [ui.md](ui.md#library) and
 - [x] **E5.3** Show the library as a grid with a folder path · `feature` `app-gtk`
   - Opening a folder shows its content, the path leads back up.
 - [x] **E5.4** Create a notebook with title, paper and page size · `feature` `core` `app-gtk`
-  - Paper: blank, lined, squared or dotted. Page size: A4, Letter or endless.
+  - Paper: blank, lined, squared or dotted. Page size: A4 or Letter (endless
+    pages are paused, see ADR 0014).
 - [x] **E5.5** Create, rename and move folders and notebooks · `feature` `io` `app-gtk`
 - [x] **E5.6** Move deleted folders and notebooks to the trash · `feature` `io` `app-gtk`
   - Deleted items can be restored from the system trash.

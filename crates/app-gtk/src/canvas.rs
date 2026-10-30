@@ -146,17 +146,6 @@ const HANDLE_REACH: f64 = 20.0;
 /// that resizes the selection, in logical pixels.
 const CORNER_HANDLE_SIZE: f64 = 7.0;
 
-/// Longest side of the picture a copied selection becomes, in pixels.
-const COPY_MAX_PIXELS: f32 = 4096.0;
-
-/// Smallest and largest side of a picture, in points, when it is stretched.
-const MIN_IMAGE_SIDE: f32 = 8.0;
-const MAX_IMAGE_SIDE: f32 = 10_000.0;
-
-/// How close, in radians (about 3 degrees), a turned picture comes to a
-/// step of 15 degrees before it snaps to it.
-const IMAGE_SNAP: f32 = 0.05;
-
 /// Most pixels the rendering of a page's PDF background may have: 64 MB.
 /// Zoomed in further, the background is a little blurry, but memory stays
 /// in check; the ink and text are always drawn sharp.
@@ -176,6 +165,17 @@ fn background_size(width: u32, height: u32) -> (u32, u32) {
         ((f64::from(height) * shrink) as u32).max(1),
     )
 }
+
+/// Longest side of the picture a copied selection becomes, in pixels.
+const COPY_MAX_PIXELS: f32 = 4096.0;
+
+/// Smallest and largest side of a picture, in points, when it is stretched.
+const MIN_IMAGE_SIDE: f32 = 8.0;
+const MAX_IMAGE_SIDE: f32 = 10_000.0;
+
+/// How close, in radians (about 3 degrees), a turned picture comes to a
+/// step of 15 degrees before it snaps to it.
+const IMAGE_SNAP: f32 = 0.05;
 
 /// Smallest and largest scale one drag of the corner handle gives, so
 /// strokes cannot shrink to nothing or grow without end by accident.
@@ -211,6 +211,10 @@ mod imp {
         state: RefCell<State>,
     }
 
+    /// What a page depends on for its raster: width, height, screen scale,
+    /// zoom and the page's origin.
+    type Allocation = (i32, i32, i32, f64, (f32, f32));
+
     #[derive(Default)]
     struct State {
         /// The stroke being written right now, if the pen is down.
@@ -239,6 +243,8 @@ mod imp {
         /// While the one selected picture is moved, stretched or turned by
         /// a handle.
         image_edit: Option<ImageEdit>,
+        /// While an end of the selected shape is dragged.
+        shape_edit: Option<ShapeEdit>,
         /// The text box being edited, if any.
         editor: Option<TextEditor>,
         /// While the text tool holds a text box: which one and how.
@@ -267,6 +273,9 @@ mod imp {
         texture: Option<gdk::Texture>,
         /// While a selection or text box is dragged: it, drawn on its own.
         lifted: Option<Lifted>,
+        /// Width, height, screen scale, zoom and page origin the widget was
+        /// last laid out for, see `size_allocate`.
+        allocation: Option<Allocation>,
         /// The stroke being written, drawn on its own small raster. Writing
         /// changes this raster for every new point; changing the big one
         /// would send all of it to the screen again each time, which is
@@ -467,6 +476,34 @@ mod imp {
         }
     }
 
+    /// An end of a shape, held by its handle.
+    struct ShapeEdit {
+        /// The stroke's index on the page.
+        index: usize,
+        /// Whether the shape's `to` is held, else its `from`.
+        to: bool,
+        /// The stroke when the pen came down.
+        before: Stroke,
+        /// The stroke as the pen has dragged it so far.
+        now: Stroke,
+    }
+
+    impl ShapeEdit {
+        /// Follows the pen to `point`: the held end goes there and the
+        /// shape's line is drawn anew.
+        fn follow(&mut self, point: (f32, f32)) {
+            let Some(mut shape) = self.before.shape else {
+                return;
+            };
+            if self.to {
+                shape.to = point;
+            } else {
+                shape.from = point;
+            }
+            self.now = kritzel_ink::reshaped(&self.before, shape);
+        }
+    }
+
     /// The selection, held by one of its handles.
     #[derive(Debug, Clone, Copy)]
     struct Drag {
@@ -620,8 +657,29 @@ mod imp {
             self.parent_size_allocate(width, height, baseline);
 
             self.state.borrow_mut().allocated_for = Some((self.page_origin(), self.page_size()));
-            // Zooming draws the old picture stretched until it settles.
-            if !self.notebook().zooming.get() {
+            // The raster only has to be made anew for another size, zoom or
+            // screen scale. A child of the page asking for room (the text
+            // field) lays out the page again without any of them changing,
+            // and drawing the page for that would make typing slow.
+            let zooming = self.notebook().zooming.get();
+            let key = (
+                width,
+                height,
+                self.obj().scale_factor(),
+                self.notebook().zoom.get(),
+                self.page_origin(),
+            );
+            let unchanged = {
+                let mut state = self.state.borrow_mut();
+                let unchanged = state.raster.is_some() && state.allocation == Some(key);
+                // Zooming draws the old picture stretched until it settles;
+                // the key stays, so the raster is made anew then.
+                if !zooming {
+                    state.allocation = Some(key);
+                }
+                unchanged
+            };
+            if !unchanged && !zooming {
                 self.rebuild_raster();
                 self.schedule_background();
             }
@@ -738,6 +796,25 @@ mod imp {
                 snapshot.append_texture(texture, &area);
             }
 
+            // The shape being dragged, as a plain line over the page.
+            if let (Some(_), Some(shape)) = (state.shape_start, &state.current) {
+                let cr = snapshot.append_cairo(&bounds);
+                let color = shape.color;
+                cr.set_source_rgb(
+                    f64::from(color.red) / 255.0,
+                    f64::from(color.green) / 255.0,
+                    f64::from(color.blue) / 255.0,
+                );
+                cr.set_line_width(f64::from(shape.width) * zoom);
+                cr.set_line_cap(gtk::cairo::LineCap::Round);
+                cr.set_line_join(gtk::cairo::LineJoin::Round);
+                for point in &shape.points {
+                    let (x, y) = self.widget_point((point.x, point.y));
+                    cr.line_to(x, y);
+                }
+                let _ = cr.stroke();
+            }
+
             // The text field and its bar are children of this widget, which
             // GTK draws only if the widget says so.
             if let Some(editor) = &state.editor {
@@ -755,7 +832,15 @@ mod imp {
                 Some(_) => None,
                 None => self.selection_bounds_in(state),
             };
-            if state.lasso.is_none() && frame.is_none() && single.is_none() {
+            let adjusted = match &state.shape_edit {
+                Some(edit) => Some(edit.now.clone()),
+                None => self.selected_shape(state).map(|(_, stroke)| stroke),
+            };
+            let ends = adjusted
+                .and_then(|stroke| stroke.shape)
+                .filter(|_| state.drag.is_none())
+                .map(|shape| self.shape_handles(&shape));
+            if state.lasso.is_none() && frame.is_none() && single.is_none() && ends.is_none() {
                 return;
             }
             let cr = snapshot.append_cairo(&bounds);
@@ -843,6 +928,18 @@ mod imp {
                 cr.set_source_rgb(1.0, 1.0, 1.0);
                 let _ = cr.stroke();
             }
+            if let Some(ends) = ends {
+                cr.set_dash(&[], 0.0);
+                cr.set_line_width(2.0);
+                for (x, y) in ends {
+                    cr.new_sub_path();
+                    cr.arc(x, y, HANDLE_RADIUS, 0.0, std::f64::consts::TAU);
+                    cr.set_source_rgb(red, green, blue);
+                    let _ = cr.fill_preserve();
+                    cr.set_source_rgb(1.0, 1.0, 1.0);
+                    let _ = cr.stroke();
+                }
+            }
         }
     }
 
@@ -896,7 +993,10 @@ mod imp {
                     .iter()
                     .enumerate()
                     .filter(|(index, _)| !erased.contains(index) && !dragged(index))
-                    .map(|(_, stroke)| stroke);
+                    .map(|(index, stroke)| match &state.shape_edit {
+                        Some(edit) if edit.index == index => &edit.now,
+                        _ => stroke,
+                    });
                 let mut texts = page.texts.clone();
                 match (&state.text_drag, &state.editor) {
                     _ if state.drag.is_some() => {
@@ -1178,10 +1278,33 @@ mod imp {
             bounds.intersection(&visible).is_some()
         }
 
+        /// The one selected stroke, if it is a shape that can be adjusted.
+        fn selected_shape(&self, state: &State) -> Option<(usize, Stroke)> {
+            let selection = &state.selection;
+            let [index] = selection.strokes[..] else {
+                return None;
+            };
+            if !selection.texts.is_empty() {
+                return None;
+            }
+            let document = self.document().borrow();
+            let stroke = document.pages()[self.page_index.get()].strokes.get(index)?;
+            stroke.shape.is_some().then(|| (index, stroke.clone()))
+        }
+
+        /// Where the handles at the ends of `shape` sit in the widget:
+        /// `from` first, then `to`.
+        fn shape_handles(&self, shape: &kritzel_core::Shape) -> [(f64, f64); 2] {
+            [self.widget_point(shape.from), self.widget_point(shape.to)]
+        }
+
         /// The frame around the selection, in points on the page, moved
         /// and resized along while it is dragged. `None` without a
         /// selection.
         fn selection_bounds_in(&self, state: &State) -> Option<Bounds> {
+            if state.shape_edit.is_some() {
+                return None;
+            }
             if let Some(drag) = &state.drag {
                 return Some(drag.frame.transformed(&drag.transform));
             }
@@ -1346,7 +1469,7 @@ mod imp {
                 self.update_shape(sample);
                 return;
             }
-            if tool == Tool::Lasso {
+            if matches!(tool, Tool::Lasso | Tool::Select) {
                 self.lasso_down(sample);
                 return;
             }
@@ -1394,6 +1517,12 @@ mod imp {
                     self.obj().queue_draw();
                     return;
                 }
+                if let Some(edit) = &mut state.shape_edit {
+                    edit.follow(point);
+                    drop(state);
+                    self.redraw();
+                    return;
+                }
                 let lifted = state.lifted.is_some();
                 if let Some(drag) = &mut state.text_drag {
                     drag.offset = (point.0 - drag.start.0, point.1 - drag.start.1);
@@ -1410,7 +1539,12 @@ mod imp {
                     return;
                 }
                 if let Some(lasso) = &mut state.lasso {
-                    lasso.push(point);
+                    if self.notebook().tool.get() == Tool::Select {
+                        let (x0, y0) = lasso[0];
+                        *lasso = vec![(x0, y0), (point.0, y0), point, (x0, point.1)];
+                    } else {
+                        lasso.push(point);
+                    }
                     drop(state);
                     self.obj().queue_draw();
                     return;
@@ -1572,17 +1706,15 @@ mod imp {
             let mut stroke = Stroke::new(pen.width, pen.color);
             stroke.layer = notebook.layer.get();
             stroke.started_at_ms = now_ms();
-            for (x, y) in kritzel_ink::shape_points(notebook.shape.get(), start, end) {
-                stroke.push(StrokePoint {
-                    x,
-                    y,
-                    pressure: 1.0,
-                    time_ms: 0,
-                    tilt: None,
-                });
-            }
-            self.state.borrow_mut().current = Some(stroke);
-            self.redraw();
+            let shape = kritzel_core::Shape {
+                kind: notebook.shape.get(),
+                from: start,
+                to: end,
+            };
+            self.state.borrow_mut().current = Some(kritzel_ink::reshaped(&stroke, shape));
+            // `snapshot` shows the shape as a line over the page; drawing
+            // the whole page again for every move would make dragging lag.
+            self.obj().queue_draw();
         }
 
         /// Sets a cursor that previews the chosen tool at the current zoom:
@@ -1606,6 +1738,8 @@ mod imp {
                     cursor::new(Shape::Dot(pen.color), f64::from(pen.width) * zoom)
                 }
                 Tool::Eraser => cursor::new(Shape::Ring, ERASER_RADIUS * 2.0),
+                Tool::Select => gdk::Cursor::from_name("default", None)
+                    .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
                 Tool::Lasso | Tool::Shape => gdk::Cursor::from_name("crosshair", None)
                     .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
                 Tool::Text => gdk::Cursor::from_name("text", None)
@@ -1891,6 +2025,24 @@ mod imp {
                     return;
                 }
             }
+            let shape = self.selected_shape(&self.state.borrow());
+            if let Some((index, before)) = shape {
+                let ends = self.shape_handles(&before.shape.expect("a shape was selected"));
+                let grabbed = (ends.into_iter().enumerate())
+                    .map(|(number, (x, y))| (number == 1, (sample.x - x).hypot(sample.y - y)))
+                    .filter(|&(_, distance)| distance <= HANDLE_REACH)
+                    .min_by(|a, b| a.1.total_cmp(&b.1));
+                if let Some((to, _)) = grabbed {
+                    self.state.borrow_mut().shape_edit = Some(ShapeEdit {
+                        index,
+                        to,
+                        now: before.clone(),
+                        before,
+                    });
+                    self.redraw();
+                    return;
+                }
+            }
             let drag = {
                 let state = self.state.borrow();
                 self.selection_bounds_in(&state).and_then(|frame| {
@@ -1911,10 +2063,88 @@ mod imp {
                 self.redraw();
                 return;
             }
+            if self.notebook().tool.get() == Tool::Select && self.select_down(point) {
+                return;
+            }
             self.obj().clear_selection();
             self.notebook().take_selection(&self.obj());
             self.state.borrow_mut().lasso = Some(vec![point]);
             self.obj().queue_draw();
+        }
+
+        /// With the select tool: a touch inside the selection frame or on an
+        /// object starts moving the selection, selecting the object first
+        /// if it is not selected yet. Returns false on empty paper, where a
+        /// rectangle is dragged instead.
+        fn select_down(&self, point: (f32, f32)) -> bool {
+            let inside = |frame: Bounds| {
+                (frame.min_x..=frame.max_x).contains(&point.0)
+                    && (frame.min_y..=frame.max_y).contains(&point.1)
+            };
+            let frame = self.selection_bounds_in(&self.state.borrow());
+            let frame = match frame.filter(|&frame| inside(frame)) {
+                Some(frame) => frame,
+                None => {
+                    let Some(hit) = self.item_at(point) else {
+                        return false;
+                    };
+                    self.state.borrow_mut().selection = hit;
+                    self.notebook().selection_changed(true);
+                    let frame = self.selection_bounds_in(&self.state.borrow());
+                    let Some(frame) = frame else {
+                        return false;
+                    };
+                    frame
+                }
+            };
+            self.state.borrow_mut().drag = Some(Drag {
+                start: point,
+                frame,
+                resize: false,
+                transform: Transform::moving((0.0, 0.0)),
+            });
+            self.redraw();
+            true
+        }
+
+        /// The topmost object of the current layers at `point`, as a
+        /// selection of just it: a stroke the point touches, else a text
+        /// box or picture it lies in.
+        fn item_at(&self, point: (f32, f32)) -> Option<Selection> {
+            let document = self.document().borrow();
+            let on_current_layer = self.notebook().on_current_layer(&document);
+            let page = &document.pages()[self.page_index.get()];
+            let radius = (ERASER_RADIUS / self.notebook().zoom.get()) as f32;
+            let inside = |bounds: kritzel_ink::Bounds| {
+                (bounds.min_x..=bounds.max_x).contains(&point.0)
+                    && (bounds.min_y..=bounds.max_y).contains(&point.1)
+            };
+            let stroke = (page.strokes.iter().enumerate()).rev().find(|(_, stroke)| {
+                on_current_layer(stroke.layer)
+                    && kritzel_ink::hits(stroke, point.0, point.1, radius)
+            });
+            if let Some((index, _)) = stroke {
+                return Some(Selection {
+                    strokes: vec![index],
+                    ..Selection::default()
+                });
+            }
+            let text = (page.texts.iter().enumerate())
+                .rev()
+                .find(|(_, text)| on_current_layer(text.layer) && inside(text_bounds(text)));
+            if let Some((index, _)) = text {
+                return Some(Selection {
+                    texts: vec![index],
+                    ..Selection::default()
+                });
+            }
+            (page.images.iter().enumerate())
+                .rev()
+                .find(|(_, image)| inside(image_bounds(image)))
+                .map(|(index, _)| Selection {
+                    images: vec![index],
+                    ..Selection::default()
+                })
         }
 
         /// Ends a drag or a lasso. Returns whether one was in progress.
@@ -1928,6 +2158,16 @@ mod imp {
                         .set_image(page, edit.index, edit.now);
                     self.notebook().changed(Changed::Page(page));
                 }
+                self.redraw();
+                return true;
+            }
+            let edit = self.state.borrow_mut().shape_edit.take();
+            if let Some(edit) = edit {
+                let page = self.page_index.get();
+                self.document()
+                    .borrow_mut()
+                    .set_stroke(page, edit.index, edit.now);
+                self.notebook().changed(Changed::Page(page));
                 self.redraw();
                 return true;
             }

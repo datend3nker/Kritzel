@@ -52,10 +52,13 @@ The library shows the content of one folder as a grid:
   that choice.
 
 Creating a notebook asks for a title, the paper (blank, lined, squared,
-dotted, or the templates Cornell notes and weekly planner) and the page size (A4, Letter or endless). An endless page, like in
-OneNote, has the width of the regional paper size and grows downwards while
-writing: it starts two pages tall and always keeps a whole page free below
-the lowest ink. Scrolling down near its end makes room too.
+dotted, or the templates Cornell notes and weekly planner) and the page size
+(A4 or Letter).
+
+Endless pages (a page that grows while writing, like in OneNote) are not
+offered for now: they were too slow and buggy to use. Notebooks that already
+have them still open. The idea is in
+[ADR 0014](decisions/0014-endless-pages-in-every-direction.md).
 
 Each folder in the library is a real folder on disk and each notebook one
 file, see [ADR 0007](decisions/0007-library-as-folders-and-files.md). The
@@ -93,6 +96,14 @@ The page takes up as much space as possible. Around it:
   lasso drawn anywhere else, even inside the frame, selects anew. A
   floating *Delete* button below the pages (or the Delete key) removes
   them.
+- **Select:** tapping a stroke, text box or picture with the select tool
+  selects it; dragging it, or anything inside the dashed frame, moves it.
+  Dragging a rectangle over empty paper selects what lies inside, and the
+  frame's handles work as with the lasso.
+- **Adjusting shapes:** a line, arrow, rectangle or ellipse drawn with the
+  shape tool keeps its shape. Select it and drag the round handle at either
+  end to change it; the dashed frame still moves and scales it. Shapes
+  drawn before this stay ordinary strokes.
 - **Text:** tapping the page with the text tool puts a text field for
   Markdown right where the text box will be; tapping a text box edits it in
   place, with no window. The field grows with the text and previews
@@ -101,7 +112,11 @@ The page takes up as much space as possible. Around it:
   cursor. A bar above the field has the switch to source mode, plain
   Markdown in a monospace font (Kritzel keeps the choice), and the text
   size. Misspelled words are underlined in both; their context menu offers
-  corrections. Tables, task lists and diagrams show formatted once the
+  corrections. Typing an opening bracket or sign (`(`, `[`, `{`, `*`, `_`,
+  `~`, `` ` ``, `$`) adds the closing one; typing the closing one steps over
+  it. A second `$` or a third `` ` `` on an empty line makes a formula or code
+  block with the cursor inside. Enter continues a list, numbered list or
+  quote, and ends it on an empty item. Tables, task lists and diagrams show formatted once the
   field is closed, by tapping elsewhere or pressing Escape. Dragging a text box
   moves it, dragging its right edge changes its width. The page shows the
   formatted text: besides headings, emphasis, lists and code also tables,
