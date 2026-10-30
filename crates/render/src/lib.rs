@@ -158,6 +158,34 @@ impl Raster {
             .expect("encoding an in-memory pixmap as PNG does not fail")
     }
 
+    /// Creates a see-through raster of `width` × `height` device pixels
+    /// that shows the part of a page starting at `origin`, for what is
+    /// shown laid over another raster. `None` if a side is zero.
+    pub fn see_through(width: u32, height: u32, scale: f32, origin: (f32, f32)) -> Option<Self> {
+        Some(Self {
+            pixmap: Pixmap::new(width, height)?,
+            scale,
+            origin,
+        })
+    }
+
+    /// Device pixels per point of the page.
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// The part of the page this raster shows: its top left corner and its
+    /// size, in points.
+    pub fn page_area(&self) -> ((f32, f32), (f32, f32)) {
+        (
+            self.origin,
+            (
+                self.width() as f32 / self.scale,
+                self.height() as f32 / self.scale,
+            ),
+        )
+    }
+
     /// A raster of the same size, scale and part of the page, with nothing
     /// on it, not even paper: for what is shown laid over this one.
     pub fn blank_like(&self) -> Self {

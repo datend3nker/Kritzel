@@ -31,7 +31,7 @@ in steps of one A4 page height. The first tests showed:
   so the page opens where it was.
 - **The view decides the extent.** It is the union of the content's
   bounds and the part in view, with one view's width and height of room
-  added on every side, rounded outwards to a grid of 1024 points. So there
+  added on every side, rounded outwards to a grid of 4096 points. So there
   is always room to scroll on in every direction; scrolling back or
   erasing gives it up again, but never the part in view. Rounding to the
   grid means the widget changes size only now and then, not with every

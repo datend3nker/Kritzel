@@ -14,7 +14,7 @@ use crate::notebook::Notebook;
 
 /// The extent's edges lie on multiples of this many points, so the page
 /// changes its size only now and then while scrolling, not with every step.
-const GRID: f32 = 1024.0;
+const GRID: f32 = 4096.0;
 
 /// Fits every endless page in `pages` that is in view of `scrolled` to its
 /// content and to the part in view. Call after scrolling, zooming and
@@ -177,7 +177,7 @@ mod tests {
     #[test]
     fn an_empty_page_reaches_one_view_beyond_the_view_on_both_sides() {
         let (start, end) = span(None, (100.0, 600.0), 500.0);
-        assert_eq!((start, end), (-GRID, GRID + GRID));
+        assert_eq!((start, end), (-GRID, GRID));
         assert!(start <= 100.0 - 500.0 && end >= 600.0 + 500.0);
     }
 
