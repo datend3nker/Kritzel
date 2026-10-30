@@ -42,6 +42,10 @@ impl Transform {
         for point in &mut stroke.points {
             (point.x, point.y) = self.point(point.x, point.y);
         }
+        if let Some(shape) = &mut stroke.shape {
+            shape.from = self.point(shape.from.0, shape.from.1);
+            shape.to = self.point(shape.to.0, shape.to.1);
+        }
         stroke
     }
 
