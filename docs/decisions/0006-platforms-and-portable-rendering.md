@@ -1,6 +1,6 @@
 # 0006: Linux first, portable core and rendering
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-10-09
 
 ## Context
@@ -23,8 +23,7 @@ differs a lot per platform (not verified in practice yet):
 - **Everything below the UI stays portable.** Besides `app-gtk`, no crate
   may depend on GTK, Cairo, Pango or other platform-specific libraries.
 - **Rendering is portable.** `render` uses a backend that runs on all target
-  platforms (candidates: vello/wgpu, tiny-skia, Skia). The pen spike picks
-  one based on latency. Cairo is ruled out because it would tie rendering to
+  platforms. The pen spike chose **tiny-skia**, see below. Cairo is ruled out because it would tie rendering to
   the GTK stack.
 - **Translations stay reusable.** The `.po` files from
   [ADR 0004](0004-translations-with-gettext.md) can be read by a pure-Rust
@@ -45,3 +44,28 @@ differs a lot per platform (not verified in practice yet):
   portable library such as `cosmic-text` or `parley`.
 - Choosing a portable renderer may cost some convenience on Linux, where
   GTK would offer Cairo for free.
+
+## Pen spike result
+
+- **tiny-skia** is the renderer. It is pure Rust, BSD-3-Clause, runs on
+  every target platform and needs no GPU stack. `render` has used it from
+  the first prototype on; the GTK frontend only copies the finished pixels
+  to the screen.
+- **vello/wgpu was not prototyped.** tiny-skia's latency was good enough
+  that a second, GPU-based renderer (with `wgpu` as a large dependency and
+  a GPU requirement on every device) had nothing to fix. If a platform
+  ever needs a GPU path, this decision can be reopened with a measurement.
+  Roadmap ticket E2.3 therefore ends with one prototype instead of two.
+- **Latency** is measured with `KRITZEL_DEBUG=latency` (see
+  [development.md](../development.md#debug-tools)): the time from a pen
+  event to the end of painting the frame that shows its ink. It does not
+  include compositor and screen. Numbers from a real tablet:
+
+  | Device and environment | Median | 95th percentile |
+  |---|---|---|
+  | _not measured; add a run when one exists_ | | |
+
+  The maintainer judged writing latency as good on native Linux, by feel
+  and without measured numbers. Assumption:
+  a number above roughly 20 ms at the 95th percentile would be noticeable;
+  this threshold is not verified.
