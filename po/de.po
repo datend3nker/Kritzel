@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-30 12:07+0100\n"
+"POT-Creation-Date: 2026-10-30 12:10+0100\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -245,9 +245,8 @@ msgstr "„{name}“ konnte nicht gelesen werden"
 #: crates/app-gtk/src/library.rs
 msgid "Some pages of “{name}” have no usable size and were left out"
 msgstr ""
-"Einige Seiten von „{name}“ haben keine brauchbare Größe und wurden "
-"weggelassenEinige Seiten von „{name}“ haben keine verwendbare Größe und "
-"wurden weggelassen"
+"Einige Seiten von „{name}“ haben keine verwendbare Größe und wurden "
+"weggelassen"
 
 #: crates/app-gtk/src/library.rs
 msgid "Rnote Files"
@@ -261,9 +260,7 @@ msgstr "Rnote-Datei importieren"
 #: crates/app-gtk/src/library.rs
 msgid "Images in “{name}” were left out; Kritzel cannot show them yet"
 msgstr ""
-"Bilder in „{name}“ wurden weggelassen; Kritzel kann sie noch nicht "
-"zeigenBilder in „{name}“ wurden weggelassen; Kritzel kann sie noch nicht "
-"anzeigen"
+"Bilder in „{name}“ wurden weggelassen; Kritzel kann sie noch nicht anzeigen"
 
 #. Translators: {name} is the name of an Rnote file.
 #: crates/app-gtk/src/library.rs
@@ -397,9 +394,8 @@ msgstr "„{name}“ ist bereits geöffnet"
 #: crates/app-gtk/src/library.rs
 msgid "Some recent changes to “{name}” could not be recovered"
 msgstr ""
-"Einige letzte Änderungen an „{name}“ konnten nicht wiederhergestellt "
-"werdenEinige der letzten Änderungen an „{name}“ konnten nicht "
-"wiederhergestellt werden"
+"Einige der letzten Änderungen an „{name}“ konnten nicht wiederhergestellt "
+"werden"
 
 #. Translators: {name} is the name in a link to a notebook.
 #: crates/app-gtk/src/library.rs

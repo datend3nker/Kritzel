@@ -104,14 +104,20 @@ The page takes up as much space as possible. Around it:
   shape tool keeps its shape. Select it and drag the round handle at either
   end to change it; the dashed frame still moves and scales it. Shapes
   drawn before this stay ordinary strokes.
-- **Text:** tapping the page with the text tool opens a small text field
-  for Markdown below it; tapping a text box edits it. The field previews
+- **Text:** tapping the page with the text tool puts a text field for
+  Markdown right where the text box will be; tapping a text box edits it in
+  place, with no window. The field grows with the text and previews
   like Obsidian: headings, emphasis, code, links and highlights look
   formatted, and their Markdown signs show only in the line with the
-  cursor. A switch above the field changes to source mode, plain Markdown
-  in a monospace font; Kritzel keeps the choice. Misspelled words are
-  underlined in both; their context menu offers corrections. The page above shows the
-  full result while typing. Dragging a text box
+  cursor. A bar above the field has the switch to source mode, plain
+  Markdown in a monospace font (Kritzel keeps the choice), and the text
+  size. Misspelled words are underlined in both; their context menu offers
+  corrections. Typing an opening bracket or sign (`(`, `[`, `{`, `*`, `_`,
+  `~`, `` ` ``, `$`) adds the closing one; typing the closing one steps over
+  it. A second `$` or a third `` ` `` on an empty line makes a formula or code
+  block with the cursor inside. Enter continues a list, numbered list or
+  quote, and ends it on an empty item. Tables, task lists and diagrams show formatted once the
+  field is closed, by tapping elsewhere or pressing Escape. Dragging a text box
   moves it, dragging its right edge changes its width. The page shows the
   formatted text: besides headings, emphasis, lists and code also tables,
   task lists, ~~strikethrough~~, ==highlight==, colors (`{red}text{/red}`, `=={yellow}marker==`; red, orange, yellow, green, blue, purple, brown, or the German names), links, `[[wiki links]]`,
