@@ -65,7 +65,7 @@ pub fn fit_page(
             let height = kritzel_text::box_height(&text.markdown, text.width, text.size);
             (text, height)
         });
-        let content = kritzel_ink::content_bounds(&page.strokes, texts);
+        let content = kritzel_ink::content_bounds(&page.strokes, &page.images, texts);
         (page.origin, page.size, content)
     };
     // The view in points on the page; the canvas starts at the origin.

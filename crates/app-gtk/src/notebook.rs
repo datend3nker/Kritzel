@@ -645,6 +645,10 @@ pub fn new(
         Some("notebook.export-rnote"),
     );
     main_menu.append(
+        Some(&gettext("Insert Image…")),
+        Some("notebook.insert-image"),
+    );
+    main_menu.append(
         Some(&gettext("Bookmark Page")),
         Some("notebook.bookmark-page"),
     );
@@ -912,6 +916,7 @@ fn add_actions(
             Some(gtk::NamedAction::new(action)),
         ));
     }
+    crate::images::install(notebook, pages, scrolled, view, &actions, &shortcuts);
     view.add_controller(shortcuts);
 }
 
@@ -1009,7 +1014,7 @@ fn export_to(
 }
 
 /// Updates the pages after undo or redo changed the document.
-fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Changed>) {
+pub(crate) fn show_change(notebook: &Rc<Notebook>, pages: &gtk::Box, changed: Option<Changed>) {
     let Some(changed) = changed else {
         return;
     };
@@ -1053,7 +1058,7 @@ fn rebuild_pages_from(notebook: &Rc<Notebook>, pages: &gtk::Box, index: usize) {
 }
 
 /// The page whose middle is closest to the middle of the visible area.
-fn current_page(pages: &gtk::Box, scrolled: &gtk::ScrolledWindow) -> usize {
+pub(crate) fn current_page(pages: &gtk::Box, scrolled: &gtk::ScrolledWindow) -> usize {
     let middle = scrolled.height() as f32 / 2.0;
     let mut closest = (0, f32::MAX);
     let mut index = 0;
@@ -1086,7 +1091,7 @@ fn update_pages_in_view(pages: &gtk::Box) {
 
 /// Shows `message` with an Undo button, for changes that are easy to make
 /// by accident.
-fn offer_undo(notebook: &Notebook, message: &str) {
+pub(crate) fn offer_undo(notebook: &Notebook, message: &str) {
     let Some(toasts) = notebook.toasts.upgrade() else {
         return;
     };

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-29 23:36+0100\n"
+"POT-Creation-Date: 2026-10-30 11:55+0100\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -27,6 +27,32 @@ msgstr "Der Text war zu lang und wurde gekürzt"
 #: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs
 msgid "Library"
 msgstr "Bibliothek"
+
+#. Translators: name of the file filter in the dialog that inserts a
+#. picture.
+#: crates/app-gtk/src/images.rs
+msgid "Images"
+msgstr "Bilder"
+
+#. Translators: title of the dialog that inserts a picture.
+#: crates/app-gtk/src/images.rs
+msgid "Insert Image"
+msgstr "Bild einfügen"
+
+#. Translators: shown when a file chosen as picture is not one.
+#: crates/app-gtk/src/images.rs
+msgid "Could not open the image"
+msgstr "Das Bild konnte nicht geöffnet werden"
+
+#. Translators: shown when a picture is larger than 32 MiB.
+#: crates/app-gtk/src/images.rs
+msgid "The image is too large"
+msgstr "Das Bild ist zu groß"
+
+#. Translators: shown after a picture was inserted.
+#: crates/app-gtk/src/images.rs
+msgid "Image added"
+msgstr "Bild eingefügt"
 
 #: crates/app-gtk/src/layers.rs
 msgid "Add Layer"
@@ -511,6 +537,10 @@ msgstr "Rückgängig"
 #: crates/app-gtk/src/notebook.rs
 msgid "Redo"
 msgstr "Wiederholen"
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Insert Image…"
+msgstr "Bild einfügen …"
 
 #: crates/app-gtk/src/notebook.rs
 msgid "Bookmark Page"

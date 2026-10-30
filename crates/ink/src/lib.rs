@@ -6,7 +6,8 @@
 //! caller.
 
 use kritzel_core::{
-    Brush, Layer, Page, PageSize, Shape, ShapeKind, Stroke, StrokePoint, TextBox, Transform,
+    Brush, ImageBox, Layer, Page, PageSize, Shape, ShapeKind, Stroke, StrokePoint, TextBox,
+    Transform,
 };
 
 /// Share of the full stroke width that is left at zero pressure.
@@ -485,13 +486,25 @@ pub fn bounds<'a>(strokes: impl IntoIterator<Item = &'a Stroke>) -> Option<Bound
     result
 }
 
-/// The smallest rectangle around `strokes` and `texts`, or `None` if there
-/// is nothing. Each text box comes with the height its layout has, which
+/// The smallest rectangle around `strokes`, `images` and `texts`, or `None`
+/// if there is nothing. Each text box comes with the height its layout has, which
 /// is up to the `text` crate.
 pub fn content_bounds<'a>(
     strokes: impl IntoIterator<Item = &'a Stroke>,
+    images: impl IntoIterator<Item = &'a ImageBox>,
     texts: impl IntoIterator<Item = (&'a TextBox, f32)>,
 ) -> Option<Bounds> {
+    let images = images.into_iter().map(|image| {
+        let corners = image.corners();
+        let xs = corners.map(|corner| corner.0);
+        let ys = corners.map(|corner| corner.1);
+        Bounds {
+            min_x: xs.into_iter().fold(f32::MAX, f32::min),
+            min_y: ys.into_iter().fold(f32::MAX, f32::min),
+            max_x: xs.into_iter().fold(f32::MIN, f32::max),
+            max_y: ys.into_iter().fold(f32::MIN, f32::max),
+        }
+    });
     let texts = texts.into_iter().map(|(text, height)| Bounds {
         min_x: text.x,
         min_y: text.y,
@@ -500,6 +513,7 @@ pub fn content_bounds<'a>(
     });
     bounds(strokes)
         .into_iter()
+        .chain(images)
         .chain(texts)
         .reduce(Bounds::union)
 }
@@ -526,7 +540,8 @@ pub fn export_area(
         .iter()
         .filter(|text| shown(text.layer))
         .map(|text| (text, text_height(text)));
-    let content = content_bounds(strokes, texts);
+    let images = page.images.iter();
+    let content = content_bounds(strokes, images, texts);
     let Some(content) = content.filter(|_| page.endless) else {
         return (page.origin, page.size);
     };
@@ -601,7 +616,7 @@ mod tests {
             markdown: String::from("Hi"),
             layer: 0,
         };
-        let bounds = content_bounds([&stroke], [(&text, 30.0)]).unwrap();
+        let bounds = content_bounds([&stroke], [], [(&text, 30.0)]).unwrap();
         assert_eq!(
             bounds,
             Bounds {
@@ -611,7 +626,7 @@ mod tests {
                 max_y: 50.0,
             }
         );
-        assert_eq!(content_bounds([], []), None);
+        assert_eq!(content_bounds([], [], []), None);
     }
 
     #[test]

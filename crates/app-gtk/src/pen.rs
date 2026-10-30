@@ -44,6 +44,8 @@ pub struct PenSample {
     /// When the event happened, in milliseconds on GTK's event clock. Only
     /// differences between samples are meaningful.
     pub time_ms: u32,
+    /// Whether the Shift key is held.
+    pub shift: bool,
 }
 
 impl PenSample {
@@ -75,6 +77,9 @@ impl PenSample {
             device,
             backlog: gesture.backlog().map_or(0, |events| events.len()),
             time_ms: gesture.current_event_time(),
+            shift: gesture
+                .current_event_state()
+                .contains(gdk::ModifierType::SHIFT_MASK),
         };
         if sample.device == Device::Mouse && debug::options().simulate_stylus {
             debug::simulate_stylus(sample)

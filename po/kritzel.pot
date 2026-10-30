@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-29 23:36+0100\n"
+"POT-Creation-Date: 2026-10-30 11:55+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -26,6 +26,32 @@ msgstr ""
 #: crates/app-gtk/src/folder_tree.rs crates/app-gtk/src/library.rs
 #: crates/app-gtk/src/main.rs crates/app-gtk/src/preferences.rs
 msgid "Library"
+msgstr ""
+
+#. Translators: name of the file filter in the dialog that inserts a
+#. picture.
+#: crates/app-gtk/src/images.rs
+msgid "Images"
+msgstr ""
+
+#. Translators: title of the dialog that inserts a picture.
+#: crates/app-gtk/src/images.rs
+msgid "Insert Image"
+msgstr ""
+
+#. Translators: shown when a file chosen as picture is not one.
+#: crates/app-gtk/src/images.rs
+msgid "Could not open the image"
+msgstr ""
+
+#. Translators: shown when a picture is larger than 32 MiB.
+#: crates/app-gtk/src/images.rs
+msgid "The image is too large"
+msgstr ""
+
+#. Translators: shown after a picture was inserted.
+#: crates/app-gtk/src/images.rs
+msgid "Image added"
 msgstr ""
 
 #: crates/app-gtk/src/layers.rs
@@ -505,6 +531,10 @@ msgstr ""
 
 #: crates/app-gtk/src/notebook.rs
 msgid "Redo"
+msgstr ""
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Insert Image…"
 msgstr ""
 
 #: crates/app-gtk/src/notebook.rs
