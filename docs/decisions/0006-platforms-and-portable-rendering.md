@@ -63,8 +63,9 @@ differs a lot per platform (not verified in practice yet):
 
   | Device and environment | Median | 95th percentile |
   |---|---|---|
-  | _to be filled in from the maintainer's run_ | | |
+  | _not measured; add a run when one exists_ | | |
 
-  The maintainer judged writing latency as good on native Linux. Assumption:
+  The maintainer judged writing latency as good on native Linux, by feel
+  and without measured numbers. Assumption:
   a number above roughly 20 ms at the 95th percentile would be noticeable;
   this threshold is not verified.
