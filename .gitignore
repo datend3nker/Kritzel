@@ -7,11 +7,12 @@
 *.swp
 .DS_Store
 
-# Personal Claude Code settings (not shared)
-.claude/settings.local.json
 build-flatpak/
 .flatpak-builder/
 
 # Windows bundle and installer, see build-aux/windows/.
 /dist/
 /dist-installer/
+
+# Local Claude Code skills and settings, not for the repository.
+.claude/

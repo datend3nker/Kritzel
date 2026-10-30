@@ -62,6 +62,7 @@ fn main() -> glib::ExitCode {
         // Spell checking in text boxes needs this once GTK is set up,
         // before any checker exists.
         libspelling::init();
+        use_simple_input_method();
         install_css();
         add_app_actions(app);
         // Installed by packages, see `data/`; without it GTK falls back to
@@ -70,6 +71,21 @@ fn main() -> glib::ExitCode {
     });
     app.connect_activate(build_window);
     app.run()
+}
+
+/// Makes dead keys work: with the input method GTK picks on Wayland
+/// compositors that implement text input poorly (Hyprland), a dead key
+/// like `^` on a German keyboard types nothing, and formulas need it. The
+/// simple input method composes dead keys itself. It has no input method
+/// editor for Chinese, Japanese or Korean; whoever needs one sets
+/// `GTK_IM_MODULE`, which wins.
+fn use_simple_input_method() {
+    if std::env::var_os("GTK_IM_MODULE").is_some() {
+        return;
+    }
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_im_module(Some("simple"));
+    }
 }
 
 /// Sets up gettext before any user-visible text is created.
