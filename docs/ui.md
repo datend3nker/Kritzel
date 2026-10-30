@@ -95,6 +95,10 @@ The page takes up as much space as possible. Around it:
   selects it; dragging it, or anything inside the dashed frame, moves it.
   Dragging a rectangle over empty paper selects what lies inside, and the
   frame's handles work as with the lasso.
+- **Adjusting shapes:** a line, arrow, rectangle or ellipse drawn with the
+  shape tool keeps its shape. Select it and drag the round handle at either
+  end to change it; the dashed frame still moves and scales it. Shapes
+  drawn before this stay ordinary strokes.
 - **Text:** tapping the page with the text tool opens a small text field
   for Markdown below it; tapping a text box edits it. The field previews
   like Obsidian: headings, emphasis, code, links and highlights look

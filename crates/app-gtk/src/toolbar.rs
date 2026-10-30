@@ -393,8 +393,7 @@ fn shape_controls(
     notebook: &Rc<Notebook>,
     group: &gtk::ToggleButton,
 ) -> (gtk::ToggleButton, gtk::MenuButton) {
-    use kritzel_ink::Shape;
-
+    use kritzel_core::ShapeKind;
     let icon = shape_icon({
         let notebook = notebook.clone();
         move || notebook.shape.get()
@@ -410,10 +409,10 @@ fn shape_controls(
     let choices = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let popover = gtk::Popover::builder().child(&choices).build();
     for (shape, label) in [
-        (Shape::Line, gettext("Line")),
-        (Shape::Arrow, gettext("Arrow")),
-        (Shape::Rectangle, gettext("Rectangle")),
-        (Shape::Ellipse, gettext("Ellipse")),
+        (ShapeKind::Line, gettext("Line")),
+        (ShapeKind::Arrow, gettext("Arrow")),
+        (ShapeKind::Rectangle, gettext("Rectangle")),
+        (ShapeKind::Ellipse, gettext("Ellipse")),
     ] {
         let button = gtk::Button::builder()
             .child(&shape_icon(move || shape))
@@ -556,7 +555,7 @@ fn draw_text_icon(cr: &gtk::cairo::Context) {
 }
 
 /// A small drawing of the shape `shape()` returns, in the text color.
-fn shape_icon(shape: impl Fn() -> kritzel_ink::Shape + 'static) -> gtk::DrawingArea {
+fn shape_icon(shape: impl Fn() -> kritzel_core::ShapeKind + 'static) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::builder()
         .content_width(18)
         .content_height(18)
