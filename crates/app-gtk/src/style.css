@@ -44,3 +44,10 @@
 .label-red { background-color: @red_3; }
 .label-purple { background-color: @purple_3; }
 .label-brown { background-color: @brown_3; }
+
+/* The folder tile under a notebook or folder being dragged to it. */
+.drop-hover {
+  outline: 2px solid @accent_color;
+  outline-offset: 2px;
+  border-radius: 12px;
+}
