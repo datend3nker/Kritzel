@@ -99,17 +99,19 @@ measurements and decisions stay.
   - Pen values are logged per event via `GdkDeviceTool` and axes.
 - [x] **E2.2** Draw strokes with pressure-dependent width · `feature` `render`
   - Harder pressure gives visibly wider strokes.
-- [ ] **E2.3** Prototype rendering with vello/wgpu and tiny-skia · `research` `render`
+- [x] **E2.3** Prototype rendering with vello/wgpu and tiny-skia · `research` `render`
   - Both prototypes draw the same strokes.
+  - Only tiny-skia was built; vello/wgpu was dropped, see
+    [ADR 0006](decisions/0006-platforms-and-portable-rendering.md).
 - [ ] **E2.4** Measure latency from input event to frame · `research` `render`
-  - Numbers for both prototypes are recorded in the ADR.
-  - `KRITZEL_DEBUG=latency` measures it (see development.md); numbers
-    from a real tablet are still missing.
+  - Numbers for the renderer are recorded in the ADR.
+  - `KRITZEL_DEBUG=latency` measures it (see development.md); the numbers
+    from a real tablet still have to be entered in the ADR.
 - [ ] **E2.5** Test pen input on native Linux and WSLg · `research` `app-gtk`
   - Results per environment are documented in [development.md](development.md).
-- [ ] **E2.6** Decide the rendering backend · `research` `docs`
+- [x] **E2.6** Decide the rendering backend · `research` `docs`
   - ADR accepted ([ADR 0006](decisions/0006-platforms-and-portable-rendering.md)).
-- [ ] **E2.7** Confirm or revise GTK4 as UI toolkit · `research` `docs`
+- [x] **E2.7** Confirm or revise GTK4 as UI toolkit · `research` `docs`
   - ADR 0002 is accepted or superseded.
 
 ---
@@ -148,7 +150,7 @@ view described in [ui.md](ui.md#notebook).
   - Pen, highlighter, eraser and lasso; a few color and width presets.
 - [x] **E3.10** Show page thumbnails in a sidebar · `feature` `app-gtk`
   - Clicking a thumbnail scrolls to that page.
-- [ ] **E3.11** Show the selected color and width in the pen cursor · `feature` `app-gtk`
+- [x] **E3.11** Show the selected color and width in the pen cursor · `feature` `app-gtk`
   - Hovering pen or mouse shows a dot in the color and size of the next stroke.
 
 ### E4: Native file format
@@ -533,18 +535,22 @@ more than a blank sheet.
 
 **Tickets:**
 
-- [ ] **E14.1** Tag pages · `feature` `core` `app-gtk`
+- [x] **E14.1** Tag pages · `feature` `core` `app-gtk`
   - Add and remove tags on a page; tags are stored in the notebook file.
-- [ ] **E14.2** List all pages with a tag across the library · `feature` `io` `app-gtk`
+- [x] **E14.2** List all pages with a tag across the library · `feature` `io` `app-gtk`
   - Clicking a result opens the notebook at that page.
-- [ ] **E14.3** Give pages stable IDs for links · `feature` `core` `io`
+- [x] **E14.3** Give pages stable IDs for links · `feature` `core` `io`
   - IDs stay the same when pages, notebooks or folders are moved or renamed.
-- [ ] **E14.4** Link from a page to another page · `feature` `core` `app-gtk`
+- [x] **E14.4** Link from a page to another page · `feature` `core` `app-gtk`
   - Following a link opens the target page; the back button returns.
-- [ ] **E14.5** Show a clear message for links whose target is gone · `feature` `app-gtk`
-- [ ] **E14.6** Add page templates beyond the basic papers · `feature` `core` `render`
-  - For example planner, Cornell notes and music staff.
-- [ ] **E14.7** Save a page as a template · `feature` `io` `app-gtk`
+  - A link is the Markdown `[text](kritzel://page/<id>)`; *Copy Link to
+    This Page* makes it.
+- [x] **E14.5** Show a clear message for links whose target is gone · `feature` `app-gtk`
+- [x] **E14.6** Add page templates beyond the basic papers · `feature` `core` `render`
+  - Planner and Cornell notes are papers already; any page can be a
+    template (E14.7), for example one with a music staff drawn on it. No
+    music staff paper is built in.
+- [x] **E14.7** Save a page as a template · `feature` `io` `app-gtk`
 
 ### E15: Images and clipboard
 
@@ -561,16 +567,17 @@ out again.
 
 **Tickets:**
 
-- [ ] **E15.1** Add image objects to the document model · `feature` `core`
-  - Images are stored inside the notebook file (ADR 0007).
-- [ ] **E15.2** Insert an image from a file · `feature` `app-gtk`
-- [ ] **E15.3** Move, resize and delete images · `feature` `app-gtk`
-- [ ] **E15.4** Paste images from the clipboard · `feature` `app-gtk`
-- [ ] **E15.5** Paste formatted text as a text box · `feature` `text` `app-gtk`
+- [x] **E15.1** Add image objects to the document model · `feature` `core`
+  - Images are stored inside the notebook file (ADR 0007), as PNG.
+- [x] **E15.2** Insert an image from a file · `feature` `app-gtk`
+- [x] **E15.3** Move, resize and delete images
+  - With the lasso, like strokes and text boxes. · `feature` `app-gtk`
+- [x] **E15.4** Paste images from the clipboard · `feature` `app-gtk`
+- [x] **E15.5** Paste formatted text as a text box · `feature` `text` `app-gtk`
   - HTML from the clipboard becomes Markdown in a text box (needs E9).
-- [ ] **E15.6** Copy selected images and text to the clipboard · `feature` `app-gtk`
+- [x] **E15.6** Copy selected images and text to the clipboard · `feature` `app-gtk`
   - Other apps receive an image or formatted text.
-- [ ] **E15.7** Include images in PDF export · `feature` `pdf`
+- [x] **E15.7** Include images in PDF export · `feature` `pdf`
 
 ---
 

@@ -29,6 +29,9 @@ pub enum Tool {
     Eraser,
     /// Selects strokes to move or delete them.
     Lasso,
+    /// Selects the object that is tapped, or those inside a rectangle, and
+    /// moves them.
+    Select,
     /// Adds and edits text boxes.
     Text,
     /// Draws a line, arrow, rectangle or ellipse with the pen's color and
@@ -310,6 +313,13 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         &gettext("Lasso"),
         Some(&pen_tool),
     );
+    let select_tool = tool_button(
+        notebook,
+        Tool::Select,
+        &drawn_icon(draw_select_icon),
+        &gettext("Select"),
+        Some(&pen_tool),
+    );
     let text_tool = tool_button(
         notebook,
         Tool::Text,
@@ -324,6 +334,7 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         &highlighter_tool,
         &eraser_tool,
         &lasso_tool,
+        &select_tool,
         &text_tool,
         &shape_tool,
     ];
@@ -382,8 +393,7 @@ fn shape_controls(
     notebook: &Rc<Notebook>,
     group: &gtk::ToggleButton,
 ) -> (gtk::ToggleButton, gtk::MenuButton) {
-    use kritzel_ink::Shape;
-
+    use kritzel_core::ShapeKind;
     let icon = shape_icon({
         let notebook = notebook.clone();
         move || notebook.shape.get()
@@ -399,10 +409,10 @@ fn shape_controls(
     let choices = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let popover = gtk::Popover::builder().child(&choices).build();
     for (shape, label) in [
-        (Shape::Line, gettext("Line")),
-        (Shape::Arrow, gettext("Arrow")),
-        (Shape::Rectangle, gettext("Rectangle")),
-        (Shape::Ellipse, gettext("Ellipse")),
+        (ShapeKind::Line, gettext("Line")),
+        (ShapeKind::Arrow, gettext("Arrow")),
+        (ShapeKind::Rectangle, gettext("Rectangle")),
+        (ShapeKind::Ellipse, gettext("Ellipse")),
     ] {
         let button = gtk::Button::builder()
             .child(&shape_icon(move || shape))
@@ -520,6 +530,19 @@ fn draw_lasso_icon(cr: &gtk::cairo::Context) {
     let _ = cr.stroke();
 }
 
+/// A mouse pointer arrow.
+fn draw_select_icon(cr: &gtk::cairo::Context) {
+    cr.move_to(5.0, 3.0);
+    cr.line_to(5.0, 14.5);
+    cr.line_to(8.0, 11.5);
+    cr.line_to(10.5, 16.0);
+    cr.line_to(12.0, 15.0);
+    cr.line_to(9.5, 10.5);
+    cr.line_to(13.5, 10.5);
+    cr.close_path();
+    let _ = cr.stroke();
+}
+
 /// A capital T with a text cursor beside it.
 fn draw_text_icon(cr: &gtk::cairo::Context) {
     cr.move_to(3.0, 4.0);
@@ -532,7 +555,7 @@ fn draw_text_icon(cr: &gtk::cairo::Context) {
 }
 
 /// A small drawing of the shape `shape()` returns, in the text color.
-fn shape_icon(shape: impl Fn() -> kritzel_ink::Shape + 'static) -> gtk::DrawingArea {
+fn shape_icon(shape: impl Fn() -> kritzel_core::ShapeKind + 'static) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::builder()
         .content_width(18)
         .content_height(18)

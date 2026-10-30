@@ -43,7 +43,8 @@ Kritzel has a list of pages of one size.
   "0.13.0", so Rnote 0.13 opens it too. Pages are stacked with the
   "continuous vertical" layout, using the largest page size. Strokes are
   written as the smoothed curve Kritzel draws, with each point's width
-  kept; text boxes as plain text without Markdown syntax.
+  kept; text boxes as plain text without Markdown syntax. Pictures are
+  left out.
 
 ## Alternatives
 

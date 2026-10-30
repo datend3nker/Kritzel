@@ -25,7 +25,9 @@ Nextcloud or Syncthing copy as it is. So:
   without unpacking it.
 - The document is the entry `document.cbor`: [CBOR](https://cbor.io/)
   holding a format version and the pages with their strokes. Later entries
-  (images, previews) sit next to it.
+  (images, previews) sit next to it. `pages.cbor` lists each page's id and
+  tags, so the library can find pages by tag and link target without
+  reading whole notebooks; older files without it are opened for that.
 - The file layout is defined by its own types in the `io` crate, not by the
   document model in `core`, so the model can change without changing the
   format by accident.

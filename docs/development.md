@@ -124,6 +124,19 @@ the Flatpak from `main` every night and attaches it to the pre-release
 `nightly`, so the newest state can be used without building it. Versions you
 should rely on are the tags `v0.x`.
 
+## Releasing a version
+
+A version is a tag `v<version>` on `main`, for example `v0.1.0-alpha.1`
+(tags with a hyphen are pre-releases). Steps:
+
+1. Set `version` in the workspace `Cargo.toml` and add a `<release>` to
+   `data/io.github.datend3nker.Kritzel.metainfo.xml`, in a pull request.
+2. After it is merged, tag the merge commit and push the tag.
+
+The workflow `release.yml` then checks that the tag matches `Cargo.toml`,
+builds the Flatpak and the Windows installer and attaches both to a GitHub
+release. It has not run yet; the first run may need fixes.
+
 ## Flatpak
 
 To build and install Kritzel as a Flatpak, as users will get it:
