@@ -25,3 +25,4 @@ behind it is forgotten.
 | [0012](0012-journal-between-saves.md) | Journal between saves | proposed |
 | [0013](0013-formulas-with-latex-rust.md) | Formulas with latex-rust, diagrams with merman | proposed |
 | [0014](0014-endless-pages-in-every-direction.md) | Endless pages in every direction | proposed |
+| [0015](0015-adjustable-shapes.md) | Adjustable shapes are strokes that remember their shape | proposed |

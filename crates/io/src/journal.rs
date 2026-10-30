@@ -257,6 +257,12 @@ enum FileStep {
         page: u32,
         stroke: FileStroke,
     },
+    EditStroke {
+        page: u32,
+        index: u32,
+        before: FileStroke,
+        after: FileStroke,
+    },
     MoveItems {
         page: u32,
         strokes: Vec<u32>,
@@ -376,6 +382,17 @@ fn step_to_file(step: &Step) -> FileStep {
         Change::AddStroke { page, stroke } => FileStep::AddStroke {
             page: index(page),
             stroke: stroke_to_file(stroke),
+        },
+        Change::EditStroke {
+            page,
+            index: at,
+            before,
+            after,
+        } => FileStep::EditStroke {
+            page: index(page),
+            index: index(at),
+            before: stroke_to_file(before),
+            after: stroke_to_file(after),
         },
         Change::MoveItems {
             page,
@@ -556,6 +573,17 @@ fn step_from_file(file: FileStep) -> Option<Step> {
             page: index(page),
             stroke: stroke_from_file(stroke)?,
         },
+        FileStep::EditStroke {
+            page,
+            index: at,
+            before,
+            after,
+        } => Change::EditStroke {
+            page: index(page),
+            index: index(at),
+            before: stroke_from_file(before)?,
+            after: stroke_from_file(after)?,
+        },
         FileStep::MoveItems {
             page,
             strokes,
@@ -698,7 +726,7 @@ fn step_from_file(file: FileStep) -> Option<Step> {
 mod tests {
     use super::*;
     use crate::test_dir::TestDir;
-    use kritzel_core::{Color, Paper, Stroke, StrokePoint, TextBox};
+    use kritzel_core::{Color, Paper, Shape, ShapeKind, Stroke, StrokePoint, TextBox};
 
     fn stroke(y: f32) -> Stroke {
         let mut stroke = Stroke::new(2.0, Color::BLACK);
@@ -724,6 +752,20 @@ mod tests {
         document.add_stroke(0, stroke(100.0));
         document.add_stroke(0, stroke(200.0));
         document.move_items(0, &[1], &[], &[], 5.0, 0.0);
+        let mut shape = stroke(300.0);
+        shape.shape = Some(Shape {
+            kind: ShapeKind::Arrow,
+            from: (10.0, 300.0),
+            to: (20.0, 300.0),
+        });
+        document.add_stroke(0, shape.clone());
+        shape.shape = Some(Shape {
+            to: (40.0, 300.0),
+            ..shape.shape.unwrap()
+        });
+        document.set_stroke(0, 2, shape);
+        document.undo();
+        document.redo();
         document.remove_items(0, &[0], &[], &[]);
         document.undo();
         document.redo();
