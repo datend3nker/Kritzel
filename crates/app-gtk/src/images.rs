@@ -95,7 +95,29 @@ pub(crate) fn insert_texture(
     scrolled: &gtk::ScrolledWindow,
     texture: &gdk::Texture,
 ) {
-    let png = texture.save_to_png_bytes();
+    // Encoding a large picture takes a noticeable time, so it runs on a
+    // worker thread; the UI keeps responding meanwhile.
+    let texture = texture.clone();
+    let (notebook, pages, scrolled) = (notebook.clone(), pages.clone(), scrolled.clone());
+    glib::spawn_future_local(async move {
+        let encoding = gio::spawn_blocking({
+            let texture = texture.clone();
+            move || texture.save_to_png_bytes().to_vec()
+        });
+        // The worker only panics on a bug; there is nothing to insert then.
+        let Ok(png) = encoding.await else { return };
+        add_png(&notebook, &pages, &scrolled, &texture, png);
+    });
+}
+
+/// Adds the encoded picture `png` of `texture` to the page in view.
+fn add_png(
+    notebook: &Rc<Notebook>,
+    pages: &gtk::Box,
+    scrolled: &gtk::ScrolledWindow,
+    texture: &gdk::Texture,
+    png: Vec<u8>,
+) {
     if png.len() > ImageBox::MAX_BYTES {
         // Translators: shown when a picture is larger than 32 MiB.
         notebook.toast(&gettext("The image is too large"));
@@ -125,7 +147,7 @@ pub(crate) fn insert_texture(
         height,
         angle: 0.0,
         skew: 0.0,
-        png: png.to_vec().into(),
+        png: png.into(),
     };
     if !image.is_valid() {
         return;
