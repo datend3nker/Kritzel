@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-30 11:55+0100\n"
+"POT-Creation-Date: 2026-10-30 11:57+0100\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -18,9 +18,15 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 #. Translators: shown when a text box holds more than 1 MiB.
-#: crates/app-gtk/src/canvas.rs
+#. Translators: shown when pasted text is longer than 1 MiB.
+#: crates/app-gtk/src/canvas.rs crates/app-gtk/src/clipboard.rs
 msgid "The text was too long and was shortened"
 msgstr "Der Text war zu lang und wurde gekürzt"
+
+#. Translators: shown after text was pasted onto the page.
+#: crates/app-gtk/src/clipboard.rs
+msgid "Text pasted"
+msgstr "Text eingefügt"
 
 #. Translators: the top folder of the library, shown as its title.
 #: crates/app-gtk/src/folder_tree.rs crates/app-gtk/src/library.rs

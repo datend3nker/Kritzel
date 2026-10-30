@@ -118,7 +118,12 @@ The page takes up as much space as possible. Around it:
   library; *Back* returns. An emptied text box disappears.
 - **Images:** *Main Menu › Insert Image…* puts a picture from a file into
   the middle of the page in view; Ctrl+V pastes a picture from the
-  clipboard, and dropping an image file on the pages inserts it too. The
+  clipboard, and dropping an image file on the pages inserts it too.
+  Ctrl+V also pastes formatted text from a browser or office app as a text
+  box, with its headings, emphasis, lists, links and tables as Markdown,
+  or plain text as it is. Ctrl+C copies what the lasso selected: other
+  apps receive a picture of it, and for text boxes also their Markdown and
+  HTML. The
   lasso selects pictures like strokes and text boxes: circling pictures
   together with other things moves them with the round handle, resizes
   them with the square one (keeping proportions) and deletes them. A

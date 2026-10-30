@@ -370,6 +370,14 @@ impl Notebook {
     }
 
     /// Shows `message` to the user for a moment.
+    /// The page whose selection is the one that counts, if any.
+    pub(crate) fn selection_canvas(&self) -> Option<Canvas> {
+        self.selection_owner
+            .borrow()
+            .as_ref()
+            .and_then(|weak| weak.upgrade())
+    }
+
     pub fn toast(&self, message: &str) {
         if let Some(toasts) = self.toasts.upgrade() {
             toasts.add_toast(adw::Toast::new(message));
@@ -916,7 +924,8 @@ fn add_actions(
             Some(gtk::NamedAction::new(action)),
         ));
     }
-    crate::images::install(notebook, pages, scrolled, view, &actions, &shortcuts);
+    crate::images::install(notebook, pages, scrolled, &actions);
+    crate::clipboard::install(notebook, pages, scrolled, view, &shortcuts);
     view.add_controller(shortcuts);
 }
 

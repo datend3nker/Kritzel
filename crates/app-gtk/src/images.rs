@@ -19,17 +19,14 @@ const POINTS_PER_PIXEL: f32 = 0.75;
 /// A new picture is at most this share of the page's width.
 const MAX_SHARE_OF_PAGE: f32 = 0.6;
 
-/// Adds the actions and shortcuts that insert pictures to `view`'s
-/// notebook actions in `actions`: `insert-image` asks for a file, Ctrl+V
-/// pastes a picture from the clipboard, and dropping files on the pages
-/// inserts them.
+/// Adds the actions that insert pictures to the notebook actions in
+/// `actions`: `insert-image` asks for a file, and dropping files on the
+/// pages inserts them. Pasting is in `clipboard`.
 pub fn install(
     notebook: &Rc<Notebook>,
     pages: &gtk::Box,
     scrolled: &gtk::ScrolledWindow,
-    view: &adw::ToolbarView,
     actions: &gio::SimpleActionGroup,
-    shortcuts: &gtk::ShortcutController,
 ) {
     let insert = gio::SimpleAction::new("insert-image", None);
     insert.connect_activate({
@@ -37,37 +34,6 @@ pub fn install(
         move |_, _| ask_for_file(&notebook, &pages, &scrolled)
     });
     actions.add_action(&insert);
-
-    let paste = gtk::CallbackAction::new({
-        let (notebook, pages, scrolled) = (notebook.clone(), pages.clone(), scrolled.clone());
-        let view = view.downgrade();
-        move |_, _| {
-            let Some(view) = view.upgrade() else {
-                return glib::Propagation::Proceed;
-            };
-            // A text field pastes text itself.
-            if view
-                .root()
-                .and_then(|root| adw::prelude::RootExt::focus(&root))
-                .is_some_and(|focus| focus.is::<gtk::Editable>() || focus.is::<gtk::TextView>())
-            {
-                return glib::Propagation::Proceed;
-            }
-            let (notebook, pages, scrolled) = (notebook.clone(), pages.clone(), scrolled.clone());
-            view.clipboard()
-                .read_texture_async(None::<&gio::Cancellable>, move |texture| {
-                    // Nothing to do if the clipboard holds no picture.
-                    if let Ok(Some(texture)) = texture {
-                        insert_texture(&notebook, &pages, &scrolled, &texture);
-                    }
-                });
-            glib::Propagation::Stop
-        }
-    });
-    shortcuts.add_shortcut(gtk::Shortcut::new(
-        gtk::ShortcutTrigger::parse_string("<Control>v"),
-        Some(paste),
-    ));
 
     let drop = gtk::DropTarget::new(gio::File::static_type(), gdk::DragAction::COPY);
     drop.connect_drop({
@@ -123,7 +89,7 @@ fn insert_file(
 }
 
 /// Puts `texture` as a picture into the middle of the page in view.
-fn insert_texture(
+pub(crate) fn insert_texture(
     notebook: &Rc<Notebook>,
     pages: &gtk::Box,
     scrolled: &gtk::ScrolledWindow,
@@ -135,22 +101,7 @@ fn insert_texture(
         notebook.toast(&gettext("The image is too large"));
         return;
     }
-    let index = notebook::current_page(pages, scrolled);
-    let zoom = notebook.zoom.get();
-    let middle = pages
-        .observe_children()
-        .item(index as u32)
-        .and_downcast::<Canvas>()
-        .and_then(|canvas| {
-            scrolled.compute_point(
-                &canvas,
-                &graphene::Point::new(
-                    scrolled.width() as f32 / 2.0,
-                    scrolled.height() as f32 / 2.0,
-                ),
-            )
-        });
-
+    let (index, middle) = middle_of_view(notebook, pages, scrolled);
     let mut document = notebook.document.borrow_mut();
     let page = &document.pages()[index];
     let mut width = texture.width() as f32 * POINTS_PER_PIXEL;
@@ -158,16 +109,10 @@ fn insert_texture(
     let shrink = (page.size.width * MAX_SHARE_OF_PAGE / width).min(1.0);
     (width, height) = (width * shrink, height * shrink);
     // The middle of the view, or of the page if it is not on screen.
-    let (center_x, center_y) = match middle {
-        Some(point) => (
-            page.origin.0 + point.x() / zoom as f32,
-            page.origin.1 + point.y() / zoom as f32,
-        ),
-        None => (
-            page.origin.0 + page.size.width / 2.0,
-            page.origin.1 + page.size.height / 2.0,
-        ),
-    };
+    let (center_x, center_y) = middle.unwrap_or((
+        page.origin.0 + page.size.width / 2.0,
+        page.origin.1 + page.size.height / 2.0,
+    ));
     let x = (center_x - width / 2.0).clamp(
         page.origin.0,
         (page.origin.0 + page.size.width - width).max(page.origin.0),
@@ -192,4 +137,35 @@ fn insert_texture(
     notebook::show_change(notebook, pages, Some(Changed::Page(index)));
     // Translators: shown after a picture was inserted.
     notebook::offer_undo(notebook, &gettext("Image added"));
+}
+
+/// The page in the middle of the view and the point of it that lies in the
+/// middle of the view, in points on the page; `None` if the page is not on
+/// screen.
+pub(crate) fn middle_of_view(
+    notebook: &Notebook,
+    pages: &gtk::Box,
+    scrolled: &gtk::ScrolledWindow,
+) -> (usize, Option<(f32, f32)>) {
+    let index = notebook::current_page(pages, scrolled);
+    let zoom = notebook.zoom.get() as f32;
+    let middle = pages
+        .observe_children()
+        .item(index as u32)
+        .and_downcast::<Canvas>()
+        .and_then(|canvas| {
+            scrolled.compute_point(
+                &canvas,
+                &graphene::Point::new(
+                    scrolled.width() as f32 / 2.0,
+                    scrolled.height() as f32 / 2.0,
+                ),
+            )
+        });
+    let document = notebook.document.borrow();
+    let origin = document.pages()[index].origin;
+    (
+        index,
+        middle.map(|point| (origin.0 + point.x() / zoom, origin.1 + point.y() / zoom)),
+    )
 }

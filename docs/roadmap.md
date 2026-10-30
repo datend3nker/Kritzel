@@ -566,9 +566,9 @@ out again.
 - [x] **E15.3** Move, resize and delete images
   - With the lasso, like strokes and text boxes. · `feature` `app-gtk`
 - [x] **E15.4** Paste images from the clipboard · `feature` `app-gtk`
-- [ ] **E15.5** Paste formatted text as a text box · `feature` `text` `app-gtk`
+- [x] **E15.5** Paste formatted text as a text box · `feature` `text` `app-gtk`
   - HTML from the clipboard becomes Markdown in a text box (needs E9).
-- [ ] **E15.6** Copy selected images and text to the clipboard · `feature` `app-gtk`
+- [x] **E15.6** Copy selected images and text to the clipboard · `feature` `app-gtk`
   - Other apps receive an image or formatted text.
 - [x] **E15.7** Include images in PDF export · `feature` `pdf`
 
