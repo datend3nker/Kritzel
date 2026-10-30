@@ -52,10 +52,13 @@ The library shows the content of one folder as a grid:
   that choice.
 
 Creating a notebook asks for a title, the paper (blank, lined, squared,
-dotted, or the templates Cornell notes and weekly planner) and the page size (A4, Letter or endless). An endless page, like in
-OneNote, has the width of the regional paper size and grows downwards while
-writing: it starts two pages tall and always keeps a whole page free below
-the lowest ink. Scrolling down near its end makes room too.
+dotted, or the templates Cornell notes and weekly planner) and the page size
+(A4 or Letter).
+
+Endless pages (a page that grows while writing, like in OneNote) are not
+offered for now: they were too slow and buggy to use. Notebooks that already
+have them still open. The idea is in
+[ADR 0014](decisions/0014-endless-pages-in-every-direction.md).
 
 Each folder in the library is a real folder on disk and each notebook one
 file, see [ADR 0007](decisions/0007-library-as-folders-and-files.md). The
