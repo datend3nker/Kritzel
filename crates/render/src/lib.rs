@@ -7,10 +7,11 @@
 //! (`docs/decisions/0006-platforms-and-portable-rendering.md`).
 
 use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
 
 use kritzel_core::{
-    Brush, Color as PageColor, Layer, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH, PAPER_PATTERN_COLOR,
-    Page, PageSize, Stroke, StrokePoint, TextBox,
+    Brush, Color as PageColor, ImageBox, Layer, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH,
+    PAPER_PATTERN_COLOR, Page, PageSize, Stroke, StrokePoint, TextBox,
 };
 use kritzel_text::{Highlight, PathCommand};
 use tiny_skia::{
@@ -35,6 +36,37 @@ fn text_path(outline: &[PathCommand], left: f32, top: f32) -> Option<tiny_skia::
         }
     }
     builder.finish()
+}
+
+/// How many decoded pictures `decoded` keeps.
+const DECODED_PICTURES: usize = 8;
+
+/// Pictures decoded lately, newest last, each with the PNG it came from.
+/// Decoding is slow next to drawing, and the same pictures are drawn again
+/// at every scroll and zoom.
+static DECODED: Mutex<Vec<DecodedPicture>> = Mutex::new(Vec::new());
+
+/// A PNG and its pixels, `None` if it cannot be decoded.
+type DecodedPicture = (Arc<[u8]>, Option<Arc<Pixmap>>);
+
+/// The pixels of `png`, or `None` if it cannot be decoded. Pictures are
+/// recognized by the allocation of their PNG, which the document shares
+/// between a picture and its undo history; the cache holds a clone, so the
+/// allocation cannot be reused for another picture while it is cached.
+fn decoded(png: &Arc<[u8]>) -> Option<Arc<Pixmap>> {
+    let mut cache = DECODED.lock().ok()?;
+    if let Some(at) = cache.iter().position(|(key, _)| Arc::ptr_eq(key, png)) {
+        let entry = cache.remove(at);
+        let pixmap = entry.1.clone();
+        cache.push(entry);
+        return pixmap;
+    }
+    let pixmap = Pixmap::decode_png(png).ok().map(Arc::new);
+    if cache.len() == DECODED_PICTURES {
+        cache.remove(0);
+    }
+    cache.push((png.clone(), pixmap.clone()));
+    pixmap
 }
 
 /// Background color of the page.
@@ -98,6 +130,7 @@ impl Raster {
             raster.draw_background(pixels, width, height, page.size);
         }
         raster.draw_paper(page);
+        raster.draw_images(&page.images);
         raster.draw_layers(layers, &page.strokes, &page.texts);
         Some(raster)
     }
@@ -160,6 +193,37 @@ impl Raster {
         };
         self.pixmap
             .draw_pixmap(0, 0, image, &paint, transform, None);
+    }
+
+    /// Draws the pictures stretched to their boxes. Call after
+    /// `draw_paper`, before the strokes.
+    pub fn draw_images<'a>(&mut self, images: impl IntoIterator<Item = &'a ImageBox>) {
+        let paint = PixmapPaint {
+            quality: FilterQuality::Bicubic,
+            ..Default::default()
+        };
+        for image in images {
+            let Some(pixmap) = decoded(&image.png) else {
+                continue;
+            };
+            let transform = Transform::from_scale(
+                image.width / pixmap.width() as f32,
+                image.height / pixmap.height() as f32,
+            )
+            .post_concat(Transform::from_row(
+                1.0,
+                0.0,
+                image.skew,
+                1.0,
+                -image.skew * image.height / 2.0,
+                0.0,
+            ))
+            .post_translate(image.x, image.y)
+            .post_rotate_at(image.angle.to_degrees(), image.center().0, image.center().1)
+            .post_concat(self.transform());
+            self.pixmap
+                .draw_pixmap(0, 0, pixmap.as_ref().as_ref(), &paint, transform, None);
+        }
     }
 
     /// Draws the paper pattern of `page`; of an endless page only the part
@@ -514,6 +578,30 @@ mod tests {
         assert_eq!(raster.pixmap.pixel(2, 2).unwrap().alpha(), 0);
         raster.draw_stroke(&stroke);
         assert_eq!(raster.pixmap.pixel(10, 10).unwrap().alpha(), 255);
+    }
+
+    #[test]
+    fn a_picture_is_stretched_to_its_box() {
+        // A 2 × 2 red picture shown as 10 × 10 points at (5, 5).
+        let mut red = Pixmap::new(2, 2).unwrap();
+        red.fill(Color::from_rgba8(255, 0, 0, 255));
+        let image = ImageBox {
+            x: 5.0,
+            y: 5.0,
+            width: 10.0,
+            height: 10.0,
+            angle: 0.0,
+            skew: 0.0,
+            png: red.encode_png().unwrap().into(),
+        };
+        let mut raster = Raster::new(20, 20, 1.0).unwrap();
+        raster.draw_images([&image]);
+        let green = |x: u32, y: u32| raster.pixmap.pixel(x, y).unwrap().green();
+        assert_eq!(green(10, 10), 0);
+        assert_eq!(raster.pixmap.pixel(10, 10).unwrap().red(), 255);
+        // Outside the box the paper stays white.
+        assert_eq!(green(2, 2), 255);
+        assert_eq!(green(16, 16), 255);
     }
 
     #[test]
