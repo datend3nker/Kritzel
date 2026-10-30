@@ -768,6 +768,25 @@ mod imp {
                 }
             }
 
+            // The shape being dragged, as a plain line over the page.
+            if let (Some(_), Some(shape)) = (state.shape_start, &state.current) {
+                let cr = snapshot.append_cairo(&bounds);
+                let color = shape.color;
+                cr.set_source_rgb(
+                    f64::from(color.red) / 255.0,
+                    f64::from(color.green) / 255.0,
+                    f64::from(color.blue) / 255.0,
+                );
+                cr.set_line_width(f64::from(shape.width) * zoom);
+                cr.set_line_cap(gtk::cairo::LineCap::Round);
+                cr.set_line_join(gtk::cairo::LineJoin::Round);
+                for point in &shape.points {
+                    let (x, y) = self.widget_point((point.x, point.y));
+                    cr.line_to(x, y);
+                }
+                let _ = cr.stroke();
+            }
+
             // The text field and its bar are children of this widget, which
             // GTK draws only if the widget says so.
             if let Some(editor) = &state.editor {
@@ -1649,7 +1668,9 @@ mod imp {
                 to: end,
             };
             self.state.borrow_mut().current = Some(kritzel_ink::reshaped(&stroke, shape));
-            self.redraw();
+            // `snapshot` shows the shape as a line over the page; drawing
+            // the whole page again for every move would make dragging lag.
+            self.obj().queue_draw();
         }
 
         /// Sets a cursor that previews the chosen tool at the current zoom:
