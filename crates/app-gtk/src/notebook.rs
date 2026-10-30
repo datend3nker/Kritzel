@@ -129,11 +129,14 @@ pub fn save_all() {
 }
 
 /// Smallest and largest zoom. Ink is drawn only for the part of a page in
-/// view, but a PDF background is still rendered for the whole page (about
-/// 32 MB for A4 at zoom 2 on a HiDPI screen); the upper limit keeps that in
-/// check.
+/// view. A PDF background is rendered for the whole page, but at most at
+/// `canvas::MAX_BACKGROUND_PIXELS`, so it gets blurry when zoomed in far
+/// while the ink stays sharp.
 const MIN_ZOOM: f64 = 0.5;
-const MAX_ZOOM: f64 = 2.0;
+const MAX_ZOOM: f64 = 8.0;
+
+/// How long after the last zoom step the pages are drawn sharp again.
+const ZOOM_SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// How much one step of the scroll wheel zooms with Ctrl held.
 const ZOOM_STEP: f64 = 1.1;
@@ -158,6 +161,12 @@ pub struct Notebook {
     pub text_size: Cell<f32>,
     /// Logical pixels per point on the page.
     pub zoom: Cell<f64>,
+    /// Whether the zoom changed a moment ago and may change again. The
+    /// pages then show their old picture, stretched, instead of drawing
+    /// everything anew for every step; see `ZOOM_SETTLE`.
+    pub zooming: Cell<bool>,
+    /// Ends `zooming` after the last step.
+    zoom_settle: RefCell<Option<glib::SourceId>>,
     /// Shows the latest pen sample, if the debug overlay is on.
     pub debug_overlay: Option<gtk::Label>,
     /// Measures how long new ink takes to show, if that debug tool is on.
@@ -608,6 +617,8 @@ pub fn new(
         layer: Cell::new(layer),
         text_size: Cell::new(kritzel_core::TextBox::DEFAULT_SIZE),
         zoom: Cell::new(1.0),
+        zooming: Cell::new(false),
+        zoom_settle: RefCell::default(),
         debug_overlay: debug::options().overlay.then(debug::new_overlay_label),
         latency: debug::options().latency.then(debug::LatencyMeter::new),
         undo_action: gio::SimpleAction::new("undo", None),
@@ -1268,7 +1279,7 @@ fn add_zoom_controllers(notebook: &Rc<Notebook>, pages: &gtk::Box, scrolled: &gt
 /// Sets the zoom and scrolls so that the content under `anchor` (in
 /// coordinates of the scrolled window) stays where it is.
 fn zoom_to(
-    notebook: &Notebook,
+    notebook: &Rc<Notebook>,
     pages: &gtk::Box,
     scrolled: &gtk::ScrolledWindow,
     zoom: f64,
@@ -1280,12 +1291,36 @@ fn zoom_to(
         return;
     }
     notebook.zoom.set(zoom);
+    notebook.zooming.set(true);
 
     let mut page = pages.first_child();
     while let Some(widget) = page {
         widget.queue_resize();
         page = widget.next_sibling();
     }
+    // Drawing every page anew for every step of a pinch or the wheel is
+    // slow; until the zoom rests the pages stretch what they have.
+    if let Some(timer) = notebook.zoom_settle.borrow_mut().take() {
+        timer.remove();
+    }
+    let settled = glib::timeout_add_local_once(ZOOM_SETTLE, {
+        let (notebook, pages) = (Rc::downgrade(notebook), pages.clone());
+        move || {
+            let Some(notebook) = notebook.upgrade() else {
+                return;
+            };
+            notebook.zoom_settle.take();
+            notebook.zooming.set(false);
+            let mut page = pages.first_child();
+            while let Some(widget) = page {
+                if let Some(canvas) = widget.downcast_ref::<Canvas>() {
+                    canvas.settle_zoom();
+                }
+                page = widget.next_sibling();
+            }
+        }
+    });
+    *notebook.zoom_settle.borrow_mut() = Some(settled);
 
     // The new scroll range is only known after the pages are laid out again,
     // which happens before idle callbacks run. The gaps between the pages do

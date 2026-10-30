@@ -87,6 +87,12 @@ impl Canvas {
         self.imp().update_area();
     }
 
+    /// Draws the page sharp again at the current zoom, after a series of
+    /// zoom steps in which it only stretched its old picture.
+    pub fn settle_zoom(&self) {
+        self.imp().settle_zoom();
+    }
+
     /// Whether the widget has its size for the page's current origin and
     /// size. After an endless page changed its extent, it is not until GTK
     /// lays it out again.
@@ -139,6 +145,26 @@ const HANDLE_REACH: f64 = 20.0;
 /// Half the side of the square handle at the frame's lower right corner
 /// that resizes the selection, in logical pixels.
 const CORNER_HANDLE_SIZE: f64 = 7.0;
+
+/// Most pixels the rendering of a page's PDF background may have: 64 MB.
+/// Zoomed in further, the background is a little blurry, but memory stays
+/// in check; the ink and text are always drawn sharp.
+const MAX_BACKGROUND_PIXELS: u64 = 16_000_000;
+
+/// The size to render a PDF background at when the page is `width` ×
+/// `height` device pixels: that size, or smaller with the same proportions
+/// if it would take too much memory.
+fn background_size(width: u32, height: u32) -> (u32, u32) {
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels <= MAX_BACKGROUND_PIXELS {
+        return (width, height);
+    }
+    let shrink = (MAX_BACKGROUND_PIXELS as f64 / pixels as f64).sqrt();
+    (
+        ((f64::from(width) * shrink) as u32).max(1),
+        ((f64::from(height) * shrink) as u32).max(1),
+    )
+}
 
 /// Longest side of the picture a copied selection becomes, in pixels.
 const COPY_MAX_PIXELS: f32 = 4096.0;
@@ -235,6 +261,9 @@ mod imp {
         /// Only what is in view and a screen around it is drawn, so long
         /// pages and high zoom need little memory (roadmap E19.1).
         area: Option<graphene::Rect>,
+        /// The zoom the raster was drawn at. While the notebook is zooming,
+        /// it is shown stretched by the zoom over this.
+        raster_zoom: f64,
         /// The raster as a texture GTK can show. Reset whenever the raster
         /// changes and rebuilt on the next frame.
         texture: Option<gdk::Texture>,
@@ -610,8 +639,11 @@ mod imp {
             self.parent_size_allocate(width, height, baseline);
 
             self.state.borrow_mut().allocated_for = Some((self.page_origin(), self.page_size()));
-            self.rebuild_raster();
-            self.schedule_background();
+            // Zooming draws the old picture stretched until it settles.
+            if !self.notebook().zooming.get() {
+                self.rebuild_raster();
+                self.schedule_background();
+            }
             // An endless page fits itself to the view once it is laid out:
             // when the notebook opens, and to catch up with scrolling that
             // happened while it waited for its new size.
@@ -658,6 +690,18 @@ mod imp {
                 return;
             };
             let transform = Self::lifted_transform(state);
+            // After zooming and before drawing sharp again, the picture is
+            // stretched to the new zoom.
+            let stretch = match state.raster_zoom {
+                drawn_at if drawn_at > 0.0 => (self.notebook().zoom.get() / drawn_at) as f32,
+                _ => 1.0,
+            };
+            let area = graphene::Rect::new(
+                area.x() * stretch,
+                area.y() * stretch,
+                area.width() * stretch,
+                area.height() * stretch,
+            );
             let texture = state.texture.get_or_insert_with(|| texture_from(raster));
             let obj = self.obj();
             let bounds = graphene::Rect::new(0.0, 0.0, obj.width() as f32, obj.height() as f32);
@@ -1006,7 +1050,7 @@ mod imp {
             // only part of it.
             let obj = self.obj();
             let scale = obj.scale_factor();
-            let size = ((obj.width() * scale) as u32, (obj.height() * scale) as u32);
+            let size = background_size((obj.width() * scale) as u32, (obj.height() * scale) as u32);
             if size.0 == 0 || size.1 == 0 {
                 return;
             }
@@ -1083,6 +1127,7 @@ mod imp {
             // `snapshot`, and fail the same way, over and over.
             let changed = state.raster.is_some() || raster.is_some();
             state.area = raster.as_ref().and(area);
+            state.raster_zoom = zoom;
             state.raster = raster;
             state.texture = None;
             drop(state);
@@ -1101,6 +1146,10 @@ mod imp {
 
         /// Whether the raster holds everything of the page in view.
         fn raster_covers_view(&self) -> bool {
+            // The stretched picture is made to fit when zooming settles.
+            if self.notebook().zooming.get() {
+                return true;
+            }
             let held = self.state.borrow().area;
             match (self.visible_area(0.0), held) {
                 (None, _) => true,
@@ -1109,8 +1158,17 @@ mod imp {
             }
         }
 
+        /// See `Canvas::settle_zoom`.
+        pub(super) fn settle_zoom(&self) {
+            self.rebuild_raster();
+            self.schedule_background();
+        }
+
         /// See `Canvas::update_area`.
         pub(super) fn update_area(&self) {
+            if self.notebook().zooming.get() {
+                return;
+            }
             // A page that left the view keeps its raster while it is near,
             // for scrolling back, and gives it up once it is far.
             let far = self.state.borrow().raster.is_some()
@@ -2267,6 +2325,15 @@ mod tests {
             false,
         );
         assert!((edit.now.angle - 20f32.to_radians()).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_huge_pdf_background_is_rendered_smaller_in_the_same_proportions() {
+        assert_eq!(background_size(2380, 3368), (2380, 3368));
+        let (width, height) = background_size(9520, 13472);
+        assert!(u64::from(width) * u64::from(height) <= MAX_BACKGROUND_PIXELS);
+        let ratio = f64::from(width) / f64::from(height);
+        assert!((ratio - 9520.0 / 13472.0).abs() < 0.001);
     }
 
     #[test]
