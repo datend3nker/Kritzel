@@ -66,3 +66,10 @@ textview.inline-text {
   padding: 4px 8px;
   box-shadow: 0 1px 4px alpha(black, 0.3);
 }
+
+/* The folder tile under a notebook or folder being dragged to it. */
+.drop-hover {
+  outline: 2px solid @accent_color;
+  outline-offset: 2px;
+  border-radius: 12px;
+}

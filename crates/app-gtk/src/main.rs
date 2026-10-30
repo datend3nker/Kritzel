@@ -9,15 +9,18 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod canvas;
+mod clipboard;
 mod cursor;
 mod debug;
 mod endless;
 mod folder_tree;
+mod images;
 mod layers;
 mod library;
 mod logging;
 mod markdown_editor;
 mod notebook;
+mod page_tools;
 mod pen;
 mod preferences;
 mod report;
@@ -159,7 +162,25 @@ fn add_app_actions(app: &adw::Application) {
         })
         .build();
 
-    app.add_action_entries([about, detailed_logging, preferences, open_note]);
+    // Follows a link to a page; the parameter is the page's id in hex.
+    let open_page = gio::ActionEntry::builder("open-page")
+        .parameter_type(Some(glib::VariantTy::STRING))
+        .activate(|app: &adw::Application, _, parameter| {
+            let id = parameter
+                .and_then(|value| value.get::<String>())
+                .and_then(|text| u64::from_str_radix(&text, 16).ok());
+            let toasts = app
+                .active_window()
+                .and_then(|window| window.downcast::<adw::ApplicationWindow>().ok())
+                .and_then(|window| window.content())
+                .and_downcast::<adw::ToastOverlay>();
+            if let (Some(id), Some(toasts)) = (id, toasts) {
+                library::open_page(&toasts, id);
+            }
+        })
+        .build();
+
+    app.add_action_entries([about, detailed_logging, preferences, open_note, open_page]);
     app.set_accels_for_action("app.preferences", &["<Control>comma"]);
 }
 

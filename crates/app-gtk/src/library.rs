@@ -75,14 +75,12 @@ pub fn paper_choices() -> [(String, PaperChoice, Paper); 6] {
 }
 
 /// The page sizes a new notebook can have, with their names, and whether
-/// the page is endless. An endless page starts as large as the paper the
-/// user's region uses.
-pub fn size_choices() -> [(String, SizeChoice, PageSize, bool); 3] {
-    let regional = if prefers_letter() {
-        PageSize::LETTER
-    } else {
-        PageSize::A4
-    };
+/// the page is endless.
+///
+/// Endless pages are not offered for now: they are too slow and buggy to
+/// use (ADR 0014). Notebooks that have them still open, and
+/// `SizeChoice::Endless` stays so saved settings still read.
+pub fn size_choices() -> [(String, SizeChoice, PageSize, bool); 2] {
     [
         ("A4".to_owned(), SizeChoice::A4, PageSize::A4, false),
         // Translators: the US paper size.
@@ -92,9 +90,6 @@ pub fn size_choices() -> [(String, SizeChoice, PageSize, bool); 3] {
             PageSize::LETTER,
             false,
         ),
-        // Translators: a page size: one page that reaches in every
-        // direction, like a whiteboard.
-        (gettext("Endless"), SizeChoice::Endless, regional, true),
     ]
 }
 
@@ -669,6 +664,7 @@ impl Place {
                     move |notebook| place.open_notebook(&notebook.path),
                 )
             };
+            self.add_drag_and_drop(&tile, &entry);
             grid.append(&tile);
         }
         grid
@@ -999,17 +995,76 @@ impl Place {
             let Some(target) = result.ok().and_then(|folder| folder.path()) else {
                 return;
             };
-            match kritzel_io::move_into(&path, &target) {
-                Ok(moved) => {
-                    crate::settings::update(|settings| settings.favorite_moved(&path, &moved));
-                    place.refresh();
+            place.move_path(&path, &target);
+        });
+    }
+
+    /// Moves the folder or notebook at `path` into the folder `target`,
+    /// keeping its favorite star, tags and color, and shows the result.
+    fn move_path(self: &Rc<Self>, path: &Path, target: &Path) {
+        match kritzel_io::move_into(path, target) {
+            Ok(moved) => {
+                crate::settings::update(|settings| settings.favorite_moved(path, &moved));
+                self.refresh();
+            }
+            Err(error) => {
+                glib::g_warning!("kritzel", "Could not move {}: {error}", path.display());
+                self.toast(&file_error_message(&error, &notebook::file_title(path)));
+            }
+        }
+    }
+
+    /// Lets the tile of `entry` be dragged onto the tile of a folder, which
+    /// moves it there, and, if it is a folder, take what is dropped on it.
+    fn add_drag_and_drop(self: &Rc<Self>, tile: &gtk::Overlay, entry: &kritzel_io::Entry) {
+        let source = gtk::DragSource::builder()
+            .actions(gdk::DragAction::MOVE)
+            .content(&gdk::ContentProvider::for_value(
+                &entry.path.to_string_lossy().to_value(),
+            ))
+            .build();
+        tile.add_controller(source);
+        if !entry.path.is_dir() {
+            return;
+        }
+        let target = gtk::DropTarget::new(String::static_type(), gdk::DragAction::MOVE);
+        target.connect_enter({
+            let tile = tile.downgrade();
+            move |_, _, _| {
+                if let Some(tile) = tile.upgrade() {
+                    tile.add_css_class("drop-hover");
                 }
-                Err(error) => {
-                    glib::g_warning!("kritzel", "Could not move {}: {error}", path.display());
-                    place.toast(&file_error_message(&error, &notebook::file_title(&path)));
+                gdk::DragAction::MOVE
+            }
+        });
+        target.connect_leave({
+            let tile = tile.downgrade();
+            move |_| {
+                if let Some(tile) = tile.upgrade() {
+                    tile.remove_css_class("drop-hover");
                 }
             }
         });
+        target.connect_drop({
+            let (place, folder) = (self.clone(), entry.path.clone());
+            let tile = tile.downgrade();
+            move |_, value, _, _| {
+                if let Some(tile) = tile.upgrade() {
+                    tile.remove_css_class("drop-hover");
+                }
+                let Ok(dropped) = value.get::<String>() else {
+                    return false;
+                };
+                let dropped = PathBuf::from(dropped);
+                // Onto itself or into its own content: nothing to move.
+                if dropped == folder || folder.starts_with(&dropped) {
+                    return false;
+                }
+                place.move_path(&dropped, &folder);
+                true
+            }
+        });
+        tile.add_controller(target);
     }
 
     /// Asks where to export the notebook at `path` as `format`, then
@@ -1168,9 +1223,11 @@ pub fn new_notebook_rows() -> (adw::ComboRow, adw::ComboRow) {
         sizes.iter().map(|(label, _, _, _)| label.as_str()),
     );
     let wanted = settings.new_size.unwrap_or_else(regional_size);
-    let size_index = sizes
-        .iter()
-        .position(|(_, choice, _, _)| *choice == wanted)
+    // A saved choice that is not offered any more (endless) gives way to the
+    // region's paper.
+    let position = |wanted| sizes.iter().position(|(_, choice, _, _)| *choice == wanted);
+    let size_index = position(wanted)
+        .or_else(|| position(regional_size()))
         .unwrap_or(0);
     size.set_selected(size_index as u32);
     (paper, size)
@@ -1324,6 +1381,56 @@ pub fn open_notebook_named(
             toasts.add_toast(adw::Toast::new(&message));
         }
     }
+}
+
+/// Opens the notebook at `path` and shows its page with `id`, from a link
+/// or a search result. A notebook that is open already is not opened
+/// twice; its page is shown.
+pub fn open_page_in(toasts: &adw::ToastOverlay, path: &Path, id: u64) {
+    if !notebook::is_open(path) {
+        let Some(navigation) = toasts.child().and_downcast::<adw::NavigationView>() else {
+            return;
+        };
+        open_notebook(&navigation, toasts, path);
+    }
+    // The view is laid out a moment after it is shown.
+    let path = path.to_path_buf();
+    glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+        notebook::show_page(&path, id);
+    });
+}
+
+/// Follows a link to the page with `id`: in an open notebook, else in the
+/// library, which is searched off the user interface. Says so when the page
+/// is gone.
+pub fn open_page(toasts: &adw::ToastOverlay, id: u64) {
+    if let Some(path) = notebook::open_notebook_with_page(id) {
+        open_page_in(toasts, &path, id);
+        return;
+    }
+    let dir = library_dir();
+    let toasts = toasts.clone();
+    glib::spawn_future_local(async move {
+        let found = gio::spawn_blocking(move || {
+            kritzel_io::index_pages(&dir)
+                .into_iter()
+                .find(|(_, entries)| entries.iter().any(|entry| entry.id == id))
+                .map(|(path, _)| path)
+        })
+        .await
+        .ok()
+        .flatten();
+        match found {
+            Some(path) => open_page_in(&toasts, &path, id),
+            None => {
+                // Translators: shown when a link to a page leads nowhere,
+                // for example because the page or its notebook was deleted.
+                toasts.add_toast(adw::Toast::new(&gettext(
+                    "The page this link points to was not found",
+                )));
+            }
+        }
+    });
 }
 
 /// Shows `document`, saved at `path`, on top of `navigation`. See

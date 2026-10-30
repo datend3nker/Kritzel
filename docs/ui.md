@@ -34,6 +34,8 @@ The library shows the content of one folder as a grid:
   file manager and delete, behind
   the ⋮ button, a right click or a long press. Deleting moves to the system
   trash, so nothing is lost by accident.
+  Dragging a tile onto a folder tile moves it into that folder, the same
+  as *Move To…*.
 - **Favorites:** any folder or notebook can be added to the favorites
   from its menu. It gets a star, and the library's top folder lists the
   favorites first, wherever they are.
@@ -50,10 +52,13 @@ The library shows the content of one folder as a grid:
   that choice.
 
 Creating a notebook asks for a title, the paper (blank, lined, squared,
-dotted, or the templates Cornell notes and weekly planner) and the page size (A4, Letter or endless). An endless page, like in
-OneNote, has the width of the regional paper size and grows downwards while
-writing: it starts two pages tall and always keeps a whole page free below
-the lowest ink. Scrolling down near its end makes room too.
+dotted, or the templates Cornell notes and weekly planner) and the page size
+(A4 or Letter).
+
+Endless pages (a page that grows while writing, like in OneNote) are not
+offered for now: they were too slow and buggy to use. Notebooks that already
+have them still open. The idea is in
+[ADR 0014](decisions/0014-endless-pages-in-every-direction.md).
 
 Each folder in the library is a real folder on disk and each notebook one
 file, see [ADR 0007](decisions/0007-library-as-folders-and-files.md). The
@@ -91,6 +96,14 @@ The page takes up as much space as possible. Around it:
   lasso drawn anywhere else, even inside the frame, selects anew. A
   floating *Delete* button below the pages (or the Delete key) removes
   them.
+- **Select:** tapping a stroke, text box or picture with the select tool
+  selects it; dragging it, or anything inside the dashed frame, moves it.
+  Dragging a rectangle over empty paper selects what lies inside, and the
+  frame's handles work as with the lasso.
+- **Adjusting shapes:** a line, arrow, rectangle or ellipse drawn with the
+  shape tool keeps its shape. Select it and drag the round handle at either
+  end to change it; the dashed frame still moves and scales it. Shapes
+  drawn before this stay ordinary strokes.
 - **Text:** tapping the page with the text tool puts a text field for
   Markdown right where the text box will be; tapping a text box edits it in
   place, with no window. The field grows with the text and previews
@@ -114,6 +127,35 @@ The page takes up as much space as possible. Around it:
   tap on a task box ticks it, a tap on a web link opens it, and a tap on
   a `[[wiki link]]` opens the notebook of that name from anywhere in the
   library; *Back* returns. An emptied text box disappears.
+- **Images:** *Main Menu › Insert Image…* puts a picture from a file into
+  the middle of the page in view; Ctrl+V pastes a picture from the
+  clipboard, and dropping an image file on the pages inserts it too.
+  Ctrl+V also pastes formatted text from a browser or office app as a text
+  box, with its headings, emphasis, lists, links and tables as Markdown,
+  or plain text as it is. Ctrl+C copies what the lasso selected: other
+  apps receive a picture of it, and for text boxes also their Markdown and
+  HTML. The
+  lasso selects pictures like strokes and text boxes: circling pictures
+  together with other things moves them with the round handle, resizes
+  them with the square one (keeping proportions) and deletes them. A
+  picture selected alone has its own frame that turns with it: the round
+  handle above it moves it, the square one at the lower right corner
+  stretches it freely along its own sides (with Shift it keeps its
+  proportions), the round one with an open circle at the upper right
+  corner turns it about its middle, snapping to steps of 15 degrees, and
+  the round one with a dash below its lower side shears it sideways.
+  Pictures lie below the ink. Notebooks keep
+  them as PNG; they appear in PDF exports but not in Rnote files.
+- **Organizing pages:** *Main Menu › Tags of This Page…* gives the page in
+  view tags, saved in the notebook. *Find Pages by Tag…* lists the tags of
+  all pages in the library and, for the one chosen, its pages; choosing a
+  page opens its notebook there. *Copy Link to This Page* copies a link to
+  paste into a text box; tapping it with the text tool opens the page, or
+  says so when the page is gone. The link names the page by an id that
+  stays when the notebook is renamed or moved. *Add Page* has a menu
+  behind it: *Save Page as Template…* keeps the page in view (paper, ink,
+  text and pictures, but not a PDF background or tags) and lists it under
+  *Add Page from Template*, which adds a copy after the page in view.
 - **Page sidebar:** thumbnails of all pages. Clicking one scrolls there; new
   pages are added at the end or after the current page.
 - **Pages** scroll vertically and continuously.

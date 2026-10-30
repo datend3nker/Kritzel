@@ -75,6 +75,36 @@ pub fn list_folder(dir: &Path) -> io::Result<FolderContent> {
     Ok(content)
 }
 
+/// How deep `index_pages` follows folders, so a loop of links cannot keep
+/// it busy.
+const MAX_DEPTH: usize = 16;
+
+/// Every notebook in `dir` and the folders below it, with its pages' ids and
+/// tags in order. Notebooks that cannot be read are left out. This opens
+/// each notebook's page list, which is quick for notebooks saved by this
+/// version and slow for older ones; call it off the user interface.
+pub fn index_pages(dir: &Path) -> Vec<(PathBuf, Vec<native::PageEntry>)> {
+    let mut found = Vec::new();
+    index_folder(dir, 0, &mut found);
+    found
+}
+
+fn index_folder(dir: &Path, depth: usize, found: &mut Vec<(PathBuf, Vec<native::PageEntry>)>) {
+    let Ok(content) = list_folder(dir) else {
+        return;
+    };
+    for notebook in content.notebooks {
+        if let Some(entries) = native::page_entries(&notebook.path) {
+            found.push((notebook.path, entries));
+        }
+    }
+    if depth < MAX_DEPTH {
+        for folder in content.folders {
+            index_folder(&folder.path, depth + 1, found);
+        }
+    }
+}
+
 /// A path for a new notebook called `name` in `dir` that does not exist
 /// yet: `name.kritzel`, or `name 2.kritzel`, `name 3.kritzel` and so on.
 pub fn new_notebook_path(dir: &Path, name: &str) -> PathBuf {
@@ -297,6 +327,26 @@ mod tests {
             Some(course.join("Linear Algebra.kritzel"))
         );
         assert_eq!(find_notebook(&dir.0, "Missing"), None);
+    }
+
+    #[test]
+    fn pages_are_indexed_across_folders() {
+        use kritzel_core::{Document, PageSize};
+
+        let dir = TestDir::new("index-pages");
+        let course = dir.0.join("Uni");
+        fs::create_dir_all(&course).unwrap();
+        let mut document = Document::new(PageSize::A4);
+        document.set_tags(0, ["exam"]);
+        native::save(&document, 0, None, &course.join("Math.kritzel")).unwrap();
+        // Not a notebook: left out without a fuss.
+        fs::write(dir.0.join("Broken.kritzel"), b"nope").unwrap();
+
+        let found = index_pages(&dir.0);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, course.join("Math.kritzel"));
+        assert_eq!(found[0].1[0].tags, ["exam"]);
+        assert_eq!(found[0].1[0].id, document.pages()[0].id);
     }
 
     #[test]

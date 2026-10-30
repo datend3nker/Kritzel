@@ -1,6 +1,8 @@
 # 0014: Endless pages in every direction
 
-- **Status:** proposed
+- **Status:** proposed; paused. New notebooks cannot have endless pages
+  since the first alpha tests found them too slow and buggy. Existing ones
+  open, and the code stays until the problems are understood.
 - **Date:** 2026-10-17
 
 ## Context

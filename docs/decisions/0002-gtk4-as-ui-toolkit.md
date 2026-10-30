@@ -1,6 +1,6 @@
 # 0002: GTK4 as UI toolkit
 
-- **Status:** proposed (to be verified in the pen spike)
+- **Status:** accepted
 - **Date:** 2026-10-09
 
 ## Context
@@ -25,3 +25,12 @@ GTK4 with libadwaita via `gtk4-rs`, possibly with relm4.
 - Usually smooth on Wayland, more device-dependent on X11.
 - A different frontend stays possible because the core knows nothing about
   GTK.
+
+## Verification (pen spike)
+
+GTK4 with libadwaita has carried Kritzel since the first pen prototype:
+pressure, tilt and the eraser end arrive through `GdkDeviceTool` and the
+event axes, text input works with IME, and Windows builds exist. Writing
+with a real pen felt immediate to the maintainer on native Linux (see
+[ADR 0006](0006-platforms-and-portable-rendering.md) for the measured
+numbers). No reason to switch toolkits came up, so the decision stands.

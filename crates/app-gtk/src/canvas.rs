@@ -36,10 +36,10 @@ const PRESSURE_WITHOUT_AXIS: f32 = 1.0;
 const BACKGROUND_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// Width of a new text box, in points, unless the page is too narrow.
-const TEXT_BOX_WIDTH: f32 = 300.0;
+pub(crate) const TEXT_BOX_WIDTH: f32 = 300.0;
 
 /// Narrowest a new text box gets, in points, near the right edge.
-const MIN_TEXT_BOX_WIDTH: f32 = 80.0;
+pub(crate) const MIN_TEXT_BOX_WIDTH: f32 = 80.0;
 
 /// Space kept between a new text box and the right edge, in points.
 const TEXT_BOX_MARGIN: f32 = 24.0;
@@ -87,6 +87,12 @@ impl Canvas {
         self.imp().update_area();
     }
 
+    /// Draws the page sharp again at the current zoom, after a series of
+    /// zoom steps in which it only stretched its old picture.
+    pub fn settle_zoom(&self) {
+        self.imp().settle_zoom();
+    }
+
     /// Whether the widget has its size for the page's current origin and
     /// size. After an endless page changed its extent, it is not until GTK
     /// lays it out again.
@@ -103,6 +109,18 @@ impl Canvas {
     /// undoable change.
     pub fn delete_selection(&self) {
         self.imp().delete_selection();
+    }
+
+    /// Puts the selection on `clipboard` for other apps. Returns whether
+    /// there was a selection to copy.
+    pub fn copy_selection(&self, clipboard: &gdk::Clipboard) -> bool {
+        match self.imp().copied_selection() {
+            Some(copied) => {
+                copied.put_on(clipboard);
+                true
+            }
+            None => false,
+        }
     }
 }
 
@@ -127,6 +145,37 @@ const HANDLE_REACH: f64 = 20.0;
 /// Half the side of the square handle at the frame's lower right corner
 /// that resizes the selection, in logical pixels.
 const CORNER_HANDLE_SIZE: f64 = 7.0;
+
+/// Most pixels the rendering of a page's PDF background may have: 64 MB.
+/// Zoomed in further, the background is a little blurry, but memory stays
+/// in check; the ink and text are always drawn sharp.
+const MAX_BACKGROUND_PIXELS: u64 = 16_000_000;
+
+/// The size to render a PDF background at when the page is `width` ×
+/// `height` device pixels: that size, or smaller with the same proportions
+/// if it would take too much memory.
+fn background_size(width: u32, height: u32) -> (u32, u32) {
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels <= MAX_BACKGROUND_PIXELS {
+        return (width, height);
+    }
+    let shrink = (MAX_BACKGROUND_PIXELS as f64 / pixels as f64).sqrt();
+    (
+        ((f64::from(width) * shrink) as u32).max(1),
+        ((f64::from(height) * shrink) as u32).max(1),
+    )
+}
+
+/// Longest side of the picture a copied selection becomes, in pixels.
+const COPY_MAX_PIXELS: f32 = 4096.0;
+
+/// Smallest and largest side of a picture, in points, when it is stretched.
+const MIN_IMAGE_SIDE: f32 = 8.0;
+const MAX_IMAGE_SIDE: f32 = 10_000.0;
+
+/// How close, in radians (about 3 degrees), a turned picture comes to a
+/// step of 15 degrees before it snaps to it.
+const IMAGE_SNAP: f32 = 0.05;
 
 /// Smallest and largest scale one drag of the corner handle gives, so
 /// strokes cannot shrink to nothing or grow without end by accident.
@@ -191,6 +240,11 @@ mod imp {
         pub(super) selection: Selection,
         /// While the selection is moved or resized by a handle.
         drag: Option<Drag>,
+        /// While the one selected picture is moved, stretched or turned by
+        /// a handle.
+        image_edit: Option<ImageEdit>,
+        /// While an end of the selected shape is dragged.
+        shape_edit: Option<ShapeEdit>,
         /// The text box being edited, if any.
         editor: Option<TextEditor>,
         /// While the text tool holds a text box: which one and how.
@@ -211,6 +265,9 @@ mod imp {
         /// Only what is in view and a screen around it is drawn, so long
         /// pages and high zoom need little memory (roadmap E19.1).
         area: Option<graphene::Rect>,
+        /// The zoom the raster was drawn at. While the notebook is zooming,
+        /// it is shown stretched by the zoom over this.
+        raster_zoom: f64,
         /// The raster as a texture GTK can show. Reset whenever the raster
         /// changes and rebuilt on the next frame.
         texture: Option<gdk::Texture>,
@@ -301,13 +358,136 @@ mod imp {
     pub(super) struct Selection {
         /// Indices of the selected strokes.
         strokes: Vec<usize>,
+        /// Indices of the selected pictures.
+        images: Vec<usize>,
         /// Indices of the selected text boxes.
         texts: Vec<usize>,
     }
 
     impl Selection {
         fn is_empty(&self) -> bool {
-            self.strokes.is_empty() && self.texts.is_empty()
+            self.strokes.is_empty() && self.images.is_empty() && self.texts.is_empty()
+        }
+    }
+
+    /// What a handle of a single selected picture does.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) enum ImageHandle {
+        Move,
+        /// Stretches the picture by its lower right corner, freely.
+        Stretch,
+        /// Turns the picture about its middle.
+        Turn,
+        /// Shears the picture sideways by the middle of its lower side.
+        Shear,
+    }
+
+    /// The one selected picture, held by one of its handles.
+    #[derive(Debug, Clone)]
+    pub(super) struct ImageEdit {
+        pub(super) index: usize,
+        pub(super) handle: ImageHandle,
+        /// The picture as it was when the pen came down.
+        pub(super) before: kritzel_core::ImageBox,
+        /// The picture as dragged so far.
+        pub(super) now: kritzel_core::ImageBox,
+        /// Where the pen came down, in points on the page.
+        pub(super) start: (f32, f32),
+    }
+
+    impl ImageEdit {
+        /// Follows the pen to `point`.
+        /// With `keep_shape` the picture keeps its proportions when stretched.
+        pub(super) fn follow(&mut self, point: (f32, f32), keep_shape: bool) {
+            let before = &self.before;
+            match self.handle {
+                ImageHandle::Move => {
+                    self.now.x = before.x + point.0 - self.start.0;
+                    self.now.y = before.y + point.1 - self.start.1;
+                }
+                ImageHandle::Stretch => {
+                    // The upper left corner stays; the lower right corner
+                    // follows the pen along the picture's own sides. Its
+                    // distance from the upper left one is the width plus
+                    // the shear over the height, and the height.
+                    let (sin, cos) = before.angle.sin_cos();
+                    let [corner, ..] = before.corners();
+                    let (dx, dy) = (point.0 - corner.0, point.1 - corner.1);
+                    let (along, down) = (dx * cos + dy * sin, -dx * sin + dy * cos);
+                    let mut height = down;
+                    let mut width = along - before.skew * down;
+                    if keep_shape {
+                        let scale = (width * before.width + height * before.height)
+                            / (before.width.powi(2) + before.height.powi(2));
+                        (width, height) = (scale * before.width, scale * before.height);
+                    }
+                    let width = width.clamp(MIN_IMAGE_SIDE, MAX_IMAGE_SIDE);
+                    let height = height.clamp(MIN_IMAGE_SIDE, MAX_IMAGE_SIDE);
+                    // The upper left corner lies this far from the middle.
+                    let (left, top) = (-width / 2.0 - before.skew * height / 2.0, -height / 2.0);
+                    let center = (
+                        corner.0 - (left * cos - top * sin),
+                        corner.1 - (left * sin + top * cos),
+                    );
+                    self.now = kritzel_core::ImageBox {
+                        x: center.0 - width / 2.0,
+                        y: center.1 - height / 2.0,
+                        width,
+                        height,
+                        ..before.clone()
+                    };
+                }
+                ImageHandle::Shear => {
+                    // The lower side's middle follows the pen along the
+                    // picture's width.
+                    let (sin, cos) = before.angle.sin_cos();
+                    let along = (point.0 - self.start.0) * cos + (point.1 - self.start.1) * sin;
+                    self.now.skew = (before.skew + 2.0 * along / before.height).clamp(
+                        -kritzel_core::ImageBox::MAX_SKEW,
+                        kritzel_core::ImageBox::MAX_SKEW,
+                    );
+                }
+                ImageHandle::Turn => {
+                    let (cx, cy) = before.center();
+                    let around = |(x, y): (f32, f32)| (y - cy).atan2(x - cx);
+                    let turned = before.angle + around(point) - around(self.start);
+                    // Close to a step of 15 degrees, it snaps to it.
+                    let step = std::f32::consts::PI / 12.0;
+                    let nearest = (turned / step).round() * step;
+                    self.now.angle = match (turned - nearest).abs() < IMAGE_SNAP {
+                        true => nearest,
+                        false => turned,
+                    };
+                }
+            }
+        }
+    }
+
+    /// An end of a shape, held by its handle.
+    struct ShapeEdit {
+        /// The stroke's index on the page.
+        index: usize,
+        /// Whether the shape's `to` is held, else its `from`.
+        to: bool,
+        /// The stroke when the pen came down.
+        before: Stroke,
+        /// The stroke as the pen has dragged it so far.
+        now: Stroke,
+    }
+
+    impl ShapeEdit {
+        /// Follows the pen to `point`: the held end goes there and the
+        /// shape's line is drawn anew.
+        fn follow(&mut self, point: (f32, f32)) {
+            let Some(mut shape) = self.before.shape else {
+                return;
+            };
+            if self.to {
+                shape.to = point;
+            } else {
+                shape.from = point;
+            }
+            self.now = kritzel_ink::reshaped(&self.before, shape);
         }
     }
 
@@ -468,6 +648,7 @@ mod imp {
             // screen scale. A child of the page asking for room (the text
             // field) lays out the page again without any of them changing,
             // and drawing the page for that would make typing slow.
+            let zooming = self.notebook().zooming.get();
             let key = (
                 width,
                 height,
@@ -478,10 +659,14 @@ mod imp {
             let unchanged = {
                 let mut state = self.state.borrow_mut();
                 let unchanged = state.raster.is_some() && state.allocation == Some(key);
-                state.allocation = Some(key);
+                // Zooming draws the old picture stretched until it settles;
+                // the key stays, so the raster is made anew then.
+                if !zooming {
+                    state.allocation = Some(key);
+                }
                 unchanged
             };
-            if !unchanged {
+            if !unchanged && !zooming {
                 self.rebuild_raster();
                 self.schedule_background();
             }
@@ -528,6 +713,18 @@ mod imp {
                 return;
             };
             let transform = Self::lifted_transform(state);
+            // After zooming and before drawing sharp again, the picture is
+            // stretched to the new zoom.
+            let stretch = match state.raster_zoom {
+                drawn_at if drawn_at > 0.0 => (self.notebook().zoom.get() / drawn_at) as f32,
+                _ => 1.0,
+            };
+            let area = graphene::Rect::new(
+                area.x() * stretch,
+                area.y() * stretch,
+                area.width() * stretch,
+                area.height() * stretch,
+            );
             let texture = state.texture.get_or_insert_with(|| texture_from(raster));
             let obj = self.obj();
             let bounds = graphene::Rect::new(0.0, 0.0, obj.width() as f32, obj.height() as f32);
@@ -581,8 +778,22 @@ mod imp {
 
             // The lasso and the selection frame are part of the interface,
             // not of the page, so they are drawn by GTK on top.
-            let frame = self.selection_bounds_in(state);
-            if state.lasso.is_none() && frame.is_none() {
+            // One picture alone has a frame that turns with it and handles
+            // of its own; anything else a frame around all of it.
+            let single = self.selected_image(state);
+            let frame = match single {
+                Some(_) => None,
+                None => self.selection_bounds_in(state),
+            };
+            let adjusted = match &state.shape_edit {
+                Some(edit) => Some(edit.now.clone()),
+                None => self.selected_shape(state).map(|(_, stroke)| stroke),
+            };
+            let ends = adjusted
+                .and_then(|stroke| stroke.shape)
+                .filter(|_| state.drag.is_none())
+                .map(|shape| self.shape_handles(&shape));
+            if state.lasso.is_none() && frame.is_none() && single.is_none() && ends.is_none() {
                 return;
             }
             let cr = snapshot.append_cairo(&bounds);
@@ -597,6 +808,18 @@ mod imp {
                 }
                 cr.close_path();
             }
+            if let Some((_, image)) = &single {
+                let center = self.widget_point(image.center());
+                for (number, corner) in image.corners().into_iter().enumerate() {
+                    let (x, y) =
+                        away_from(center, self.widget_point(corner), SELECTION_PADDING * 1.4);
+                    match number {
+                        0 => cr.move_to(x, y),
+                        _ => cr.line_to(x, y),
+                    }
+                }
+                cr.close_path();
+            }
             if let Some(frame) = frame {
                 let (left, top) = self.widget_point((frame.min_x, frame.min_y));
                 cr.rectangle(
@@ -608,6 +831,39 @@ mod imp {
             }
             // Drawing into a snapshot cannot fail in a way we could handle.
             let _ = cr.stroke();
+            if let Some((_, image)) = &single {
+                cr.set_dash(&[], 0.0);
+                cr.set_line_width(2.0);
+                for (handle, (x, y)) in self.image_handles(image) {
+                    match handle {
+                        ImageHandle::Stretch => cr.rectangle(
+                            x - CORNER_HANDLE_SIZE,
+                            y - CORNER_HANDLE_SIZE,
+                            2.0 * CORNER_HANDLE_SIZE,
+                            2.0 * CORNER_HANDLE_SIZE,
+                        ),
+                        _ => cr.arc(x, y, HANDLE_RADIUS, 0.0, std::f64::consts::TAU),
+                    }
+                    let _ = cr.fill_preserve();
+                    cr.set_source_rgb(1.0, 1.0, 1.0);
+                    match handle {
+                        // An open circle inside says "turn".
+                        ImageHandle::Turn => {
+                            cr.new_sub_path();
+                            cr.arc(x, y, HANDLE_RADIUS * 0.5, 0.5, std::f64::consts::TAU - 0.5);
+                        }
+                        // A dash says "slide sideways".
+                        ImageHandle::Shear => {
+                            cr.move_to(x - HANDLE_RADIUS * 0.5, y);
+                            cr.line_to(x + HANDLE_RADIUS * 0.5, y);
+                        }
+                        _ => {}
+                    }
+                    let _ = cr.stroke();
+                    let (red, green, blue) = SELECTION_COLOR;
+                    cr.set_source_rgb(red, green, blue);
+                }
+            }
             if let Some(frame) = frame {
                 cr.set_dash(&[], 0.0);
                 cr.set_line_width(2.0);
@@ -624,6 +880,18 @@ mod imp {
                 let _ = cr.fill_preserve();
                 cr.set_source_rgb(1.0, 1.0, 1.0);
                 let _ = cr.stroke();
+            }
+            if let Some(ends) = ends {
+                cr.set_dash(&[], 0.0);
+                cr.set_line_width(2.0);
+                for (x, y) in ends {
+                    cr.new_sub_path();
+                    cr.arc(x, y, HANDLE_RADIUS, 0.0, std::f64::consts::TAU);
+                    cr.set_source_rgb(red, green, blue);
+                    let _ = cr.fill_preserve();
+                    cr.set_source_rgb(1.0, 1.0, 1.0);
+                    let _ = cr.stroke();
+                }
             }
         }
     }
@@ -660,6 +928,14 @@ mod imp {
                     raster.draw_background(&image.pixels, image.width, image.height, page.size);
                 }
                 raster.draw_paper(page);
+                let still: Vec<&kritzel_core::ImageBox> = (page.images.iter().enumerate())
+                    .filter(|(index, _)| {
+                        (state.drag.is_none() || !state.selection.images.contains(index))
+                            && (state.image_edit.as_ref()).is_none_or(|edit| edit.index != *index)
+                    })
+                    .map(|(_, image)| image)
+                    .collect();
+                raster.draw_images(still);
                 let erased = state.erased.as_deref().unwrap_or_default();
                 // What is dragged is left out here and drawn by `lift`;
                 // the document changes only when the drag ends.
@@ -670,7 +946,10 @@ mod imp {
                     .iter()
                     .enumerate()
                     .filter(|(index, _)| !erased.contains(index) && !dragged(index))
-                    .map(|(_, stroke)| stroke);
+                    .map(|(index, stroke)| match &state.shape_edit {
+                        Some(edit) if edit.index == index => &edit.now,
+                        _ => stroke,
+                    });
                 let mut texts = page.texts.clone();
                 match (&state.text_drag, &state.editor) {
                     _ if state.drag.is_some() => {
@@ -713,16 +992,27 @@ mod imp {
             };
             let document = self.document().borrow();
             let page = &document.pages()[self.page_index.get()];
-            let (strokes, mut texts): (Vec<&Stroke>, Vec<TextBox>) = match state.drag {
+            let (strokes, images, mut texts): (
+                Vec<&Stroke>,
+                Vec<&kritzel_core::ImageBox>,
+                Vec<TextBox>,
+            ) = match state.drag {
                 Some(_) => (
                     (state.selection.strokes.iter())
                         .map(|&index| &page.strokes[index])
+                        .collect(),
+                    (state.selection.images.iter())
+                        .map(|&index| &page.images[index])
                         .collect(),
                     (state.selection.texts.iter())
                         .map(|&index| page.texts[index].clone())
                         .collect(),
                 ),
-                None => (Vec::new(), Vec::new()),
+                None => (Vec::new(), Vec::new(), Vec::new()),
+            };
+            let images = match &state.image_edit {
+                Some(edit) => vec![&edit.now],
+                None => images,
             };
             // A box that changes its width is laid out anew for every
             // motion, at its place; a moved box keeps its layout.
@@ -735,7 +1025,7 @@ mod imp {
                     false => drag.text.clone(),
                 });
             texts.extend(text);
-            if strokes.is_empty() && texts.is_empty() {
+            if strokes.is_empty() && images.is_empty() && texts.is_empty() {
                 return;
             }
             let (highlights, ink): (Vec<&Stroke>, Vec<&Stroke>) = strokes
@@ -747,6 +1037,7 @@ mod imp {
                 texture_from(&highlight_raster)
             });
             let mut ink_raster = raster.blank_like();
+            ink_raster.draw_images(images);
             ink_raster.draw_layers(document.layers(), ink, &texts);
             state.lifted = Some(Lifted {
                 highlights,
@@ -792,7 +1083,7 @@ mod imp {
             // only part of it.
             let obj = self.obj();
             let scale = obj.scale_factor();
-            let size = ((obj.width() * scale) as u32, (obj.height() * scale) as u32);
+            let size = background_size((obj.width() * scale) as u32, (obj.height() * scale) as u32);
             if size.0 == 0 || size.1 == 0 {
                 return;
             }
@@ -869,6 +1160,7 @@ mod imp {
             // `snapshot`, and fail the same way, over and over.
             let changed = state.raster.is_some() || raster.is_some();
             state.area = raster.as_ref().and(area);
+            state.raster_zoom = zoom;
             state.raster = raster;
             state.texture = None;
             drop(state);
@@ -887,6 +1179,10 @@ mod imp {
 
         /// Whether the raster holds everything of the page in view.
         fn raster_covers_view(&self) -> bool {
+            // The stretched picture is made to fit when zooming settles.
+            if self.notebook().zooming.get() {
+                return true;
+            }
             let held = self.state.borrow().area;
             match (self.visible_area(0.0), held) {
                 (None, _) => true,
@@ -895,8 +1191,17 @@ mod imp {
             }
         }
 
+        /// See `Canvas::settle_zoom`.
+        pub(super) fn settle_zoom(&self) {
+            self.rebuild_raster();
+            self.schedule_background();
+        }
+
         /// See `Canvas::update_area`.
         pub(super) fn update_area(&self) {
+            if self.notebook().zooming.get() {
+                return;
+            }
             // A page that left the view keeps its raster while it is near,
             // for scrolling back, and gives it up once it is far.
             let far = self.state.borrow().raster.is_some()
@@ -924,10 +1229,33 @@ mod imp {
             bounds.intersection(&visible).is_some()
         }
 
+        /// The one selected stroke, if it is a shape that can be adjusted.
+        fn selected_shape(&self, state: &State) -> Option<(usize, Stroke)> {
+            let selection = &state.selection;
+            let [index] = selection.strokes[..] else {
+                return None;
+            };
+            if !selection.texts.is_empty() {
+                return None;
+            }
+            let document = self.document().borrow();
+            let stroke = document.pages()[self.page_index.get()].strokes.get(index)?;
+            stroke.shape.is_some().then(|| (index, stroke.clone()))
+        }
+
+        /// Where the handles at the ends of `shape` sit in the widget:
+        /// `from` first, then `to`.
+        fn shape_handles(&self, shape: &kritzel_core::Shape) -> [(f64, f64); 2] {
+            [self.widget_point(shape.from), self.widget_point(shape.to)]
+        }
+
         /// The frame around the selection, in points on the page, moved
         /// and resized along while it is dragged. `None` without a
         /// selection.
         fn selection_bounds_in(&self, state: &State) -> Option<Bounds> {
+            if state.shape_edit.is_some() {
+                return None;
+            }
             if let Some(drag) = &state.drag {
                 return Some(drag.frame.transformed(&drag.transform));
             }
@@ -935,6 +1263,7 @@ mod imp {
             let page = &document.pages()[self.page_index.get()];
             kritzel_ink::content_bounds(
                 (state.selection.strokes.iter()).map(|&index| &page.strokes[index]),
+                (state.selection.images.iter()).map(|&index| &page.images[index]),
                 (state.selection.texts.iter()).map(|&index| {
                     let text = &page.texts[index];
                     (text, text_height(text))
@@ -968,6 +1297,64 @@ mod imp {
             let zoom = self.notebook().zoom.get();
             let (left, top) = self.page_origin();
             (f64::from(x - left) * zoom, f64::from(y - top) * zoom)
+        }
+
+        /// The one selected picture and its index, if the selection is only
+        /// that. It comes as dragged so far.
+        fn selected_image(&self, state: &State) -> Option<(usize, kritzel_core::ImageBox)> {
+            let selection = &state.selection;
+            if !selection.strokes.is_empty()
+                || !selection.texts.is_empty()
+                || selection.images.len() != 1
+            {
+                return None;
+            }
+            let index = selection.images[0];
+            if let Some(edit) = &state.image_edit {
+                return Some((index, edit.now.clone()));
+            }
+            let document = self.document().borrow();
+            let image = document.pages()[self.page_index.get()].images.get(index)?;
+            Some((index, image.clone()))
+        }
+
+        /// Where the handles of the single selected `image` sit, in
+        /// logical pixels, turning with it: the one that moves it above
+        /// the middle of its top side, the one that stretches it at the
+        /// lower right corner and the one that turns it at the upper right
+        /// corner.
+        fn image_handles(&self, image: &kritzel_core::ImageBox) -> [(ImageHandle, (f64, f64)); 4] {
+            let corners = image.corners().map(|corner| self.widget_point(corner));
+            let center = self.widget_point(image.center());
+            let top_middle = (
+                (corners[0].0 + corners[1].0) / 2.0,
+                (corners[0].1 + corners[1].1) / 2.0,
+            );
+            [
+                (
+                    ImageHandle::Move,
+                    away_from(center, top_middle, SELECTION_PADDING + HANDLE_GAP),
+                ),
+                (
+                    ImageHandle::Stretch,
+                    away_from(center, corners[2], SELECTION_PADDING * 1.4),
+                ),
+                (
+                    ImageHandle::Turn,
+                    away_from(center, corners[1], SELECTION_PADDING + HANDLE_GAP / 2.0),
+                ),
+                (
+                    ImageHandle::Shear,
+                    away_from(
+                        center,
+                        (
+                            (corners[2].0 + corners[3].0) / 2.0,
+                            (corners[2].1 + corners[3].1) / 2.0,
+                        ),
+                        SELECTION_PADDING + HANDLE_GAP / 2.0,
+                    ),
+                ),
+            ]
         }
 
         /// Where the handle of a selection with `bounds` (in points) sits,
@@ -1033,7 +1420,7 @@ mod imp {
                 self.update_shape(sample);
                 return;
             }
-            if tool == Tool::Lasso {
+            if matches!(tool, Tool::Lasso | Tool::Select) {
                 self.lasso_down(sample);
                 return;
             }
@@ -1074,6 +1461,19 @@ mod imp {
                     self.obj().queue_draw();
                     return;
                 }
+                if let Some(edit) = &mut state.image_edit {
+                    edit.follow(point, sample.shift);
+                    drop(state);
+                    self.lift();
+                    self.obj().queue_draw();
+                    return;
+                }
+                if let Some(edit) = &mut state.shape_edit {
+                    edit.follow(point);
+                    drop(state);
+                    self.redraw();
+                    return;
+                }
                 let lifted = state.lifted.is_some();
                 if let Some(drag) = &mut state.text_drag {
                     drag.offset = (point.0 - drag.start.0, point.1 - drag.start.1);
@@ -1090,7 +1490,12 @@ mod imp {
                     return;
                 }
                 if let Some(lasso) = &mut state.lasso {
-                    lasso.push(point);
+                    if self.notebook().tool.get() == Tool::Select {
+                        let (x0, y0) = lasso[0];
+                        *lasso = vec![(x0, y0), (point.0, y0), point, (x0, point.1)];
+                    } else {
+                        lasso.push(point);
+                    }
                     drop(state);
                     self.obj().queue_draw();
                     return;
@@ -1113,7 +1518,7 @@ mod imp {
             if let Some(erased) = erased {
                 self.document()
                     .borrow_mut()
-                    .remove_items(self.page_index.get(), &erased, &[]);
+                    .remove_items(self.page_index.get(), &erased, &[], &[]);
                 self.notebook()
                     .changed(Changed::Page(self.page_index.get()));
                 self.redraw();
@@ -1194,6 +1599,15 @@ mod imp {
                     self.redraw();
                     true
                 }
+                Some(kritzel_text::Action::OpenLink { url })
+                    if crate::page_tools::page_id_in(&url).is_some() =>
+                {
+                    let id = url.trim_start_matches(crate::page_tools::PAGE_LINK_PREFIX);
+                    let _ = self
+                        .obj()
+                        .activate_action("app.open-page", Some(&id.to_variant()));
+                    true
+                }
                 Some(kritzel_text::Action::OpenLink { url }) => {
                     let window = self.obj().root().and_downcast::<gtk::Window>();
                     gtk::UriLauncher::new(&url).launch(
@@ -1229,16 +1643,12 @@ mod imp {
             let mut stroke = Stroke::new(pen.width, pen.color);
             stroke.layer = notebook.layer.get();
             stroke.started_at_ms = now_ms();
-            for (x, y) in kritzel_ink::shape_points(notebook.shape.get(), start, end) {
-                stroke.push(StrokePoint {
-                    x,
-                    y,
-                    pressure: 1.0,
-                    time_ms: 0,
-                    tilt: None,
-                });
-            }
-            self.state.borrow_mut().current = Some(stroke);
+            let shape = kritzel_core::Shape {
+                kind: notebook.shape.get(),
+                from: start,
+                to: end,
+            };
+            self.state.borrow_mut().current = Some(kritzel_ink::reshaped(&stroke, shape));
             self.redraw();
         }
 
@@ -1263,6 +1673,8 @@ mod imp {
                     cursor::new(Shape::Dot(pen.color), f64::from(pen.width) * zoom)
                 }
                 Tool::Eraser => cursor::new(Shape::Ring, ERASER_RADIUS * 2.0),
+                Tool::Select => gdk::Cursor::from_name("default", None)
+                    .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
                 Tool::Lasso | Tool::Shape => gdk::Cursor::from_name("crosshair", None)
                     .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
                 Tool::Text => gdk::Cursor::from_name("text", None)
@@ -1270,6 +1682,51 @@ mod imp {
             };
             self.obj().set_cursor(Some(&cursor));
             self.state.borrow_mut().cursor_for = Some(key);
+        }
+
+        /// The selection as a picture, with the Markdown of its text boxes.
+        pub(super) fn copied_selection(&self) -> Option<crate::clipboard::Copied> {
+            let state = self.state.borrow();
+            let selection = &state.selection;
+            if selection.is_empty() {
+                return None;
+            }
+            let document = self.document().borrow();
+            let page = &document.pages()[self.page_index.get()];
+            let strokes: Vec<&Stroke> = (selection.strokes.iter())
+                .map(|&index| &page.strokes[index])
+                .collect();
+            let images: Vec<&kritzel_core::ImageBox> = (selection.images.iter())
+                .map(|&index| &page.images[index])
+                .collect();
+            let texts: Vec<&TextBox> = (selection.texts.iter())
+                .map(|&index| &page.texts[index])
+                .collect();
+            let area = kritzel_ink::content_bounds(
+                strokes.iter().copied(),
+                images.iter().copied(),
+                texts.iter().map(|&text| (text, text_height(text))),
+            )?;
+            // Twice the page's resolution, but at most this many pixels on
+            // a side.
+            let (width, height) = (area.max_x - area.min_x, area.max_y - area.min_y);
+            let scale = (COPY_MAX_PIXELS / width.max(height)).min(2.0);
+            let mut raster = Raster::for_area(
+                (width * scale).ceil() as u32,
+                (height * scale).ceil() as u32,
+                scale,
+                (area.min_x, area.min_y),
+            )?;
+            raster.draw_images(images);
+            raster.draw_layers(document.layers(), strokes, texts.iter().copied());
+            let markdown = (!texts.is_empty()).then(|| {
+                let parts: Vec<&str> = texts.iter().map(|text| text.markdown.as_str()).collect();
+                parts.join("\n\n")
+            });
+            Some(crate::clipboard::Copied {
+                picture: texture_from(&raster),
+                markdown,
+            })
         }
 
         pub(super) fn clear_selection(&self) {
@@ -1286,9 +1743,12 @@ mod imp {
                 return;
             }
             let page = self.page_index.get();
-            self.document()
-                .borrow_mut()
-                .remove_items(page, &selection.strokes, &selection.texts);
+            self.document().borrow_mut().remove_items(
+                page,
+                &selection.strokes,
+                &selection.images,
+                &selection.texts,
+            );
             self.notebook().selection_changed(false);
             self.notebook().changed(Changed::Page(page));
             self.redraw();
@@ -1481,6 +1941,43 @@ mod imp {
         /// starts moving or resizing it, anywhere else starts a new lasso.
         fn lasso_down(&self, sample: &PenSample) {
             let point = self.page_point(sample);
+            let single = self.selected_image(&self.state.borrow());
+            if let Some((index, image)) = single {
+                let grabbed = (self.image_handles(&image).into_iter())
+                    .map(|(handle, (x, y))| (handle, (sample.x - x).hypot(sample.y - y)))
+                    .filter(|&(_, distance)| distance <= HANDLE_REACH)
+                    .min_by(|a, b| a.1.total_cmp(&b.1));
+                if let Some((handle, _)) = grabbed {
+                    self.state.borrow_mut().image_edit = Some(ImageEdit {
+                        index,
+                        handle,
+                        before: image.clone(),
+                        now: image,
+                        start: point,
+                    });
+                    // The picture leaves the page and is lifted.
+                    self.redraw();
+                    return;
+                }
+            }
+            let shape = self.selected_shape(&self.state.borrow());
+            if let Some((index, before)) = shape {
+                let ends = self.shape_handles(&before.shape.expect("a shape was selected"));
+                let grabbed = (ends.into_iter().enumerate())
+                    .map(|(number, (x, y))| (number == 1, (sample.x - x).hypot(sample.y - y)))
+                    .filter(|&(_, distance)| distance <= HANDLE_REACH)
+                    .min_by(|a, b| a.1.total_cmp(&b.1));
+                if let Some((to, _)) = grabbed {
+                    self.state.borrow_mut().shape_edit = Some(ShapeEdit {
+                        index,
+                        to,
+                        now: before.clone(),
+                        before,
+                    });
+                    self.redraw();
+                    return;
+                }
+            }
             let drag = {
                 let state = self.state.borrow();
                 self.selection_bounds_in(&state).and_then(|frame| {
@@ -1501,14 +1998,114 @@ mod imp {
                 self.redraw();
                 return;
             }
+            if self.notebook().tool.get() == Tool::Select && self.select_down(point) {
+                return;
+            }
             self.obj().clear_selection();
             self.notebook().take_selection(&self.obj());
             self.state.borrow_mut().lasso = Some(vec![point]);
             self.obj().queue_draw();
         }
 
+        /// With the select tool: a touch inside the selection frame or on an
+        /// object starts moving the selection, selecting the object first
+        /// if it is not selected yet. Returns false on empty paper, where a
+        /// rectangle is dragged instead.
+        fn select_down(&self, point: (f32, f32)) -> bool {
+            let inside = |frame: Bounds| {
+                (frame.min_x..=frame.max_x).contains(&point.0)
+                    && (frame.min_y..=frame.max_y).contains(&point.1)
+            };
+            let frame = self.selection_bounds_in(&self.state.borrow());
+            let frame = match frame.filter(|&frame| inside(frame)) {
+                Some(frame) => frame,
+                None => {
+                    let Some(hit) = self.item_at(point) else {
+                        return false;
+                    };
+                    self.state.borrow_mut().selection = hit;
+                    self.notebook().selection_changed(true);
+                    let frame = self.selection_bounds_in(&self.state.borrow());
+                    let Some(frame) = frame else {
+                        return false;
+                    };
+                    frame
+                }
+            };
+            self.state.borrow_mut().drag = Some(Drag {
+                start: point,
+                frame,
+                resize: false,
+                transform: Transform::moving((0.0, 0.0)),
+            });
+            self.redraw();
+            true
+        }
+
+        /// The topmost object of the current layers at `point`, as a
+        /// selection of just it: a stroke the point touches, else a text
+        /// box or picture it lies in.
+        fn item_at(&self, point: (f32, f32)) -> Option<Selection> {
+            let document = self.document().borrow();
+            let on_current_layer = self.notebook().on_current_layer(&document);
+            let page = &document.pages()[self.page_index.get()];
+            let radius = (ERASER_RADIUS / self.notebook().zoom.get()) as f32;
+            let inside = |bounds: kritzel_ink::Bounds| {
+                (bounds.min_x..=bounds.max_x).contains(&point.0)
+                    && (bounds.min_y..=bounds.max_y).contains(&point.1)
+            };
+            let stroke = (page.strokes.iter().enumerate()).rev().find(|(_, stroke)| {
+                on_current_layer(stroke.layer)
+                    && kritzel_ink::hits(stroke, point.0, point.1, radius)
+            });
+            if let Some((index, _)) = stroke {
+                return Some(Selection {
+                    strokes: vec![index],
+                    ..Selection::default()
+                });
+            }
+            let text = (page.texts.iter().enumerate())
+                .rev()
+                .find(|(_, text)| on_current_layer(text.layer) && inside(text_bounds(text)));
+            if let Some((index, _)) = text {
+                return Some(Selection {
+                    texts: vec![index],
+                    ..Selection::default()
+                });
+            }
+            (page.images.iter().enumerate())
+                .rev()
+                .find(|(_, image)| inside(image_bounds(image)))
+                .map(|(index, _)| Selection {
+                    images: vec![index],
+                    ..Selection::default()
+                })
+        }
+
         /// Ends a drag or a lasso. Returns whether one was in progress.
         fn lasso_up(&self) -> bool {
+            let edit = self.state.borrow_mut().image_edit.take();
+            if let Some(edit) = edit {
+                let page = self.page_index.get();
+                if edit.now != edit.before {
+                    self.document()
+                        .borrow_mut()
+                        .set_image(page, edit.index, edit.now);
+                    self.notebook().changed(Changed::Page(page));
+                }
+                self.redraw();
+                return true;
+            }
+            let edit = self.state.borrow_mut().shape_edit.take();
+            if let Some(edit) = edit {
+                let page = self.page_index.get();
+                self.document()
+                    .borrow_mut()
+                    .set_stroke(page, edit.index, edit.now);
+                self.notebook().changed(Changed::Page(page));
+                self.redraw();
+                return true;
+            }
             let (drag, lasso) = {
                 let mut state = self.state.borrow_mut();
                 (state.drag.take(), state.lasso.take())
@@ -1516,13 +2113,17 @@ mod imp {
             let page = self.page_index.get();
             if let Some(drag) = drag {
                 let selection = self.state.borrow().selection.clone();
-                let (strokes, texts) = (&selection.strokes, &selection.texts);
+                let Selection {
+                    strokes,
+                    images,
+                    texts,
+                } = &selection;
                 let mut document = self.document().borrow_mut();
                 if drag.resize {
-                    document.scale_items(page, strokes, texts, drag.transform);
+                    document.scale_items(page, strokes, images, texts, drag.transform);
                 } else {
                     let (dx, dy) = drag.transform.offset;
-                    document.move_items(page, strokes, texts, dx, dy);
+                    document.move_items(page, strokes, images, texts, dx, dy);
                 }
                 drop(document);
                 self.notebook().changed(Changed::Page(page));
@@ -1541,6 +2142,12 @@ mod imp {
                         .filter(|(_, stroke)| {
                             on_current_layer(stroke.layer)
                                 && kritzel_ink::lasso_captures(stroke, &lasso)
+                        })
+                        .map(|(index, _)| index)
+                        .collect(),
+                    images: (page.images.iter().enumerate())
+                        .filter(|(_, image)| {
+                            kritzel_ink::lasso_captures_area(image_bounds(image), &lasso)
                         })
                         .map(|(index, _)| index)
                         .collect(),
@@ -1654,6 +2261,18 @@ fn text_height(text: &kritzel_core::TextBox) -> f32 {
 }
 
 /// The rectangle the text box covers, in points on the page.
+/// The point `distance` beyond `to`, on the line from `from` through it.
+fn away_from(from: (f64, f64), to: (f64, f64), distance: f64) -> (f64, f64) {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let length = dx.hypot(dy).max(1e-6);
+    (to.0 + dx / length * distance, to.1 + dy / length * distance)
+}
+
+/// The smallest upright rectangle around the picture as it is turned.
+fn image_bounds(image: &kritzel_core::ImageBox) -> kritzel_ink::Bounds {
+    kritzel_ink::content_bounds([], [image], []).expect("a picture has corners")
+}
+
 fn text_bounds(text: &kritzel_core::TextBox) -> kritzel_ink::Bounds {
     kritzel_ink::Bounds {
         min_x: text.x,
@@ -1691,6 +2310,117 @@ fn now_ms() -> u64 {
 mod tests {
     use super::*;
     use kritzel_core::{Color, Document, Layer, PageSize, Stroke};
+
+    fn upright_image() -> kritzel_core::ImageBox {
+        kritzel_core::ImageBox {
+            x: 0.0,
+            y: 0.0,
+            width: 100.0,
+            height: 50.0,
+            angle: 0.0,
+            skew: 0.0,
+            png: vec![1].into(),
+        }
+    }
+
+    fn edit(handle: imp::ImageHandle, start: (f32, f32)) -> imp::ImageEdit {
+        imp::ImageEdit {
+            index: 0,
+            handle,
+            before: upright_image(),
+            now: upright_image(),
+            start,
+        }
+    }
+
+    #[test]
+    fn a_picture_follows_the_pen_when_moved() {
+        let mut edit = edit(imp::ImageHandle::Move, (10.0, 10.0));
+        edit.follow((30.0, 5.0), false);
+        assert_eq!((edit.now.x, edit.now.y), (20.0, -5.0));
+    }
+
+    #[test]
+    fn a_picture_is_stretched_freely_from_its_upper_left_corner() {
+        let mut edit = edit(imp::ImageHandle::Stretch, (100.0, 50.0));
+        edit.follow((200.0, 80.0), false);
+        let image = &edit.now;
+        assert_eq!((image.x, image.y), (0.0, 0.0));
+        assert_eq!((image.width, image.height), (200.0, 80.0));
+    }
+
+    #[test]
+    fn a_turned_picture_is_stretched_along_its_own_sides() {
+        // Turned a quarter: its own width runs down the page.
+        let mut edit = edit(imp::ImageHandle::Stretch, (0.0, 0.0));
+        edit.before.angle = std::f32::consts::FRAC_PI_2;
+        let [corner, ..] = edit.before.corners();
+        edit.follow((corner.0 - 30.0, corner.1 + 120.0), false);
+        assert!((edit.now.width - 120.0).abs() < 1e-3);
+        assert!((edit.now.height - 30.0).abs() < 1e-3);
+        // The corner that was fixed is still where it was.
+        let [moved, ..] = edit.now.corners();
+        assert!((moved.0 - corner.0).abs() < 1e-3 && (moved.1 - corner.1).abs() < 1e-3);
+    }
+
+    #[test]
+    fn shift_keeps_the_proportions_of_a_stretched_picture() {
+        let mut edit = edit(imp::ImageHandle::Stretch, (100.0, 50.0));
+        // The pen lies far from the diagonal; the picture stays 2 : 1.
+        edit.follow((300.0, 100.0), true);
+        let image = &edit.now;
+        assert!((image.width / image.height - 2.0).abs() < 1e-4);
+        assert_eq!((image.x, image.y), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_sheared_picture_keeps_its_upper_left_corner_when_stretched() {
+        let mut edit = edit(imp::ImageHandle::Stretch, (0.0, 0.0));
+        edit.before.skew = 0.5;
+        edit.before.angle = 0.3;
+        let [corner, ..] = edit.before.corners();
+        edit.follow((corner.0 + 150.0, corner.1 + 90.0), false);
+        let [moved, ..] = edit.now.corners();
+        assert!((moved.0 - corner.0).abs() < 1e-3 && (moved.1 - corner.1).abs() < 1e-3);
+        assert_eq!(edit.now.skew, 0.5);
+    }
+
+    #[test]
+    fn the_shear_handle_slides_the_lower_side_sideways() {
+        // The lower side's middle moves 25 points right: over half the
+        // height of 50, that is a shear of 1.
+        let mut edit = edit(imp::ImageHandle::Shear, (50.0, 50.0));
+        edit.follow((75.0, 50.0), false);
+        assert!((edit.now.skew - 1.0).abs() < 1e-6);
+        let [_, _, bottom_right, bottom_left] = edit.now.corners();
+        assert!((bottom_right.0 - 125.0).abs() < 1e-4 && (bottom_left.0 - 25.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_picture_turns_about_its_middle_and_snaps_to_steps() {
+        // From the right of the middle (50, 25) to below it: a quarter turn.
+        let mut edit = edit(imp::ImageHandle::Turn, (100.0, 25.0));
+        edit.follow((51.0, 75.0), false);
+        assert!((edit.now.angle - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        // 20 degrees is not near a step of 15 and stays as it is.
+        edit.follow(
+            (
+                50.0 + 50.0 * 20f32.to_radians().cos(),
+                25.0 + 50.0 * 20f32.to_radians().sin(),
+            ),
+            false,
+        );
+        assert!((edit.now.angle - 20f32.to_radians()).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_huge_pdf_background_is_rendered_smaller_in_the_same_proportions() {
+        assert_eq!(background_size(2380, 3368), (2380, 3368));
+        let (width, height) = background_size(9520, 13472);
+        assert!(u64::from(width) * u64::from(height) <= MAX_BACKGROUND_PIXELS);
+        let ratio = f64::from(width) / f64::from(height);
+        assert!((ratio - 9520.0 / 13472.0).abs() < 0.001);
+    }
 
     #[test]
     fn only_shown_content_above_covers_new_ink() {
