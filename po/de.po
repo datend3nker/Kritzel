@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-30 11:57+0100\n"
+"POT-Creation-Date: 2026-10-30 11:59+0100\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -199,16 +199,16 @@ msgstr "Keine Farbe"
 msgid "Color"
 msgstr "Farbe"
 
-#: crates/app-gtk/src/library.rs
+#: crates/app-gtk/src/library.rs crates/app-gtk/src/page_tools.rs
 msgid "Cancel"
 msgstr "Abbrechen"
 
-#: crates/app-gtk/src/library.rs
+#: crates/app-gtk/src/library.rs crates/app-gtk/src/page_tools.rs
 msgid "Save"
 msgstr "Speichern"
 
 #. Translators: example tags, separated by commas.
-#: crates/app-gtk/src/library.rs
+#: crates/app-gtk/src/library.rs crates/app-gtk/src/page_tools.rs
 msgid "exam, semester 3"
 msgstr "Klausur, Semester 3"
 
@@ -216,7 +216,7 @@ msgstr "Klausur, Semester 3"
 msgid "Tags"
 msgstr "Tags"
 
-#: crates/app-gtk/src/library.rs
+#: crates/app-gtk/src/library.rs crates/app-gtk/src/page_tools.rs
 msgid "Separate tags with commas."
 msgstr "Tags mit Kommas trennen."
 
@@ -251,8 +251,9 @@ msgstr "„{name}“ konnte nicht gelesen werden"
 #: crates/app-gtk/src/library.rs
 msgid "Some pages of “{name}” have no usable size and were left out"
 msgstr ""
-"Einige Seiten von „{name}“ haben keine verwendbare Größe und wurden "
-"weggelassen"
+"Einige Seiten von „{name}“ haben keine brauchbare Größe und wurden "
+"weggelassenEinige Seiten von „{name}“ haben keine verwendbare Größe und "
+"wurden weggelassen"
 
 #: crates/app-gtk/src/library.rs
 msgid "Rnote Files"
@@ -266,7 +267,9 @@ msgstr "Rnote-Datei importieren"
 #: crates/app-gtk/src/library.rs
 msgid "Images in “{name}” were left out; Kritzel cannot show them yet"
 msgstr ""
-"Bilder in „{name}“ wurden weggelassen; Kritzel kann sie noch nicht anzeigen"
+"Bilder in „{name}“ wurden weggelassen; Kritzel kann sie noch nicht "
+"zeigenBilder in „{name}“ wurden weggelassen; Kritzel kann sie noch nicht "
+"anzeigen"
 
 #. Translators: {name} is the name of an Rnote file.
 #: crates/app-gtk/src/library.rs
@@ -400,13 +403,18 @@ msgstr "„{name}“ ist bereits geöffnet"
 #: crates/app-gtk/src/library.rs
 msgid "Some recent changes to “{name}” could not be recovered"
 msgstr ""
-"Einige der letzten Änderungen an „{name}“ konnten nicht wiederhergestellt "
-"werden"
+"Einige letzte Änderungen an „{name}“ konnten nicht wiederhergestellt "
+"werdenEinige der letzten Änderungen an „{name}“ konnten nicht "
+"wiederhergestellt werden"
 
 #. Translators: {name} is the name in a link to a notebook.
 #: crates/app-gtk/src/library.rs
 msgid "There is no notebook “{name}”"
 msgstr "Es gibt kein Notizbuch „{name}“"
+
+#: crates/app-gtk/src/library.rs
+msgid "The page this link points to was not found"
+msgstr "Die Seite, auf die dieser Link zeigt, wurde nicht gefunden"
 
 #: crates/app-gtk/src/library.rs
 msgid "Remove from Favorites"
@@ -553,6 +561,18 @@ msgid "Bookmark Page"
 msgstr "Lesezeichen setzen/entfernen"
 
 #: crates/app-gtk/src/notebook.rs
+msgid "Tags of This Page…"
+msgstr "Tags dieser Seite …"
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Copy Link to This Page"
+msgstr "Link zu dieser Seite kopieren"
+
+#: crates/app-gtk/src/notebook.rs
+msgid "Find Pages by Tag…"
+msgstr "Seiten nach Tag suchen …"
+
+#: crates/app-gtk/src/notebook.rs
 msgid "Delete Page"
 msgstr "Seite löschen"
 
@@ -601,6 +621,79 @@ msgstr "„{name}“ wurde exportiert"
 msgid "Could not export “{name}”"
 msgstr "„{name}“ konnte nicht exportiert werden"
 
+#: crates/app-gtk/src/page_tools.rs
+msgid "Tags of This Page"
+msgstr "Tags dieser Seite"
+
+#. Translators: the text of a link to a page; {number} is the page's
+#. number in its notebook.
+#. Translators: below the preview of a page; {number} is the page number.
+#: crates/app-gtk/src/page_tools.rs crates/app-gtk/src/sidebar.rs
+msgid "Page {number}"
+msgstr "Seite {number}"
+
+#. Translators: shown after the link to a page was copied.
+#: crates/app-gtk/src/page_tools.rs
+msgid "Link to the page copied"
+msgstr "Link zur Seite kopiert"
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "Save Page as Template…"
+msgstr "Seite als Vorlage speichern …"
+
+#. Translators: heading of the list of page templates.
+#: crates/app-gtk/src/page_tools.rs
+msgid "Add Page from Template"
+msgstr "Seite aus Vorlage hinzufügen"
+
+#. Translators: example name of a page template.
+#: crates/app-gtk/src/page_tools.rs
+msgid "Weekly plan"
+msgstr "Wochenplan"
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "Save Page as Template"
+msgstr "Seite als Vorlage speichern"
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "Name the template."
+msgstr "Name der Vorlage."
+
+#. Translators: shown after a page was saved as template.
+#: crates/app-gtk/src/page_tools.rs
+msgid "Template saved"
+msgstr "Vorlage gespeichert"
+
+#. Translators: shown when a template could not be saved.
+#: crates/app-gtk/src/page_tools.rs
+msgid "Could not save the template"
+msgstr "Die Vorlage konnte nicht gespeichert werden"
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "Could not open the template"
+msgstr "Die Vorlage konnte nicht geöffnet werden"
+
+#. Translators: shown while the library is searched for page tags.
+#: crates/app-gtk/src/page_tools.rs
+msgid "Looking for Tags…"
+msgstr "Suche nach Tags …"
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "Find Pages by Tag"
+msgstr "Seiten nach Tag suchen"
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "No Tagged Pages"
+msgstr "Keine Seiten mit Tags"
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "Add tags with Main Menu › Tags of This Page."
+msgstr "Füge Tags über Hauptmenü › Tags dieser Seite hinzu."
+
+#: crates/app-gtk/src/page_tools.rs
+msgid "Page {number} · {tags}"
+msgstr "Seite {number} · {tags}"
+
 #: crates/app-gtk/src/preferences.rs
 msgid "Folder"
 msgstr "Ordner"
@@ -646,11 +739,6 @@ msgstr "Mit gedrückter Seitentaste des Stifts oder rechter Maustaste radieren"
 #: crates/app-gtk/src/sidebar.rs
 msgid "Bookmarks Only"
 msgstr "Nur Lesezeichen"
-
-#. Translators: below the preview of a page; {number} is the page number.
-#: crates/app-gtk/src/sidebar.rs
-msgid "Page {number}"
-msgstr "Seite {number}"
 
 #. Translators: tooltip of a color button; {color} is like #1c71d8.
 #: crates/app-gtk/src/toolbar.rs

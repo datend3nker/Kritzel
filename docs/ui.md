@@ -135,6 +135,16 @@ The page takes up as much space as possible. Around it:
   the round one with a dash below its lower side shears it sideways.
   Pictures lie below the ink. Notebooks keep
   them as PNG; they appear in PDF exports but not in Rnote files.
+- **Organizing pages:** *Main Menu › Tags of This Page…* gives the page in
+  view tags, saved in the notebook. *Find Pages by Tag…* lists the tags of
+  all pages in the library and, for the one chosen, its pages; choosing a
+  page opens its notebook there. *Copy Link to This Page* copies a link to
+  paste into a text box; tapping it with the text tool opens the page, or
+  says so when the page is gone. The link names the page by an id that
+  stays when the notebook is renamed or moved. *Add Page* has a menu
+  behind it: *Save Page as Template…* keeps the page in view (paper, ink,
+  text and pictures, but not a PDF background or tags) and lists it under
+  *Add Page from Template*, which adds a copy after the page in view.
 - **Page sidebar:** thumbnails of all pages. Clicking one scrolls there; new
   pages are added at the end or after the current page.
 - **Pages** scroll vertically and continuously.

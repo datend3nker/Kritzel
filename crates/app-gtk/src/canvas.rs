@@ -1502,6 +1502,15 @@ mod imp {
                     self.redraw();
                     true
                 }
+                Some(kritzel_text::Action::OpenLink { url })
+                    if crate::page_tools::page_id_in(&url).is_some() =>
+                {
+                    let id = url.trim_start_matches(crate::page_tools::PAGE_LINK_PREFIX);
+                    let _ = self
+                        .obj()
+                        .activate_action("app.open-page", Some(&id.to_variant()));
+                    true
+                }
                 Some(kritzel_text::Action::OpenLink { url }) => {
                     let window = self.obj().root().and_downcast::<gtk::Window>();
                     gtk::UriLauncher::new(&url).launch(
