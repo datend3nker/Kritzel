@@ -53,6 +53,32 @@ pub struct StrokePoint {
     pub tilt: Option<(f32, f32)>,
 }
 
+/// What a shape is: the lines `Shape::kind` stands for, see
+/// `kritzel_ink::shape_points`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShapeKind {
+    Line,
+    Arrow,
+    /// A rectangle with `from` and `to` as opposite corners.
+    Rectangle,
+    /// An ellipse inside the rectangle from `from` to `to`.
+    Ellipse,
+}
+
+/// How a stroke was made by the shape tool, so that it can be adjusted
+/// afterwards: the stroke's points are drawn from this again when `from`
+/// or `to` move. The points stay the stroke's content for everything else
+/// (drawing, erasing, export), so a stroke with a shape needs no special
+/// handling there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shape {
+    pub kind: ShapeKind,
+    /// Where the pen went down, in points on the page.
+    pub from: (f32, f32),
+    /// Where the pen was lifted, in points on the page.
+    pub to: (f32, f32),
+}
+
 /// A line drawn in one go, from putting the pen down to lifting it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stroke {
@@ -66,6 +92,8 @@ pub struct Stroke {
     pub points: Vec<StrokePoint>,
     /// Index of the layer the stroke is on, see `Document::layers`.
     pub layer: usize,
+    /// Set if the stroke is a shape that can be adjusted.
+    pub shape: Option<Shape>,
 }
 
 impl Stroke {
@@ -78,6 +106,7 @@ impl Stroke {
             brush: Brush::Pen,
             started_at_ms: 0,
             layer: 0,
+            shape: None,
             points: Vec::new(),
         }
     }

@@ -110,7 +110,7 @@ pub struct Notebook {
     pub document: RefCell<Document>,
     pub tool: Cell<Tool>,
     /// What the shape tool draws.
-    pub shape: Cell<kritzel_ink::Shape>,
+    pub shape: Cell<kritzel_core::ShapeKind>,
     pub pen: Cell<Pen>,
     /// What the highlighter draws with.
     pub highlighter: Cell<Pen>,
@@ -556,7 +556,7 @@ pub fn new(
     let notebook = Rc::new_cyclic(|weak_self| Notebook {
         document: RefCell::new(document),
         tool: Cell::new(Tool::Pen),
-        shape: Cell::new(kritzel_ink::Shape::Line),
+        shape: Cell::new(kritzel_core::ShapeKind::Line),
         pen: Cell::new(Pen::from(crate::settings::get().pen)),
         highlighter: Cell::new(Pen::from(crate::settings::get().highlighter)),
         fountain: Cell::new(Pen::from(crate::settings::get().fountain)),

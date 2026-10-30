@@ -6,7 +6,8 @@
 //! caller.
 
 use kritzel_core::{
-    Brush, ImageBox, Layer, Page, PageSize, Stroke, StrokePoint, TextBox, Transform,
+    Brush, ImageBox, Layer, Page, PageSize, Shape, ShapeKind, Stroke, StrokePoint, TextBox,
+    Transform,
 };
 
 /// Share of the full stroke width that is left at zero pressure.
@@ -287,18 +288,6 @@ fn catmull_rom(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
         + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3)
 }
 
-/// Shapes the shape tool draws, from where the pen goes down to where it
-/// is lifted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shape {
-    Line,
-    Arrow,
-    /// A rectangle with `from` and `to` as opposite corners.
-    Rectangle,
-    /// An ellipse inside the rectangle from `from` to `to`.
-    Ellipse,
-}
-
 /// Longest piece of a shape's edge. Strokes are drawn as smooth curves
 /// through their points; points this close keep edges straight and corners
 /// sharp.
@@ -307,13 +296,31 @@ const SHAPE_STEP: f32 = 1.5;
 /// Points the outline of an ellipse is made of.
 const ELLIPSE_POINTS: usize = 72;
 
+/// `stroke` with the line of `shape`: its points are drawn anew from the
+/// shape, at full pressure. Width, color and layer stay.
+pub fn reshaped(stroke: &Stroke, shape: Shape) -> Stroke {
+    let mut stroke = stroke.clone();
+    stroke.points = shape_points(shape.kind, shape.from, shape.to)
+        .into_iter()
+        .map(|(x, y)| StrokePoint {
+            x,
+            y,
+            pressure: 1.0,
+            time_ms: 0,
+            tilt: None,
+        })
+        .collect();
+    stroke.shape = Some(shape);
+    stroke
+}
+
 /// The points of one stroke that draws `shape` from `from` to `to`. An
 /// arrow runs from the shaft's start to the tip, along one side of the
 /// head and back over the tip to the other side.
-pub fn shape_points(shape: Shape, from: (f32, f32), to: (f32, f32)) -> Vec<(f32, f32)> {
+pub fn shape_points(shape: ShapeKind, from: (f32, f32), to: (f32, f32)) -> Vec<(f32, f32)> {
     let corners = match shape {
-        Shape::Line => vec![from, to],
-        Shape::Arrow => {
+        ShapeKind::Line => vec![from, to],
+        ShapeKind::Arrow => {
             let length = (to.0 - from.0).hypot(to.1 - from.1);
             let head = (length * 0.25).clamp(4.0, 16.0);
             let angle = (from.1 - to.1).atan2(from.0 - to.0);
@@ -326,8 +333,8 @@ pub fn shape_points(shape: Shape, from: (f32, f32), to: (f32, f32)) -> Vec<(f32,
             let spread = std::f32::consts::FRAC_PI_6;
             vec![from, to, side(spread), to, side(-spread)]
         }
-        Shape::Rectangle => vec![from, (to.0, from.1), to, (from.0, to.1), from],
-        Shape::Ellipse => {
+        ShapeKind::Rectangle => vec![from, (to.0, from.1), to, (from.0, to.1), from],
+        ShapeKind::Ellipse => {
             let center = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
             let radii = ((to.0 - from.0).abs() / 2.0, (to.1 - from.1).abs() / 2.0);
             return (0..=ELLIPSE_POINTS)
@@ -724,7 +731,7 @@ mod tests {
 
     #[test]
     fn shapes_pass_through_their_corners() {
-        let rectangle = shape_points(Shape::Rectangle, (0.0, 0.0), (30.0, 20.0));
+        let rectangle = shape_points(ShapeKind::Rectangle, (0.0, 0.0), (30.0, 20.0));
         for corner in [(0.0, 0.0), (30.0, 0.0), (30.0, 20.0), (0.0, 20.0)] {
             assert!(rectangle.contains(&corner));
         }
@@ -734,16 +741,41 @@ mod tests {
             (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1) <= SHAPE_STEP + 1e-4
         }));
 
-        let ellipse = shape_points(Shape::Ellipse, (0.0, 0.0), (40.0, 20.0));
+        let ellipse = shape_points(ShapeKind::Ellipse, (0.0, 0.0), (40.0, 20.0));
         assert!(ellipse.iter().all(|&(x, y)| {
             let (dx, dy) = ((x - 20.0) / 20.0, (y - 10.0) / 10.0);
             (dx * dx + dy * dy - 1.0).abs() < 1e-3
         }));
 
-        let arrow = shape_points(Shape::Arrow, (0.0, 0.0), (100.0, 0.0));
+        let arrow = shape_points(ShapeKind::Arrow, (0.0, 0.0), (100.0, 0.0));
         assert_eq!(
             arrow.iter().filter(|&&point| point == (100.0, 0.0)).count(),
             2
+        );
+    }
+
+    #[test]
+    fn reshaping_redraws_the_points_and_keeps_the_look() {
+        let mut stroke = Stroke::new(3.0, Color::rgb(1, 2, 3));
+        stroke.layer = 2;
+        let shape = Shape {
+            kind: ShapeKind::Line,
+            from: (0.0, 0.0),
+            to: (10.0, 0.0),
+        };
+        let line = reshaped(&stroke, shape);
+        let longer = reshaped(
+            &line,
+            Shape {
+                to: (20.0, 5.0),
+                ..shape
+            },
+        );
+        assert_eq!(longer.shape.unwrap().to, (20.0, 5.0));
+        assert_eq!(longer.points.last().map(|p| (p.x, p.y)), Some((20.0, 5.0)));
+        assert_eq!(
+            (longer.width, longer.color, longer.layer),
+            (3.0, stroke.color, 2)
         );
     }
 
