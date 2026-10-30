@@ -18,5 +18,7 @@ kritzel-core = { path = "../core" }
 kritzel-ink = { path = "../ink" }
 kritzel-text = { path = "../text" }
 serde = { version = "1.0.229", features = ["derive"] }
+# Stores a picture as one byte string instead of a list of numbers.
+serde_bytes = "0.11.19"
 serde_json = "1.0.154"
 zip = { version = "9.0.3", default-features = false, features = ["deflate"] }

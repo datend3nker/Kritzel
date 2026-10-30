@@ -24,12 +24,12 @@ use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 
-use kritzel_core::{Change, Document, PageSize, Step, Transform};
+use kritzel_core::{Change, Document, PageSize, Step, Transform, new_page_id};
 use serde::{Deserialize, Serialize};
 
 use crate::native::{
-    self, FilePage, FileStroke, FileText, LoadError, page_from_file, page_to_file,
-    stroke_from_file, stroke_to_file, text_from_file, text_to_file,
+    self, FilePage, FileStroke, FileText, LoadError, image_from_file, image_to_file,
+    page_from_file, page_to_file, stroke_from_file, stroke_to_file, text_from_file, text_to_file,
 };
 
 /// First bytes of every journal.
@@ -235,6 +235,19 @@ enum FileStep {
         height: f32,
         paper: native::FilePaper,
         endless: bool,
+        /// Missing in journals from before page ids; those pages get a
+        /// new id.
+        #[serde(default)]
+        id: u64,
+    },
+    InsertPage {
+        index: u32,
+        page: FilePage,
+    },
+    SetTags {
+        page: u32,
+        before: Vec<String>,
+        after: Vec<String>,
     },
     RemovePage {
         index: u32,
@@ -244,9 +257,17 @@ enum FileStep {
         page: u32,
         stroke: FileStroke,
     },
+    EditStroke {
+        page: u32,
+        index: u32,
+        before: FileStroke,
+        after: FileStroke,
+    },
     MoveItems {
         page: u32,
         strokes: Vec<u32>,
+        #[serde(default)]
+        images: Vec<u32>,
         texts: Vec<u32>,
         dx: f32,
         dy: f32,
@@ -254,6 +275,8 @@ enum FileStep {
     ScaleItems {
         page: u32,
         strokes: Vec<(u32, FileStroke)>,
+        #[serde(default)]
+        images: Vec<(u32, native::FileImage)>,
         texts: Vec<(u32, FileText)>,
         about: (f32, f32),
         scale: f32,
@@ -262,7 +285,24 @@ enum FileStep {
     RemoveItems {
         page: u32,
         strokes: Vec<(u32, FileStroke)>,
+        #[serde(default)]
+        images: Vec<(u32, native::FileImage)>,
         texts: Vec<(u32, FileText)>,
+    },
+    AddImage {
+        page: u32,
+        image: native::FileImage,
+    },
+    EditImage {
+        page: u32,
+        index: u32,
+        before: native::FileImage,
+        after: native::FileImage,
+    },
+    RemoveImage {
+        page: u32,
+        index: u32,
+        image: native::FileImage,
     },
     AddText {
         page: u32,
@@ -314,11 +354,26 @@ fn step_to_file(step: &Step) -> FileStep {
             size,
             paper,
             endless,
+            id,
         } => FileStep::AddPage {
             width: size.width,
             height: size.height,
             paper: native::paper_to_file(*paper),
             endless: *endless,
+            id: *id,
+        },
+        Change::InsertPage { index: at, page } => FileStep::InsertPage {
+            index: index(at),
+            page: page_to_file(page),
+        },
+        Change::SetTags {
+            page,
+            before,
+            after,
+        } => FileStep::SetTags {
+            page: index(page),
+            before: before.clone(),
+            after: after.clone(),
         },
         Change::RemovePage { index: at, page } => FileStep::RemovePage {
             index: index(at),
@@ -328,15 +383,28 @@ fn step_to_file(step: &Step) -> FileStep {
             page: index(page),
             stroke: stroke_to_file(stroke),
         },
+        Change::EditStroke {
+            page,
+            index: at,
+            before,
+            after,
+        } => FileStep::EditStroke {
+            page: index(page),
+            index: index(at),
+            before: stroke_to_file(before),
+            after: stroke_to_file(after),
+        },
         Change::MoveItems {
             page,
             strokes,
+            images,
             texts,
             dx,
             dy,
         } => FileStep::MoveItems {
             page: index(page),
             strokes: strokes.iter().map(index).collect(),
+            images: images.iter().map(index).collect(),
             texts: texts.iter().map(index).collect(),
             dx: *dx,
             dy: *dy,
@@ -344,6 +412,7 @@ fn step_to_file(step: &Step) -> FileStep {
         Change::ScaleItems {
             page,
             strokes,
+            images,
             texts,
             transform,
         } => FileStep::ScaleItems {
@@ -351,6 +420,10 @@ fn step_to_file(step: &Step) -> FileStep {
             strokes: strokes
                 .iter()
                 .map(|(at, stroke)| (index(at), stroke_to_file(stroke)))
+                .collect(),
+            images: images
+                .iter()
+                .map(|(at, image)| (index(at), image_to_file(image)))
                 .collect(),
             texts: texts
                 .iter()
@@ -363,6 +436,7 @@ fn step_to_file(step: &Step) -> FileStep {
         Change::RemoveItems {
             page,
             strokes,
+            images,
             texts,
         } => FileStep::RemoveItems {
             page: index(page),
@@ -370,10 +444,38 @@ fn step_to_file(step: &Step) -> FileStep {
                 .iter()
                 .map(|(at, stroke)| (index(at), stroke_to_file(stroke)))
                 .collect(),
+            images: images
+                .iter()
+                .map(|(at, image)| (index(at), image_to_file(image)))
+                .collect(),
             texts: texts
                 .iter()
                 .map(|(at, text)| (index(at), text_to_file(text)))
                 .collect(),
+        },
+        Change::AddImage { page, image } => FileStep::AddImage {
+            page: index(page),
+            image: image_to_file(image),
+        },
+        Change::EditImage {
+            page,
+            index: at,
+            before,
+            after,
+        } => FileStep::EditImage {
+            page: index(page),
+            index: index(at),
+            before: image_to_file(before),
+            after: image_to_file(after),
+        },
+        Change::RemoveImage {
+            page,
+            index: at,
+            image,
+        } => FileStep::RemoveImage {
+            page: index(page),
+            index: index(at),
+            image: image_to_file(image),
         },
         Change::AddText { page, text } => FileStep::AddText {
             page: index(page),
@@ -437,6 +539,7 @@ fn step_from_file(file: FileStep) -> Option<Step> {
             height,
             paper,
             endless,
+            id,
         } => {
             let size = PageSize { width, height };
             if !size.is_valid() {
@@ -446,8 +549,22 @@ fn step_from_file(file: FileStep) -> Option<Step> {
                 size,
                 paper: native::paper_from_file(paper),
                 endless,
+                id: if id == 0 { new_page_id() } else { id },
             }
         }
+        FileStep::InsertPage { index: at, page } => Change::InsertPage {
+            index: index(at),
+            page: page_from_file(page)?,
+        },
+        FileStep::SetTags {
+            page,
+            before,
+            after,
+        } => Change::SetTags {
+            page: index(page),
+            before,
+            after,
+        },
         FileStep::RemovePage { index: at, page } => Change::RemovePage {
             index: index(at),
             page: page_from_file(page)?,
@@ -456,15 +573,28 @@ fn step_from_file(file: FileStep) -> Option<Step> {
             page: index(page),
             stroke: stroke_from_file(stroke)?,
         },
+        FileStep::EditStroke {
+            page,
+            index: at,
+            before,
+            after,
+        } => Change::EditStroke {
+            page: index(page),
+            index: index(at),
+            before: stroke_from_file(before)?,
+            after: stroke_from_file(after)?,
+        },
         FileStep::MoveItems {
             page,
             strokes,
+            images,
             texts,
             dx,
             dy,
         } => Change::MoveItems {
             page: index(page),
             strokes: strokes.into_iter().map(index).collect(),
+            images: images.into_iter().map(index).collect(),
             texts: texts.into_iter().map(index).collect(),
             dx,
             dy,
@@ -472,6 +602,7 @@ fn step_from_file(file: FileStep) -> Option<Step> {
         FileStep::ScaleItems {
             page,
             strokes,
+            images,
             texts,
             about,
             scale,
@@ -481,6 +612,10 @@ fn step_from_file(file: FileStep) -> Option<Step> {
             strokes: strokes
                 .into_iter()
                 .map(|(at, stroke)| Some((index(at), stroke_from_file(stroke)?)))
+                .collect::<Option<_>>()?,
+            images: images
+                .into_iter()
+                .map(|(at, image)| Some((index(at), image_from_file(image)?)))
                 .collect::<Option<_>>()?,
             texts: texts
                 .into_iter()
@@ -495,6 +630,7 @@ fn step_from_file(file: FileStep) -> Option<Step> {
         FileStep::RemoveItems {
             page,
             strokes,
+            images,
             texts,
         } => Change::RemoveItems {
             page: index(page),
@@ -502,10 +638,38 @@ fn step_from_file(file: FileStep) -> Option<Step> {
                 .into_iter()
                 .map(|(at, stroke)| Some((index(at), stroke_from_file(stroke)?)))
                 .collect::<Option<_>>()?,
+            images: images
+                .into_iter()
+                .map(|(at, image)| Some((index(at), image_from_file(image)?)))
+                .collect::<Option<_>>()?,
             texts: texts
                 .into_iter()
                 .map(|(at, text)| Some((index(at), text_from_file(text)?)))
                 .collect::<Option<_>>()?,
+        },
+        FileStep::AddImage { page, image } => Change::AddImage {
+            page: index(page),
+            image: image_from_file(image)?,
+        },
+        FileStep::EditImage {
+            page,
+            index: at,
+            before,
+            after,
+        } => Change::EditImage {
+            page: index(page),
+            index: index(at),
+            before: image_from_file(before)?,
+            after: image_from_file(after)?,
+        },
+        FileStep::RemoveImage {
+            page,
+            index: at,
+            image,
+        } => Change::RemoveImage {
+            page: index(page),
+            index: index(at),
+            image: image_from_file(image)?,
         },
         FileStep::AddText { page, text } => Change::AddText {
             page: index(page),
@@ -562,7 +726,7 @@ fn step_from_file(file: FileStep) -> Option<Step> {
 mod tests {
     use super::*;
     use crate::test_dir::TestDir;
-    use kritzel_core::{Color, Paper, Stroke, StrokePoint, TextBox};
+    use kritzel_core::{Color, Paper, Shape, ShapeKind, Stroke, StrokePoint, TextBox};
 
     fn stroke(y: f32) -> Stroke {
         let mut stroke = Stroke::new(2.0, Color::BLACK);
@@ -587,8 +751,22 @@ mod tests {
         document.record_steps();
         document.add_stroke(0, stroke(100.0));
         document.add_stroke(0, stroke(200.0));
-        document.move_items(0, &[1], &[], 5.0, 0.0);
-        document.remove_items(0, &[0], &[]);
+        document.move_items(0, &[1], &[], &[], 5.0, 0.0);
+        let mut shape = stroke(300.0);
+        shape.shape = Some(Shape {
+            kind: ShapeKind::Arrow,
+            from: (10.0, 300.0),
+            to: (20.0, 300.0),
+        });
+        document.add_stroke(0, shape.clone());
+        shape.shape = Some(Shape {
+            to: (40.0, 300.0),
+            ..shape.shape.unwrap()
+        });
+        document.set_stroke(0, 2, shape);
+        document.undo();
+        document.redo();
+        document.remove_items(0, &[0], &[], &[]);
         document.undo();
         document.redo();
         document.undo();
@@ -609,10 +787,15 @@ mod tests {
                 ..text.clone()
             },
         );
-        document.move_items(0, &[0], &[index], 0.0, 3.0);
+        document.set_tags(0, ["journal"]);
+        document.add_page();
+        let template = document.pages()[0].clone();
+        document.insert_page_from(1, &template);
+        document.move_items(0, &[0], &[], &[index], 0.0, 3.0);
         document.scale_items(
             0,
             &[0],
+            &[],
             &[index],
             Transform {
                 about: (0.0, 0.0),
@@ -620,7 +803,7 @@ mod tests {
                 offset: (0.0, 0.0),
             },
         );
-        document.remove_items(0, &[1], &[index]);
+        document.remove_items(0, &[1], &[], &[index]);
         document.undo();
         document.add_page();
         document.add_page();
