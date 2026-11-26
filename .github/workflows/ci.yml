@@ -31,6 +31,10 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install
 
+      # Keeps compiled dependencies and downloaded crates between runs, so
+      # CI does not build the GTK stack from scratch every time.
+      - uses: Swatinem/rust-cache@v2
+
       - name: Format
         run: cargo fmt --check
 
@@ -95,7 +99,10 @@ jobs:
         with:
           bundle: kritzel.flatpak
           manifest-path: build-aux/flatpak/io.github.datend3nker.Kritzel.yml
-          cache-key: flatpak-builder-${{ github.sha }}
+          # Changes only with the dependencies, so the modules before
+          # Kritzel (libspelling) come from the cache. Kritzel itself is
+          # built every time; its sources change with every commit.
+          cache-key: flatpak-builder-${{ hashFiles('build-aux/flatpak/*.yml', 'Cargo.lock') }}
 
   # One codebase for Linux and Windows: this job builds and tests the same
   # code with GTK from MSYS2 and the GNU Rust toolchain. Formatting, lints
@@ -134,6 +141,10 @@ jobs:
         run: |
           rustup set default-host x86_64-pc-windows-gnu
           rustup toolchain install
+
+      # Keeps compiled dependencies and downloaded crates between runs, so
+      # CI does not build the GTK stack from scratch every time.
+      - uses: Swatinem/rust-cache@v2
 
       - name: Test
         run: cargo test

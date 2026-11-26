@@ -54,7 +54,8 @@ jobs:
         with:
           bundle: kritzel-nightly.flatpak
           manifest-path: build-aux/flatpak/io.github.datend3nker.Kritzel.yml
-          cache-key: flatpak-builder-nightly-${{ github.sha }}
+          # As in ci.yml: changes only with the dependencies.
+          cache-key: flatpak-builder-nightly-${{ hashFiles('build-aux/flatpak/*.yml', 'Cargo.lock') }}
 
       # Moves the "nightly" tag to the built commit and replaces the file.
       - name: Publish the nightly pre-release
