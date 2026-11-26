@@ -17,7 +17,21 @@ jobs:
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
       options: --privileged
+      # The runner's disk is too small for the SDK, the Rust build and the
+      # export together. These tools come with the runner and are not
+      # needed here; mounted, the job can delete them.
+      volumes:
+        - /usr/local/lib/android:/runner-tools/android
+        - /usr/share/dotnet:/runner-tools/dotnet
+        - /opt/ghc:/runner-tools/ghc
+        - /opt/hostedtoolcache:/runner-tools/toolcache
     steps:
+      - name: Make room on the disk
+        run: |
+          df -h /
+          rm -rf /runner-tools/*/*
+          df -h /
+
       - uses: actions/checkout@v7
         with:
           ref: main
