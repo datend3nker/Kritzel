@@ -112,6 +112,7 @@ jobs:
             mingw-w64-ucrt-x86_64-gtksourceview5
             mingw-w64-ucrt-x86_64-libspelling
             mingw-w64-ucrt-x86_64-gettext-tools
+            mingw-w64-ucrt-x86_64-librsvg
 
       # The GNU host links against the MSYS2 libraries; the version comes
       # from rust-toolchain.toml as on Linux.
@@ -142,3 +143,8 @@ jobs:
           name: kritzel-windows-setup
           path: dist-installer/*.exe
           retention-days: 14
+
+      # The package for the Microsoft Store, built here so a broken manifest
+      # shows up before a release. Version 0.0.0 as in Cargo.toml.
+      - name: Pack the MSIX
+        run: build-aux/windows/msix.sh 0.0.0

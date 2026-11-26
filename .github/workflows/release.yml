@@ -82,6 +82,7 @@ jobs:
             mingw-w64-ucrt-x86_64-gtksourceview5
             mingw-w64-ucrt-x86_64-libspelling
             mingw-w64-ucrt-x86_64-gettext-tools
+            mingw-w64-ucrt-x86_64-librsvg
 
       - name: Install Rust
         run: |
@@ -98,10 +99,19 @@ jobs:
           $version = "${{ github.ref_name }}".TrimStart("v")
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DVersion=$version" build-aux/windows/kritzel.iss
 
+      # The package to upload in Partner Center, see build-aux/windows/msix.sh.
+      - name: Pack the MSIX
+        run: build-aux/windows/msix.sh "${GITHUB_REF_NAME#v}"
+
       - uses: actions/upload-artifact@v7
         with:
           name: windows-setup
           path: dist-installer/*.exe
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-msix
+          path: dist-msix/*.msix
 
   release:
     needs: [flatpak, windows]
