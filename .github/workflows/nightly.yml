@@ -22,6 +22,19 @@ jobs:
         with:
           ref: main
 
+      # The image ships the GNOME SDK in /var/lib/flatpak, inside a
+      # read-only image layer. flatpak-builder updates it before building,
+      # and that update fails with "Invalid cross-device link": overlayfs
+      # cannot rename directories that come from a lower layer. A copy
+      # lives in the writable layer, where renames work. Assumption: the
+      # cause, inferred from the error; flatpak/flatpak-github-actions#267
+      # reports the same failure without a fix.
+      - name: Move the preinstalled SDK into the writable layer
+        run: |
+          cp -a /var/lib/flatpak /var/lib/flatpak.copy
+          rm -rf /var/lib/flatpak
+          mv /var/lib/flatpak.copy /var/lib/flatpak
+
       - name: Build the Flatpak
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
