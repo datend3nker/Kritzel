@@ -46,6 +46,11 @@ Then build the installer with [Inno Setup](https://jrsoftware.org/isinfo.php):
 does both and keeps the installer as the artifact `kritzel-windows-setup`
 of every run.
 
+For the Microsoft Store, `build-aux/windows/msix.sh VERSION` packs `dist/`
+into `dist-msix/kritzel-VERSION.msix` with `AppxManifest.xml`, whose
+identity comes from Partner Center. The package is unsigned; the Store
+signs it on upload. The release workflow attaches it to every release.
+
 ## Pen input and WSL
 
 Kritzel is built around pen input. Under WSL2 (WSLg) GTK apps run, but tablet
