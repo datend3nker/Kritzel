@@ -159,7 +159,9 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q build-aux/windows/kritzel.iss
+          # The version from Cargo.toml, as a release passes it from the tag.
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DVersion=$version" build-aux/windows/kritzel.iss
 
       # For trying the build on a Windows machine without building it.
       - name: Keep the installer
@@ -170,6 +172,6 @@ jobs:
           retention-days: 14
 
       # The package for the Microsoft Store, built here so a broken manifest
-      # shows up before a release. Version 0.0.0 as in Cargo.toml.
+      # shows up before a release. With the version from Cargo.toml.
       - name: Pack the MSIX
-        run: build-aux/windows/msix.sh 0.0.0
+        run: build-aux/windows/msix.sh "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
