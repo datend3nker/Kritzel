@@ -31,8 +31,35 @@ jobs:
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
       options: --privileged
+      # The runner's disk is too small for the SDK, the Rust build and the
+      # export together. These tools come with the runner and are not
+      # needed here; mounted, the job can delete them.
+      volumes:
+        - /usr/local/lib/android:/runner-tools/android
+        - /usr/share/dotnet:/runner-tools/dotnet
+        - /opt/ghc:/runner-tools/ghc
+        - /opt/hostedtoolcache:/runner-tools/toolcache
     steps:
+      - name: Make room on the disk
+        run: |
+          df -h /
+          rm -rf /runner-tools/*/*
+          df -h /
+
       - uses: actions/checkout@v7
+
+      # The image ships the GNOME SDK in /var/lib/flatpak, inside a
+      # read-only image layer. flatpak-builder updates it before building,
+      # and that update fails with "Invalid cross-device link": overlayfs
+      # cannot rename directories that come from a lower layer. A copy
+      # lives in the writable layer, where renames work. Assumption: the
+      # cause, inferred from the error; flatpak/flatpak-github-actions#267
+      # reports the same failure without a fix.
+      - name: Move the preinstalled SDK into the writable layer
+        run: |
+          cp -a /var/lib/flatpak /var/lib/flatpak.copy
+          rm -rf /var/lib/flatpak
+          mv /var/lib/flatpak.copy /var/lib/flatpak
 
       - name: Build the Flatpak
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
@@ -69,6 +96,7 @@ jobs:
             mingw-w64-ucrt-x86_64-gtksourceview5
             mingw-w64-ucrt-x86_64-libspelling
             mingw-w64-ucrt-x86_64-gettext-tools
+            mingw-w64-ucrt-x86_64-librsvg
 
       - name: Install Rust
         run: |
@@ -85,10 +113,19 @@ jobs:
           $version = "${{ github.ref_name }}".TrimStart("v")
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DVersion=$version" build-aux/windows/kritzel.iss
 
+      # The package to upload in Partner Center, see build-aux/windows/msix.sh.
+      - name: Pack the MSIX
+        run: build-aux/windows/msix.sh "${GITHUB_REF_NAME#v}"
+
       - uses: actions/upload-artifact@v7
         with:
           name: windows-setup
           path: dist-installer/*.exe
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-msix
+          path: dist-msix/*.msix
 
   release:
     needs: [flatpak, windows]

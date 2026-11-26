@@ -31,6 +31,10 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install
 
+      # Keeps compiled dependencies and downloaded crates between runs, so
+      # CI does not build the GTK stack from scratch every time.
+      - uses: Swatinem/rust-cache@v2
+
       - name: Format
         run: cargo fmt --check
 
@@ -60,15 +64,45 @@ jobs:
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
       options: --privileged
+      # The runner's disk is too small for the SDK, the Rust build and the
+      # export together. These tools come with the runner and are not
+      # needed here; mounted, the job can delete them.
+      volumes:
+        - /usr/local/lib/android:/runner-tools/android
+        - /usr/share/dotnet:/runner-tools/dotnet
+        - /opt/ghc:/runner-tools/ghc
+        - /opt/hostedtoolcache:/runner-tools/toolcache
     steps:
+      - name: Make room on the disk
+        run: |
+          df -h /
+          rm -rf /runner-tools/*/*
+          df -h /
+
       - uses: actions/checkout@v7
+
+      # The image ships the GNOME SDK in /var/lib/flatpak, inside a
+      # read-only image layer. flatpak-builder updates it before building,
+      # and that update fails with "Invalid cross-device link": overlayfs
+      # cannot rename directories that come from a lower layer. A copy
+      # lives in the writable layer, where renames work. Assumption: the
+      # cause, inferred from the error; flatpak/flatpak-github-actions#267
+      # reports the same failure without a fix.
+      - name: Move the preinstalled SDK into the writable layer
+        run: |
+          cp -a /var/lib/flatpak /var/lib/flatpak.copy
+          rm -rf /var/lib/flatpak
+          mv /var/lib/flatpak.copy /var/lib/flatpak
 
       - name: Build the Flatpak
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           bundle: kritzel.flatpak
           manifest-path: build-aux/flatpak/io.github.datend3nker.Kritzel.yml
-          cache-key: flatpak-builder-${{ github.sha }}
+          # Changes only with the dependencies, so the modules before
+          # Kritzel (libspelling) come from the cache. Kritzel itself is
+          # built every time; its sources change with every commit.
+          cache-key: flatpak-builder-${{ hashFiles('build-aux/flatpak/*.yml', 'Cargo.lock') }}
 
   # One codebase for Linux and Windows: this job builds and tests the same
   # code with GTK from MSYS2 and the GNU Rust toolchain. Formatting, lints
@@ -99,6 +133,7 @@ jobs:
             mingw-w64-ucrt-x86_64-gtksourceview5
             mingw-w64-ucrt-x86_64-libspelling
             mingw-w64-ucrt-x86_64-gettext-tools
+            mingw-w64-ucrt-x86_64-librsvg
 
       # The GNU host links against the MSYS2 libraries; the version comes
       # from rust-toolchain.toml as on Linux.
@@ -106,6 +141,10 @@ jobs:
         run: |
           rustup set default-host x86_64-pc-windows-gnu
           rustup toolchain install
+
+      # Keeps compiled dependencies and downloaded crates between runs, so
+      # CI does not build the GTK stack from scratch every time.
+      - uses: Swatinem/rust-cache@v2
 
       - name: Test
         run: cargo test
@@ -129,3 +168,8 @@ jobs:
           name: kritzel-windows-setup
           path: dist-installer/*.exe
           retention-days: 14
+
+      # The package for the Microsoft Store, built here so a broken manifest
+      # shows up before a release. Version 0.0.0 as in Cargo.toml.
+      - name: Pack the MSIX
+        run: build-aux/windows/msix.sh 0.0.0

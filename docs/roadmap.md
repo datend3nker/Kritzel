@@ -614,6 +614,8 @@ tablets may follow; the iPad is out of scope while Kritzel is GPL-licensed.
   installer with Inno Setup: `build-aux/windows/bundle.sh` and
   `kritzel.iss`, built by CI. The release build sets `KRITZEL_LOCALEDIR`
   to `../share/locale`.
+- **Microsoft Store.** An MSIX package of the same folder
+  (`build-aux/windows/msix.sh`), first as a beta for a private audience.
 - **Pen input (E13.2).** GTK 4 reads pens through Windows Ink or Wintab
   (not verified). Test on a real device: pressure, eraser, side buttons,
   palm rejection, latency with the debug tool.
