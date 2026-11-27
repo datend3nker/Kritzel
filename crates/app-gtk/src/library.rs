@@ -903,7 +903,7 @@ impl Place {
             .and_then(|()| notebook::save_with_preview(&document, &pdfs, &path));
         match created {
             // `save_with_preview` writes generation 1.
-            Ok(()) => self.show_notebook(document, path, 1, false),
+            Ok(()) => self.show_notebook(document, pdfs, path, 1, false),
             Err(error) => {
                 glib::g_warning!("kritzel", "Could not create {}: {error}", path.display());
                 self.toast(&gettext("Could not create a notebook"));
@@ -1167,21 +1167,21 @@ impl Place {
         self.toasts.upgrade()?.root()?.downcast().ok()
     }
 
-    /// Opens the notebook view. See `notebook::new` for the arguments.
-    fn show_notebook(&self, document: Document, path: PathBuf, generation: u64, recovered: bool) {
+    /// Opens the notebook view, see `notebook::new` for the arguments.
+    fn show_notebook(
+        &self,
+        document: Document,
+        pdfs: Vec<Option<kritzel_pdf::PdfFile>>,
+        path: PathBuf,
+        generation: u64,
+        recovered: bool,
+    ) {
         if let (Some(navigation), Some(toasts)) = (self.navigation.upgrade(), self.toasts.upgrade())
         {
             let page = loading_page(&notebook::file_title(&path));
             navigation.push(&page);
-            show_notebook(
-                &navigation,
-                &toasts,
-                &page,
-                document,
-                path,
-                generation,
-                recovered,
-            );
+            let view = notebook::new(document, pdfs, path.clone(), generation, recovered, &toasts);
+            show_view(&navigation, &page, &view, path);
         }
     }
 
@@ -1371,7 +1371,12 @@ pub fn open_notebook(
     let (navigation, toasts, path) = (navigation.clone(), toasts.clone(), path.to_path_buf());
     glib::spawn_future_local(async move {
         let file = path.clone();
-        let result = gio::spawn_blocking(move || kritzel_io::journal::open(&file)).await;
+        let result = gio::spawn_blocking(move || {
+            let opened = kritzel_io::journal::open(&file)?;
+            let pdfs = notebook::open_pdfs(&opened.document, &file);
+            Ok::<_, kritzel_io::native::LoadError>((opened, pdfs))
+        })
+        .await;
         while !shown.get() && !left.get() {
             glib::timeout_future(Duration::from_millis(16)).await;
         }
@@ -1381,7 +1386,7 @@ pub fn open_notebook(
             return;
         }
         let toast = |message: &str| toasts.add_toast(adw::Toast::new(message));
-        let opened_file = match result {
+        let (opened_file, pdfs) = match result {
             Ok(Ok(opened)) => opened,
             Ok(Err(error)) => {
                 glib::g_warning!("kritzel", "Could not open {}: {error}", path.display());
@@ -1414,15 +1419,15 @@ pub fn open_notebook(
         // that state, but opening replays it only after the broken one,
         // which stops early again.
         let damaged = opened_file.problem.is_some();
-        show_notebook(
-            &navigation,
-            &toasts,
-            &page,
+        let view = notebook::new(
             opened_file.document,
+            pdfs,
             path.clone(),
             opened_file.generation,
             opened_file.replayed > 0 || damaged,
+            &toasts,
         );
+        show_view(&navigation, &page, &view, path.clone());
         if damaged {
             notebook::save_open(&path);
         }
@@ -1522,20 +1527,15 @@ pub fn open_page(toasts: &adw::ToastOverlay, id: u64) {
     });
 }
 
-/// Shows `document`, saved at `path`, in `page`, which is on top of
-/// `navigation` already. See `notebook::new` for the other arguments.
-fn show_notebook(
+/// Shows the `view` of the notebook saved at `notebook_path` in `page`,
+/// which is on top of `navigation` already.
+fn show_view(
     navigation: &adw::NavigationView,
-    toasts: &adw::ToastOverlay,
     page: &adw::NavigationPage,
-    document: Document,
-    path: PathBuf,
-    generation: u64,
-    recovered: bool,
+    view: &adw::ToolbarView,
+    notebook_path: PathBuf,
 ) {
-    let notebook_path = path.clone();
-    let view = notebook::new(document, path, generation, recovered, toasts);
-    page.set_child(Some(&view));
+    page.set_child(Some(view));
     // Leaving the notebook saves it right away, so the library and other
     // apps see the latest state.
     page.connect_hiding(|_| notebook::save_all());

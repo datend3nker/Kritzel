@@ -578,19 +578,10 @@ pub fn file_title(path: &std::path::Path) -> String {
         .into_owned()
 }
 
-/// Builds the view for `document`, which is saved to `path` and is at
-/// `generation` (see `kritzel_io::journal`). `recovered` says the document
-/// holds changes from a journal that are not in the file yet. Problems with
-/// saving are shown in `toasts`.
-pub fn new(
-    mut document: Document,
-    path: PathBuf,
-    generation: u64,
-    recovered: bool,
-    toasts: &adw::ToastOverlay,
-) -> adw::ToolbarView {
-    document.record_steps();
-    let pdfs = document
+/// Reads the PDFs attached to `document`, saved at `path`. One that cannot
+/// be read is `None`. Slow for large PDFs, so call it off the interface.
+pub fn open_pdfs(document: &Document, path: &std::path::Path) -> Vec<Option<kritzel_pdf::PdfFile>> {
+    document
         .pdfs()
         .iter()
         .map(|bytes| {
@@ -604,7 +595,22 @@ pub fn new(
                 })
                 .ok()
         })
-        .collect();
+        .collect()
+}
+
+/// Builds the view for `document`, which is saved to `path` and is at
+/// `generation` (see `kritzel_io::journal`). `recovered` says the document
+/// holds changes from a journal that are not in the file yet. Problems with
+/// saving are shown in `toasts`.
+pub fn new(
+    mut document: Document,
+    pdfs: Vec<Option<kritzel_pdf::PdfFile>>,
+    path: PathBuf,
+    generation: u64,
+    recovered: bool,
+    toasts: &adw::ToastOverlay,
+) -> adw::ToolbarView {
+    document.record_steps();
     // New ink goes on the topmost shown layer.
     let layer = fitting_layer(&document, usize::MAX);
     let notebook = Rc::new_cyclic(|weak_self| Notebook {
