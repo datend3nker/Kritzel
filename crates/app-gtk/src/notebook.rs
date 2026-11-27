@@ -1221,34 +1221,61 @@ fn canvas_at(pages: &gtk::Box, index: usize) -> Option<Canvas> {
 /// Lets the user zoom: pinch with two fingers on a touch screen or touchpad,
 /// or turn the scroll wheel while holding Ctrl.
 fn add_zoom_controllers(notebook: &Rc<Notebook>, pages: &gtk::Box, scrolled: &gtk::ScrolledWindow) {
-    // A pinch scales relative to the zoom at its start.
+    // A pinch scales relative to the zoom at its start. The fingers also
+    // move while pinching: the content follows their center.
     let zoom_at_start = Rc::new(Cell::new(1.0));
+    let last_center = Rc::new(Cell::new((0.0, 0.0)));
     let pinch = gtk::GestureZoom::new();
     pinch.connect_begin({
         let notebook = notebook.clone();
         let zoom_at_start = zoom_at_start.clone();
+        let last_center = last_center.clone();
         move |gesture, _| {
             zoom_at_start.set(notebook.zoom.get());
+            last_center.set(gesture.bounding_box_center().unwrap_or_default());
             // Two fingers zoom, so they must not scroll at the same time.
             gesture.set_state(gtk::EventSequenceState::Claimed);
         }
     });
-    pinch.connect_scale_changed({
+    // Also called when the fingers only move, without changing the scale.
+    pinch.connect_update({
         let notebook = notebook.clone();
         let pages = pages.clone();
         let scrolled = scrolled.clone();
-        move |gesture, scale| {
+        let last_center = last_center.clone();
+        move |gesture, _| {
             let center = gesture.bounding_box_center().unwrap_or_default();
             zoom_to(
                 &notebook,
                 &pages,
                 &scrolled,
-                zoom_at_start.get() * scale,
-                center,
+                zoom_at_start.get() * gesture.scale_delta(),
+                (last_center.get(), center),
             );
+            last_center.set(center);
         }
     });
     scrolled.add_controller(pinch);
+
+    // A touchpad pinch tells how far the fingers moved as well, which the
+    // zoom gesture does not use: the content follows them.
+    let touchpad = gtk::EventControllerLegacy::new();
+    touchpad.connect_event({
+        let scrolled = scrolled.clone();
+        move |_, event| {
+            let Some(pinch) = event.downcast_ref::<gtk::gdk::TouchpadEvent>() else {
+                return glib::Propagation::Proceed;
+            };
+            if event.event_type() == gtk::gdk::EventType::TouchpadPinch
+                && pinch.gesture_phase() == gtk::gdk::TouchpadGesturePhase::Update
+            {
+                let (dx, dy) = pinch.deltas();
+                scroll_by(&scrolled, -dx, -dy);
+            }
+            glib::Propagation::Proceed
+        }
+    });
+    scrolled.add_controller(touchpad);
 
     // The scroll event does not say where the pointer is, so it is tracked
     // separately to zoom around it.
@@ -1275,25 +1302,35 @@ fn add_zoom_controllers(notebook: &Rc<Notebook>, pages: &gtk::Box, scrolled: &gt
                 return glib::Propagation::Proceed;
             }
             let zoom = notebook.zoom.get() * ZOOM_STEP.powf(-dy);
-            zoom_to(&notebook, &pages, &scrolled, zoom, pointer.get());
+            let pointer = pointer.get();
+            zoom_to(&notebook, &pages, &scrolled, zoom, (pointer, pointer));
             glib::Propagation::Stop
         }
     });
     scrolled.add_controller(wheel);
 }
 
-/// Sets the zoom and scrolls so that the content under `anchor` (in
-/// coordinates of the scrolled window) stays where it is.
+/// Scrolls the pages by `dx` and `dy` logical pixels.
+fn scroll_by(scrolled: &gtk::ScrolledWindow, dx: f64, dy: f64) {
+    let (hadjustment, vadjustment) = (scrolled.hadjustment(), scrolled.vadjustment());
+    hadjustment.set_value(hadjustment.value() + dx);
+    vadjustment.set_value(vadjustment.value() + dy);
+}
+
+/// Sets the zoom and scrolls so that the content under `anchor.0` moves to
+/// `anchor.1` (both in coordinates of the scrolled window). They are the
+/// same unless the fingers of a pinch moved.
 fn zoom_to(
     notebook: &Rc<Notebook>,
     pages: &gtk::Box,
     scrolled: &gtk::ScrolledWindow,
     zoom: f64,
-    anchor: (f64, f64),
+    (from, to): ((f64, f64), (f64, f64)),
 ) {
     let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
     let ratio = zoom / notebook.zoom.get();
     if ratio == 1.0 {
+        scroll_by(scrolled, from.0 - to.0, from.1 - to.1);
         return;
     }
     notebook.zoom.set(zoom);
@@ -1331,11 +1368,10 @@ fn zoom_to(
     // The new scroll range is only known after the pages are laid out again,
     // which happens before idle callbacks run. The gaps between the pages do
     // not scale, so the anchor drifts slightly; good enough for now.
-    let (anchor_x, anchor_y) = anchor;
     let hadjustment = scrolled.hadjustment();
     let vadjustment = scrolled.vadjustment();
-    let x = (hadjustment.value() + anchor_x) * ratio - anchor_x;
-    let y = (vadjustment.value() + anchor_y) * ratio - anchor_y;
+    let x = (hadjustment.value() + from.0) * ratio - to.0;
+    let y = (vadjustment.value() + from.1) * ratio - to.1;
     glib::idle_add_local_once(move || {
         hadjustment.set_value(x);
         vadjustment.set_value(y);
