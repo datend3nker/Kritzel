@@ -8,3 +8,19 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/datend3nker/Kritzel"
 publish = false
+
+# Debug builds (`cargo run`) draw the pages far too slowly unoptimized: after
+# zooming, the interface froze for seconds while the ink was drawn again.
+# Optimizing the drawing code and the libraries keeps debug info and fast
+# rebuilds of the app itself. Release builds are not affected.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev.package.kritzel-render]
+opt-level = 3
+
+[profile.dev.package.kritzel-ink]
+opt-level = 3
+
+[profile.dev.package.kritzel-text]
+opt-level = 3
