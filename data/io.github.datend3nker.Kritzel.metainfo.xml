@@ -54,6 +54,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.1.1-beta.1" type="development" date="2026-11-27">
+      <description translate="no">
+        <p>A loading page while a notebook opens, faster opening of notebooks with many pages or PDFs, a smoother interface after zooming, and scrolling while pinching on a touch screen or touchpad.</p>
+      </description>
+    </release>
     <release version="0.1.0-beta.1" type="development" date="2026-11-27">
       <!-- Release notes stay in English; they change with every release. -->
       <description translate="no">
