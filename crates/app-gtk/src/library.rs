@@ -5,7 +5,7 @@
 //! onto the window's navigation view, whose back button leads back. See
 //! `docs/ui.md` for the concept.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -683,7 +683,7 @@ impl Place {
     fn open_notebook(&self, path: &Path) {
         if let (Some(navigation), Some(toasts)) = (self.navigation.upgrade(), self.toasts.upgrade())
         {
-            open_notebook(&navigation, &toasts, path);
+            open_notebook(&navigation, &toasts, path, || ());
         }
     }
 
@@ -1171,7 +1171,17 @@ impl Place {
     fn show_notebook(&self, document: Document, path: PathBuf, generation: u64, recovered: bool) {
         if let (Some(navigation), Some(toasts)) = (self.navigation.upgrade(), self.toasts.upgrade())
         {
-            show_notebook(&navigation, &toasts, document, path, generation, recovered);
+            let page = loading_page(&notebook::file_title(&path));
+            navigation.push(&page);
+            show_notebook(
+                &navigation,
+                &toasts,
+                &page,
+                document,
+                path,
+                generation,
+                recovered,
+            );
         }
     }
 
@@ -1315,55 +1325,118 @@ fn notebook_preview(path: &Path) -> gtk::Widget {
     picture.upcast()
 }
 
+/// How long the loading page gets to appear before the notebook's widgets
+/// are built, which blocks the interface until they are done.
+const LOADING_PAINT_DELAY: Duration = Duration::from_millis(50);
+
 /// Opens the notebook at `path`, with changes from its journals after a
 /// crash, on top of `navigation`. Problems are shown in `toasts`.
-pub fn open_notebook(navigation: &adw::NavigationView, toasts: &adw::ToastOverlay, path: &Path) {
-    let toast = |message: &str| toasts.add_toast(adw::Toast::new(message));
+///
+/// Opening can take a while, so a page with a spinner is shown at once and
+/// the notebook replaces its content when it is ready. `opened` runs then.
+pub fn open_notebook(
+    navigation: &adw::NavigationView,
+    toasts: &adw::ToastOverlay,
+    path: &Path,
+    opened: impl FnOnce() + 'static,
+) {
     let title = notebook::file_title(path);
     // Two views of one file would overwrite each other's changes.
     if notebook::is_open(path) {
         // Translators: {name} is the name of a notebook.
-        toast(&gettext("“{name}” is open already").replace("{name}", &title));
+        let message = gettext("“{name}” is open already").replace("{name}", &title);
+        toasts.add_toast(adw::Toast::new(&message));
         return;
     }
-    match kritzel_io::journal::open(path) {
-        Ok(opened) => {
-            if opened.replayed > 0 {
-                glib::g_info!(
-                    "kritzel",
-                    "Recovered {} unsaved steps of {}",
-                    opened.replayed,
-                    path.display()
-                );
+    let page = loading_page(&title);
+    navigation.push(&page);
+    // Set when the user goes back before the notebook is ready.
+    let left = Rc::new(Cell::new(false));
+    let id = navigation.connect_popped({
+        let (page, left) = (page.clone(), left.clone());
+        move |_, popped| {
+            if *popped == page {
+                left.set(true);
             }
-            if let Some(problem) = &opened.problem {
-                glib::g_warning!("kritzel", "Could not recover everything: {problem}");
-                // Translators: {name} is the name of a notebook.
-                let message = gettext("Some recent changes to “{name}” could not be recovered");
-                toast(&message.replace("{name}", &title));
+        }
+    });
+
+    let (navigation, toasts, path) = (navigation.clone(), toasts.clone(), path.to_path_buf());
+    glib::spawn_future_local(async move {
+        let file = path.clone();
+        let result = gio::spawn_blocking(move || kritzel_io::journal::open(&file)).await;
+        glib::timeout_future(LOADING_PAINT_DELAY).await;
+        navigation.disconnect(id);
+        if left.get() {
+            return;
+        }
+        let toast = |message: &str| toasts.add_toast(adw::Toast::new(message));
+        let opened_file = match result {
+            Ok(Ok(opened)) => opened,
+            Ok(Err(error)) => {
+                glib::g_warning!("kritzel", "Could not open {}: {error}", path.display());
+                navigation.pop();
+                toast(&load_error_message(&error, &title));
+                return;
             }
-            // After a journal that could not be replayed to its end, the
-            // file must hold the state at once: the next journal continues
-            // that state, but opening replays it only after the broken one,
-            // which stops early again.
-            let damaged = opened.problem.is_some();
-            show_notebook(
-                navigation,
-                toasts,
-                opened.document,
-                path.to_path_buf(),
-                opened.generation,
-                opened.replayed > 0 || damaged,
+            Err(_) => {
+                glib::g_warning!("kritzel", "Opening {} panicked", path.display());
+                navigation.pop();
+                return;
+            }
+        };
+        if opened_file.replayed > 0 {
+            glib::g_info!(
+                "kritzel",
+                "Recovered {} unsaved steps of {}",
+                opened_file.replayed,
+                path.display()
             );
-            if damaged {
-                notebook::save_open(path);
-            }
         }
-        Err(error) => {
-            glib::g_warning!("kritzel", "Could not open {}: {error}", path.display());
-            toast(&load_error_message(&error, &title));
+        if let Some(problem) = &opened_file.problem {
+            glib::g_warning!("kritzel", "Could not recover everything: {problem}");
+            // Translators: {name} is the name of a notebook.
+            let message = gettext("Some recent changes to “{name}” could not be recovered");
+            toast(&message.replace("{name}", &title));
         }
-    }
+        // After a journal that could not be replayed to its end, the
+        // file must hold the state at once: the next journal continues
+        // that state, but opening replays it only after the broken one,
+        // which stops early again.
+        let damaged = opened_file.problem.is_some();
+        show_notebook(
+            &navigation,
+            &toasts,
+            &page,
+            opened_file.document,
+            path.clone(),
+            opened_file.generation,
+            opened_file.replayed > 0 || damaged,
+        );
+        if damaged {
+            notebook::save_open(&path);
+        }
+        opened();
+    });
+}
+
+/// The page shown while a notebook opens: its name and a spinner.
+fn loading_page(title: &str) -> adw::NavigationPage {
+    let spinner = gtk::Spinner::builder()
+        .spinning(true)
+        .width_request(48)
+        .height_request(48)
+        .build();
+    let status = adw::StatusPage::builder()
+        .title(title)
+        // Translators: shown under the name of a notebook while it opens.
+        .description(gettext("Opening…"))
+        .child(&spinner)
+        .build();
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&adw::HeaderBar::new());
+    view.set_content(Some(&status));
+    adw::NavigationPage::new(&view, title)
 }
 
 /// Opens the notebook named `name` from anywhere in the library, for a
@@ -1374,7 +1447,7 @@ pub fn open_notebook_named(
     name: &str,
 ) {
     match kritzel_io::find_notebook(&library_dir(), name) {
-        Some(path) => open_notebook(navigation, toasts, &path),
+        Some(path) => open_notebook(navigation, toasts, &path, || ()),
         None => {
             // Translators: {name} is the name in a link to a notebook.
             let message = gettext("There is no notebook “{name}”").replace("{name}", name);
@@ -1387,17 +1460,23 @@ pub fn open_notebook_named(
 /// or a search result. A notebook that is open already is not opened
 /// twice; its page is shown.
 pub fn open_page_in(toasts: &adw::ToastOverlay, path: &Path, id: u64) {
-    if !notebook::is_open(path) {
-        let Some(navigation) = toasts.child().and_downcast::<adw::NavigationView>() else {
-            return;
-        };
-        open_notebook(&navigation, toasts, path);
-    }
     // The view is laid out a moment after it is shown.
-    let path = path.to_path_buf();
-    glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
-        notebook::show_page(&path, id);
-    });
+    let show = {
+        let path = path.to_path_buf();
+        move || {
+            glib::timeout_add_local_once(Duration::from_millis(150), move || {
+                notebook::show_page(&path, id);
+            });
+        }
+    };
+    if notebook::is_open(path) {
+        show();
+        return;
+    }
+    let Some(navigation) = toasts.child().and_downcast::<adw::NavigationView>() else {
+        return;
+    };
+    open_notebook(&navigation, toasts, path, show);
 }
 
 /// Follows a link to the page with `id`: in an open notebook, else in the
@@ -1433,20 +1512,20 @@ pub fn open_page(toasts: &adw::ToastOverlay, id: u64) {
     });
 }
 
-/// Shows `document`, saved at `path`, on top of `navigation`. See
-/// `notebook::new` for the other arguments.
+/// Shows `document`, saved at `path`, in `page`, which is on top of
+/// `navigation` already. See `notebook::new` for the other arguments.
 fn show_notebook(
     navigation: &adw::NavigationView,
     toasts: &adw::ToastOverlay,
+    page: &adw::NavigationPage,
     document: Document,
     path: PathBuf,
     generation: u64,
     recovered: bool,
 ) {
-    let title = notebook::file_title(&path);
     let notebook_path = path.clone();
     let view = notebook::new(document, path, generation, recovered, toasts);
-    let page = adw::NavigationPage::new(&view, &title);
+    page.set_child(Some(&view));
     // Leaving the notebook saves it right away, so the library and other
     // apps see the latest state.
     page.connect_hiding(|_| notebook::save_all());
@@ -1466,7 +1545,6 @@ fn show_notebook(
         }
     });
     handler.replace(Some(id));
-    navigation.push(&page);
 }
 
 /// A heading above a group of tiles.

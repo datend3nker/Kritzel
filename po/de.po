@@ -873,3 +873,8 @@ msgstr "Kritzel befindet sich in der Beta-Phase. Das Dateiformat kann sich noch 
 
 #~ msgid "Endless"
 #~ msgstr "Endlos"
+
+#. Translators: shown under the name of a notebook while it opens.
+#: crates/app-gtk/src/library.rs
+msgid "Opening…"
+msgstr "Wird geöffnet …"
