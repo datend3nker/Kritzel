@@ -7,11 +7,16 @@ text boxes, PDF annotation and compatibility with
 [Rnote](https://github.com/flxzt/rnote). Handwriting and formula recognition
 are planned for later.
 
-> **Status:** early development. Kritzel opens a library of folders and
-> notebooks in `Documents/Kritzel`. Notebooks are saved automatically; you
-> can write with pen and highlighter, erase, select with the lasso and undo,
-> add Markdown text boxes, import PDFs to write on, import Rnote files and
-> export notebooks as PDF or Rnote file. The file format may still change. See the [roadmap](docs/roadmap.md).
+> **Status:** beta (0.1.0-beta.1). Kritzel opens a library of folders and
+> notebooks in `Documents/Kritzel` and saves notebooks automatically. You can
+> write with pen, fountain pen and highlighter, erase, select with the lasso,
+> draw shapes and undo. Pages can be endless, have templates, tags and links
+> between pages. Text boxes render Markdown, code, formulas and diagrams, with
+> spell checking. You can insert images, import PDFs to write on, import Rnote
+> files and export notebooks as PDF or Rnote file. Windows builds and a
+> Microsoft Store package exist but are not tested on many devices yet.
+> Handwriting and formula recognition are not built yet. The file format may
+> still change. See the [roadmap](docs/roadmap.md).
 
 To build and run Kritzel, follow [docs/development.md](docs/development.md),
 then run `cargo run`.
@@ -30,22 +35,25 @@ then run `cargo run`.
 
 | Feature | State |
 |---|---|
-| Pen with pressure and tilt | planned |
-| Library with folders and notebooks, like GoodNotes | planned |
-| Load and annotate PDFs | planned |
-| Native file format | planned |
-| Rnote import / export | planned |
-| Markdown text boxes | planned |
+| Pen with pressure and tilt | done |
+| Library with folders and notebooks, like GoodNotes | done |
+| Load and annotate PDFs | done |
+| Native file format | done, may still change |
+| Rnote import / export | done |
+| Markdown text boxes, formulas and diagrams | done |
+| Images, shapes, page templates, tags and page links | done |
+| Windows installer and Microsoft Store | beta |
 | Formula recognition | planned |
 | Handwriting recognition | planned |
 
 ## Documentation
 
-- [Development setup](docs/development.md): get Ubuntu ready to build Kritzel
+- [Development setup](docs/development.md): get your system ready to build Kritzel
 - [Architecture](docs/architecture.md): workspace layout and ground rules
 - [User interface](docs/ui.md): library and notebook views, modeled on GoodNotes
 - [Roadmap](docs/roadmap.md): order of work
 - [Decisions](docs/decisions/): why things are built the way they are (ADRs)
+- [Privacy](PRIVACY.md): what Kritzel stores and what it never sends
 - [Contributing](CONTRIBUTING.md): commits, code style, documentation
 - [AGENTS.md](AGENTS.md): rules for AI agents working in this repo
 
