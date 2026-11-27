@@ -1340,19 +1340,36 @@ mod imp {
                     return;
                 };
                 let imp = canvas.imp();
-                let wanted = {
-                    let mut state = imp.state.borrow_mut();
-                    let wanted = state.pending_raster == Some(job);
-                    if wanted {
-                        state.pending_raster = None;
-                    }
-                    wanted
+                if imp.state.borrow().pending_raster != Some(job) {
+                    // The page changed meanwhile and was drawn anew.
+                    return;
+                }
+                // Zooming went on: settling makes a raster for the zoom it
+                // ends at.
+                if imp.notebook().zooming.get() {
+                    imp.state.borrow_mut().pending_raster = None;
+                    return;
+                }
+                // Something is being drawn or dragged, which this raster
+                // does not hold. The raster stays pending, so `redraw`
+                // makes a sharp one when that is done.
+                if !imp.is_plain() {
+                    return;
+                }
+                imp.state.borrow_mut().pending_raster = None;
+                // The view may have moved while drawing. A raster that
+                // misses part of it would show a gap for a moment, so the
+                // page is drawn again for where the view is now.
+                let covers = match (imp.visible_area(0.0), plan.area) {
+                    (None, _) => true,
+                    (Some(needed), Some(held)) => held.contains_rect(&needed),
+                    (Some(_), None) => false,
                 };
-                // Else the page changed, or zooming went on and settling
-                // makes a raster for the zoom it ends at.
-                if wanted && !imp.notebook().zooming.get() {
+                if covers {
                     let drawn = raster.is_some();
                     imp.install_raster(&plan, raster, drawn);
+                } else {
+                    imp.rebuild_raster_apart();
                 }
             });
         }
