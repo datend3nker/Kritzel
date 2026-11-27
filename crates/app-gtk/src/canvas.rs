@@ -151,6 +151,51 @@ const CORNER_HANDLE_SIZE: f64 = 7.0;
 /// in check; the ink and text are always drawn sharp.
 const MAX_BACKGROUND_PIXELS: u64 = 16_000_000;
 
+/// Draws a page with everything on it into `raster`: its PDF `background`
+/// if any, paper, `images`, `strokes` and `texts` in the `layers`. The
+/// arguments are what is shown, which is not always all of the page.
+fn draw_content<'a>(
+    raster: &mut Raster,
+    background: Option<&kritzel_pdf::Image>,
+    page: &kritzel_core::Page,
+    images: impl IntoIterator<Item = &'a kritzel_core::ImageBox>,
+    layers: &[kritzel_core::Layer],
+    strokes: impl IntoIterator<Item = &'a kritzel_core::Stroke>,
+    texts: &'a [kritzel_core::TextBox],
+) {
+    if let Some(image) = background {
+        raster.draw_background(&image.pixels, image.width, image.height, page.size);
+    }
+    raster.draw_paper(page);
+    raster.draw_images(images);
+    raster.draw_layers(layers, strokes, texts);
+}
+
+/// What a `Raster` is made like, apart from the widget, so it can be made
+/// on another thread.
+#[derive(Clone, Copy)]
+struct RasterSpec {
+    width: u32,
+    height: u32,
+    scale: f32,
+    origin: (f32, f32),
+}
+
+impl RasterSpec {
+    fn make(self) -> Option<Raster> {
+        Raster::for_area(self.width, self.height, self.scale, self.origin)
+    }
+}
+
+/// The raster the canvas needs for the current view and zoom.
+struct RasterPlan {
+    /// The part of the widget it holds, in logical pixels.
+    area: Option<graphene::Rect>,
+    zoom: f64,
+    /// `None` if no part of the page is near the view.
+    spec: Option<RasterSpec>,
+}
+
 /// The size to render a PDF background at when the page is `width` ×
 /// `height` device pixels: that size, or smaller with the same proportions
 /// if it would take too much memory.
@@ -271,6 +316,12 @@ mod imp {
         /// The raster as a texture GTK can show. Reset whenever the raster
         /// changes and rebuilt on the next frame.
         texture: Option<gdk::Texture>,
+        /// Number of the raster being drawn on another thread, see
+        /// `settle_zoom`. Anything that makes a raster or changes the page
+        /// takes it away, and the result is dropped.
+        pending_raster: Option<u64>,
+        /// Counts the rasters drawn on another thread.
+        raster_jobs: u64,
         /// While a selection or text box is dragged: it, drawn on its own.
         lifted: Option<Lifted>,
         /// Width, height, screen scale, zoom and page origin the widget was
@@ -957,6 +1008,14 @@ mod imp {
         pub(super) fn redraw(&self) {
             let mut guard = self.state.borrow_mut();
             let state = &mut *guard;
+            // The page changed while it was drawn on another thread. The
+            // raster of the old zoom is drawn on here, so make one for the
+            // zoom now; while zooming, settling does it.
+            if state.pending_raster.take().is_some() && !self.notebook().zooming.get() {
+                drop(guard);
+                self.rebuild_raster();
+                return;
+            }
             if let Some(raster) = &mut state.raster {
                 raster.clear();
                 let document = self.document().borrow();
@@ -971,10 +1030,6 @@ mod imp {
                     self.obj().queue_resize();
                     return;
                 }
-                if let Some(image) = &state.background {
-                    raster.draw_background(&image.pixels, image.width, image.height, page.size);
-                }
-                raster.draw_paper(page);
                 let still: Vec<&kritzel_core::ImageBox> = (page.images.iter().enumerate())
                     .filter(|(index, _)| {
                         (state.drag.is_none() || !state.selection.images.contains(index))
@@ -982,7 +1037,6 @@ mod imp {
                     })
                     .map(|(_, image)| image)
                     .collect();
-                raster.draw_images(still);
                 let erased = state.erased.as_deref().unwrap_or_default();
                 // What is dragged is left out here and drawn by `lift`;
                 // the document changes only when the drag ends.
@@ -1020,7 +1074,15 @@ mod imp {
                     }
                     _ => {}
                 }
-                raster.draw_layers(document.layers(), kept.chain(&state.current), &texts);
+                draw_content(
+                    raster,
+                    state.background.as_ref(),
+                    page,
+                    still,
+                    document.layers(),
+                    kept.chain(&state.current),
+                    &texts,
+                );
             }
             state.texture = None;
             state.live = None;
@@ -1185,37 +1247,128 @@ mod imp {
         /// around it, and draws the page into it; pages far from the view
         /// get none.
         fn rebuild_raster(&self) {
+            self.state.borrow_mut().pending_raster = None;
+            let plan = self.plan_raster();
+            let raster = plan.spec.and_then(RasterSpec::make);
+            self.install_raster(&plan, raster, false);
+        }
+
+        /// What `rebuild_raster` makes: which part of the page, how large.
+        fn plan_raster(&self) -> RasterPlan {
             let area = self.visible_area(self.raster_margin());
             let scale = self.obj().scale_factor();
             let zoom = self.notebook().zoom.get();
             let origin = self.page_origin();
             // Points on the page to device pixels: zoom to logical pixels,
             // then the screen's scale factor to device pixels.
-            let raster = area.and_then(|area| {
-                Raster::for_area(
-                    (area.width() as i32 * scale) as u32,
-                    (area.height() as i32 * scale) as u32,
-                    (f64::from(scale) * zoom) as f32,
-                    (
-                        origin.0 + (f64::from(area.x()) / zoom) as f32,
-                        origin.1 + (f64::from(area.y()) / zoom) as f32,
-                    ),
-                )
+            let spec = area.map(|area| RasterSpec {
+                width: (area.width() as i32 * scale) as u32,
+                height: (area.height() as i32 * scale) as u32,
+                scale: (f64::from(scale) * zoom) as f32,
+                origin: (
+                    origin.0 + (f64::from(area.x()) / zoom) as f32,
+                    origin.1 + (f64::from(area.y()) / zoom) as f32,
+                ),
             });
+            RasterPlan { area, zoom, spec }
+        }
+
+        /// Makes `raster`, planned by `plan`, the one shown. `drawn` says
+        /// the page is drawn into it already; else it is blank and drawn
+        /// here.
+        fn install_raster(&self, plan: &RasterPlan, raster: Option<Raster>, drawn: bool) {
             let mut state = self.state.borrow_mut();
             // Without a raster before and after there is nothing to draw
             // again. Drawing would only ask for another raster, see
             // `snapshot`, and fail the same way, over and over.
             let changed = state.raster.is_some() || raster.is_some();
-            state.area = raster.as_ref().and(area);
-            state.raster_zoom = zoom;
+            state.area = raster.as_ref().and(plan.area);
+            state.raster_zoom = plan.zoom;
             state.raster = raster;
             state.texture = None;
             state.live = None;
             drop(state);
-            if changed {
+            if drawn {
+                self.lift();
+            } else if changed {
                 self.redraw();
             }
+        }
+
+        /// Like `rebuild_raster`, but the page is drawn on another thread.
+        /// Until it is done, the old raster stays, stretched to the zoom.
+        /// Only for a page that nothing is done to, see `is_plain`: it is
+        /// drawn as the document holds it.
+        fn rebuild_raster_apart(&self) {
+            let plan = self.plan_raster();
+            let Some(spec) = plan.spec else {
+                self.rebuild_raster();
+                return;
+            };
+            let (page, layers) = {
+                let document = self.document().borrow();
+                (
+                    document.pages()[self.page_index.get()].clone(),
+                    document.layers().to_vec(),
+                )
+            };
+            let (job, background) = {
+                let mut state = self.state.borrow_mut();
+                state.raster_jobs += 1;
+                state.pending_raster = Some(state.raster_jobs);
+                (state.raster_jobs, state.background.clone())
+            };
+            let canvas = self.obj().downgrade();
+            glib::spawn_future_local(async move {
+                let raster = gio::spawn_blocking(move || {
+                    let mut raster = spec.make()?;
+                    draw_content(
+                        &mut raster,
+                        background.as_ref(),
+                        &page,
+                        &page.images,
+                        &layers,
+                        &page.strokes,
+                        &page.texts,
+                    );
+                    Some(raster)
+                })
+                .await
+                .ok()
+                .flatten();
+                let Some(canvas) = canvas.upgrade() else {
+                    return;
+                };
+                let imp = canvas.imp();
+                let wanted = {
+                    let mut state = imp.state.borrow_mut();
+                    let wanted = state.pending_raster == Some(job);
+                    if wanted {
+                        state.pending_raster = None;
+                    }
+                    wanted
+                };
+                // Else the page changed, or zooming went on and settling
+                // makes a raster for the zoom it ends at.
+                if wanted && !imp.notebook().zooming.get() {
+                    let drawn = raster.is_some();
+                    imp.install_raster(&plan, raster, drawn);
+                }
+            });
+        }
+
+        /// Whether nothing is dragged, edited or written on the page, so
+        /// drawing it takes only the document.
+        fn is_plain(&self) -> bool {
+            let state = self.state.borrow();
+            state.drag.is_none()
+                && state.image_edit.is_none()
+                && state.shape_edit.is_none()
+                && state.editor.is_none()
+                && state.text_drag.is_none()
+                && state.current.is_none()
+                && state.lifted.is_none()
+                && state.erased.as_ref().is_none_or(Vec::is_empty)
         }
 
         /// How far around the view the raster reaches, in logical pixels:
@@ -1242,7 +1395,13 @@ mod imp {
 
         /// See `Canvas::settle_zoom`.
         pub(super) fn settle_zoom(&self) {
-            self.rebuild_raster();
+            // Drawing takes long at a high zoom, so it is not done on the
+            // thread that shows the interface, if the page allows it.
+            if self.is_plain() {
+                self.rebuild_raster_apart();
+            } else {
+                self.rebuild_raster();
+            }
             self.schedule_background();
         }
 
