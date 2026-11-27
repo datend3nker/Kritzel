@@ -18,13 +18,17 @@
     </p>
     <ul>
       <li>Keep notebooks in folders, as normal files you can back up and sync</li>
-      <li>Write on blank, lined, squared or dotted paper</li>
-      <li>Highlight, erase, and move strokes with the lasso</li>
+      <li>Write on blank, lined, squared or dotted paper, or on endless pages</li>
+      <li>Pen, fountain pen and highlighter, an eraser, shapes, and a lasso to move strokes</li>
+      <li>Add text boxes with Markdown, formulas, code and diagrams, with spell checking</li>
+      <li>Insert images, tag pages and link them to each other</li>
       <li>Import PDF files to write on them, and export notebooks as PDF</li>
+      <li>Open and save Rnote files</li>
       <li>Scroll and zoom with your fingers while the pen writes</li>
+      <li>Everything stays on your device: no account, no tracking</li>
     </ul>
     <p>
-      Kritzel is in early development. Its file format may still change.
+      Kritzel is in beta. Its file format may still change.
     </p>
   </description>
 
@@ -50,10 +54,10 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
-    <release version="0.1.0" type="development" date="2026-10-13">
+    <release version="0.1.0-beta.1" type="development" date="2026-11-27">
       <!-- Release notes stay in English; they change with every release. -->
       <description translate="no">
-        <p>First preview: notebooks in folders, pen and highlighter, eraser, lasso, undo, PDF import and export.</p>
+        <p>First beta: notebooks in folders, pen, fountain pen and highlighter, shapes, endless pages, Markdown text boxes with formulas and diagrams, images, PDF import and export, Rnote import and export.</p>
       </description>
     </release>
   </releases>

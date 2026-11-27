@@ -824,12 +824,30 @@ msgstr ""
 "synchronisieren können"
 
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
-msgid "Write on blank, lined, squared or dotted paper"
-msgstr "Auf blankem, liniertem, kariertem oder gepunktetem Papier schreiben"
+msgid "Write on blank, lined, squared or dotted paper, or on endless pages"
+msgstr ""
+"Auf blankem, liniertem, kariertem oder gepunktetem Papier oder auf endlosen "
+"Seiten schreiben"
 
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
-msgid "Highlight, erase, and move strokes with the lasso"
-msgstr "Markieren, radieren und Striche mit dem Lasso verschieben"
+msgid ""
+"Pen, fountain pen and highlighter, an eraser, shapes, and a lasso to move "
+"strokes"
+msgstr ""
+"Stift, Füller und Textmarker, ein Radierer, Formen und ein Lasso, "
+"um Striche zu verschieben"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid ""
+"Add text boxes with Markdown, formulas, code and diagrams, with spell "
+"checking"
+msgstr ""
+"Textfelder mit Markdown, Formeln, Code und Diagrammen hinzufügen, mit "
+"Rechtschreibprüfung"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Insert images, tag pages and link them to each other"
+msgstr "Bilder einfügen, Seiten mit Schlagwörtern versehen und miteinander verlinken"
 
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
 msgid "Import PDF files to write on them, and export notebooks as PDF"
@@ -838,14 +856,20 @@ msgstr ""
 "exportieren"
 
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Open and save Rnote files"
+msgstr "Rnote-Dateien öffnen und speichern"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
 msgid "Scroll and zoom with your fingers while the pen writes"
 msgstr "Mit den Fingern blättern und zoomen, während der Stift schreibt"
 
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
-msgid "Kritzel is in early development. Its file format may still change."
-msgstr ""
-"Kritzel befindet sich in einer frühen Entwicklungsphase. Das Dateiformat "
-"kann sich noch ändern."
+msgid "Everything stays on your device: no account, no tracking"
+msgstr "Alles bleibt auf Ihrem Gerät: kein Konto, kein Tracking"
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Kritzel is in beta. Its file format may still change."
+msgstr "Kritzel befindet sich in der Beta-Phase. Das Dateiformat kann sich noch ändern."
 
 #~ msgid "Endless"
 #~ msgstr "Endlos"

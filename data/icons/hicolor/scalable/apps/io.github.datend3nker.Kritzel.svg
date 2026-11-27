@@ -1,25 +1,30 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Kritzel app icon: a page with a handwritten stroke and a pen.
+<!-- Kritzel app icon: a K scribbled with a pen, filled with hatching.
      Copyright 2026 The Kritzel contributors, licensed under GPL-3.0-or-later. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <!-- The three strokes of the K; the hatching is only drawn inside them. -->
+    <g id="k-strokes" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 40 26 L 40 102"/>
+      <path d="M 42 66 L 90 26"/>
+      <path d="M 54 60 L 92 102"/>
+    </g>
+    <mask id="inside-k" maskUnits="userSpaceOnUse" x="0" y="0" width="128" height="128">
+      <use href="#k-strokes" stroke="#ffffff" stroke-width="18"/>
+    </mask>
+  </defs>
   <!-- The page, slightly raised from its shadow. -->
-  <rect x="20" y="14" width="88" height="104" rx="8" fill="#deddda"/>
-  <rect x="20" y="10" width="88" height="104" rx="8" fill="#ffffff"/>
-  <!-- Ruled lines. -->
-  <g stroke="#c0cbd8" stroke-width="2" stroke-linecap="round">
-    <line x1="32" y1="36" x2="96" y2="36"/>
-    <line x1="32" y1="52" x2="96" y2="52"/>
-    <line x1="32" y1="68" x2="96" y2="68"/>
-    <line x1="32" y1="84" x2="96" y2="84"/>
-  </g>
-  <!-- A handwritten loop, thicker where the pen pressed harder. -->
-  <path d="M 34 62 C 40 44, 50 44, 52 56 C 54 68, 44 70, 46 60 C 48 50, 62 46, 66 58 C 68 64, 70 66, 76 60"
-        fill="none" stroke="#1c71d8" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- The pen. -->
-  <g transform="rotate(40 92 74)">
-    <rect x="86" y="30" width="12" height="56" rx="3" fill="#3d3846"/>
-    <rect x="86" y="30" width="12" height="10" rx="3" fill="#62a0ea"/>
-    <path d="M 86 86 L 98 86 L 92 100 Z" fill="#f6d32d"/>
-    <path d="M 90.3 96 L 93.7 96 L 92 100 Z" fill="#3d3846"/>
+  <rect x="12" y="10" width="104" height="112" rx="10" fill="#deddda"/>
+  <rect x="12" y="6" width="104" height="112" rx="10" fill="#ffffff"/>
+  <g transform="translate(0 -2)">
+    <!-- Pen outline of the K, then the hatching inside it. -->
+    <use href="#k-strokes" stroke="#1c71d8" stroke-width="20"/>
+    <use href="#k-strokes" stroke="#ffffff" stroke-width="15"/>
+    <g mask="url(#inside-k)" stroke="#1c71d8" stroke-width="2.6" stroke-linecap="round">
+      <path d="M 10 40 L 60 -10 M 10 52 L 72 -10 M 10 64 L 84 -10 M 10 76 L 96 -10
+               M 10 88 L 108 -10 M 10 100 L 120 -10 M 10 112 L 120 2 M 10 124 L 120 14
+               M 22 130 L 120 32 M 34 130 L 120 44 M 46 130 L 120 56 M 58 130 L 120 68
+               M 70 130 L 120 80 M 82 130 L 120 92 M 94 130 L 120 104"/>
+    </g>
   </g>
 </svg>

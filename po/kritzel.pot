@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-30 12:10+0100\n"
+"POT-Creation-Date: 2026-11-27 12:18+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -813,11 +813,23 @@ msgid "Keep notebooks in folders, as normal files you can back up and sync"
 msgstr ""
 
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
-msgid "Write on blank, lined, squared or dotted paper"
+msgid "Write on blank, lined, squared or dotted paper, or on endless pages"
 msgstr ""
 
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
-msgid "Highlight, erase, and move strokes with the lasso"
+msgid ""
+"Pen, fountain pen and highlighter, an eraser, shapes, and a lasso to move "
+"strokes"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid ""
+"Add text boxes with Markdown, formulas, code and diagrams, with spell "
+"checking"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Insert images, tag pages and link them to each other"
 msgstr ""
 
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
@@ -825,9 +837,17 @@ msgid "Import PDF files to write on them, and export notebooks as PDF"
 msgstr ""
 
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Open and save Rnote files"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
 msgid "Scroll and zoom with your fingers while the pen writes"
 msgstr ""
 
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
-msgid "Kritzel is in early development. Its file format may still change."
+msgid "Everything stays on your device: no account, no tracking"
+msgstr ""
+
+#: data/io.github.datend3nker.Kritzel.metainfo.xml
+msgid "Kritzel is in beta. Its file format may still change."
 msgstr ""
