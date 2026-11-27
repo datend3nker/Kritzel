@@ -1008,14 +1008,14 @@ mod imp {
         pub(super) fn redraw(&self) {
             let mut guard = self.state.borrow_mut();
             let state = &mut *guard;
-            // The page changed while it was drawn on another thread. The
-            // raster of the old zoom is drawn on here, so make one for the
-            // zoom now; while zooming, settling does it.
-            if state.pending_raster.take().is_some() && !self.notebook().zooming.get() {
-                drop(guard);
-                self.rebuild_raster();
-                return;
+            // The page changed while a sharp raster was drawn on another
+            // thread. That raster is out of date now, so the page is drawn
+            // on the old one for the moment and made sharp again after.
+            let was_pending = state.pending_raster.is_some();
+            if was_pending && self.notebook().zooming.get() {
+                state.pending_raster = None;
             }
+            let resettle = was_pending && !self.notebook().zooming.get();
             if let Some(raster) = &mut state.raster {
                 raster.clear();
                 let document = self.document().borrow();
@@ -1088,6 +1088,9 @@ mod imp {
             state.live = None;
             drop(guard);
             self.lift();
+            if resettle && self.is_plain() {
+                self.settle_zoom();
+            }
         }
 
         /// Draws what is dragged, if anything, into `State::lifted`, at its
@@ -1424,7 +1427,9 @@ mod imp {
 
         /// See `Canvas::update_area`.
         pub(super) fn update_area(&self) {
-            if self.notebook().zooming.get() {
+            // A raster is being drawn for the view; when it arrives it is
+            // checked against the view then.
+            if self.notebook().zooming.get() || self.state.borrow().pending_raster.is_some() {
                 return;
             }
             // A page that left the view keeps its raster while it is near,
