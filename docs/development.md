@@ -51,6 +51,23 @@ into `dist-msix/kritzel-VERSION.msix` with `AppxManifest.xml`, whose
 identity comes from Partner Center. The package is unsigned; the Store
 signs it on upload. The release workflow attaches it to every release.
 
+To submit a release to the Store, run the `Store` workflow by hand
+(`.github/workflows/store.yml`) with the release tag. One-time setup:
+
+1. Make the first submission by hand in Partner Center (listing, age
+   rating, pricing, [how](https://learn.microsoft.com/windows/apps/publish/publish-your-app/msix/create-app-submission)).
+   The `msstore` CLI cannot create the listing.
+2. Create a Microsoft Entra application for the Store API and add it
+   to Partner Center (Account settings, Users, Microsoft Entra applications).
+3. In the repository add the secrets `AZURE_AD_TENANT_ID`,
+   `AZURE_AD_APPLICATION_CLIENT_ID`, `AZURE_AD_APPLICATION_SECRET` and
+   `SELLER_ID`, and the variable `STORE_PRODUCT_ID`.
+
+Each submission needs a higher MSIX version than the last one. `msix.sh`
+drops the `-beta.N` suffix, so `0.1.0-beta.1` and `0.1.0-beta.2` both become
+`0.1.0.0` and the Store refuses the second one. Raise the version in
+`Cargo.toml` for every upload until this is solved.
+
 ## Pen input and WSL
 
 Kritzel is built around pen input. Under WSL2 (WSLg) GTK apps run, but tablet
