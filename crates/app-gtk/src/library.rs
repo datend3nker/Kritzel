@@ -1325,8 +1325,8 @@ fn notebook_preview(path: &Path) -> gtk::Widget {
     picture.upcast()
 }
 
-/// How long the loading page gets to appear before the notebook's widgets
-/// are built, which blocks the interface until they are done.
+/// How long the loading page gets to paint after it slid in, before the
+/// notebook's widgets are built, which blocks the interface until done.
 const LOADING_PAINT_DELAY: Duration = Duration::from_millis(50);
 
 /// Opens the notebook at `path`, with changes from its journals after a
@@ -1349,6 +1349,13 @@ pub fn open_notebook(
         return;
     }
     let page = loading_page(&title);
+    // Building the notebook blocks the interface, so it waits until the
+    // page has slid in; otherwise the animation stops halfway.
+    let shown = Rc::new(Cell::new(false));
+    page.connect_shown({
+        let shown = shown.clone();
+        move |_| shown.set(true)
+    });
     navigation.push(&page);
     // Set when the user goes back before the notebook is ready.
     let left = Rc::new(Cell::new(false));
@@ -1365,6 +1372,9 @@ pub fn open_notebook(
     glib::spawn_future_local(async move {
         let file = path.clone();
         let result = gio::spawn_blocking(move || kritzel_io::journal::open(&file)).await;
+        while !shown.get() && !left.get() {
+            glib::timeout_future(Duration::from_millis(16)).await;
+        }
         glib::timeout_future(LOADING_PAINT_DELAY).await;
         navigation.disconnect(id);
         if left.get() {
