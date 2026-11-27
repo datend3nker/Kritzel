@@ -1,11 +1,15 @@
 //! The page sidebar: a small preview of every page. Tapping one scrolls the
 //! notebook to that page. Bookmarked pages carry a star, and a switch at
 //! the top shows only them.
+//!
+//! Drawing a preview takes time, so a row starts with an empty space of the
+//! right size and gets its preview only once it is in view.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use adw::gtk;
+use adw::gtk::glib;
 use adw::prelude::*;
 use gettextrs::gettext;
 use kritzel_core::Changed;
@@ -40,7 +44,7 @@ pub fn new(notebook: &Rc<Notebook>, on_activate: impl Fn(usize) + 'static) -> gt
         }
     });
     for index in 0..notebook.document.borrow().pages().len() {
-        list.append(&row_content(notebook, index, list.scale_factor()));
+        list.append(&row_content(notebook, index));
     }
     list.connect_row_activated(move |_, row| on_activate(row.index() as usize));
 
@@ -52,13 +56,12 @@ pub fn new(notebook: &Rc<Notebook>, on_activate: impl Fn(usize) + 'static) -> gt
         let (Some(list), Some(notebook)) = (weak_list.upgrade(), weak_notebook.upgrade()) else {
             return;
         };
-        let scale_factor = list.scale_factor();
         // A bookmark may have changed.
         list.invalidate_filter();
         match changed {
             Changed::Page(index) => {
                 if let Some(row) = list.row_at_index(index as i32) {
-                    row.set_child(Some(&row_content(&notebook, index, scale_factor)));
+                    row.set_child(Some(&row_content(&notebook, index)));
                 }
             }
             // The pages after this one moved, so their rows get new
@@ -68,7 +71,7 @@ pub fn new(notebook: &Rc<Notebook>, on_activate: impl Fn(usize) + 'static) -> gt
                     list.remove(&row);
                 }
                 for index in index..notebook.document.borrow().pages().len() {
-                    list.append(&row_content(&notebook, index, scale_factor));
+                    list.append(&row_content(&notebook, index));
                 }
             }
             // Every preview may look different.
@@ -78,11 +81,13 @@ pub fn new(notebook: &Rc<Notebook>, on_activate: impl Fn(usize) + 'static) -> gt
             | Changed::LayersSwapped(_) => {
                 for index in 0..notebook.document.borrow().pages().len() {
                     if let Some(row) = list.row_at_index(index as i32) {
-                        row.set_child(Some(&row_content(&notebook, index, scale_factor)));
+                        row.set_child(Some(&row_content(&notebook, index)));
                     }
                 }
             }
         }
+        // The new rows have no previews yet.
+        fill_previews_soon(&list, &notebook);
     });
 
     let filter = gtk::ToggleButton::builder()
@@ -99,33 +104,57 @@ pub fn new(notebook: &Rc<Notebook>, on_activate: impl Fn(usize) + 'static) -> gt
         .build();
     filter.connect_toggled({
         let list = list.clone();
+        let notebook = Rc::downgrade(notebook);
         move |button| {
             only_bookmarks.set(button.is_active());
             list.invalidate_filter();
+            if let Some(notebook) = notebook.upgrade() {
+                fill_previews_soon(&list, &notebook);
+            }
         }
     });
     let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let scrolled = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vexpand(true)
+        .child(&list)
+        .build();
+    // Previews are drawn when the sidebar is shown, scrolled or resized.
+    let fill = {
+        let (list, notebook) = (list.downgrade(), Rc::downgrade(notebook));
+        move |_: &gtk::Adjustment| {
+            if let (Some(list), Some(notebook)) = (list.upgrade(), notebook.upgrade()) {
+                fill_previews_soon(&list, &notebook);
+            }
+        }
+    };
+    scrolled.vadjustment().connect_value_changed(fill.clone());
+    scrolled.vadjustment().connect_page_size_notify(fill);
     sidebar.append(&filter);
-    sidebar.append(
-        &gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .vexpand(true)
-            .child(&list)
-            .build(),
-    );
+    sidebar.append(&scrolled);
     sidebar
 }
 
-/// A preview of the page at `index` with its number below.
-fn row_content(notebook: &Notebook, index: usize, scale_factor: i32) -> gtk::Box {
+/// An empty space for the preview of the page at `index`, with its number
+/// below. `fill_previews` draws the preview later.
+fn row_content(notebook: &Notebook, index: usize) -> gtk::Box {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(6)
         .margin_top(6)
         .margin_bottom(6)
         .build();
-    if let Some(preview) = preview(notebook, index, scale_factor) {
-        content.append(&preview);
+    let document = notebook.document.borrow();
+    let page = document.pages().get(index);
+    if let Some(page) = page {
+        let height = kritzel_render::height_for(page.size, PREVIEW_WIDTH as u32);
+        let space = gtk::Picture::builder()
+            .halign(gtk::Align::Center)
+            .can_shrink(true)
+            .css_classes(["page", PENDING])
+            .build();
+        space.set_size_request(PREVIEW_WIDTH, height as i32);
+        content.append(&space);
     }
     // Translators: below the preview of a page; {number} is the page number.
     let label = gettext("Page {number}").replace("{number}", &(index + 1).to_string());
@@ -133,13 +162,7 @@ fn row_content(notebook: &Notebook, index: usize, scale_factor: i32) -> gtk::Box
         .spacing(4)
         .halign(gtk::Align::Center)
         .build();
-    if notebook
-        .document
-        .borrow()
-        .pages()
-        .get(index)
-        .is_some_and(|page| page.bookmarked)
-    {
+    if page.is_some_and(|page| page.bookmarked) {
         caption.append(&gtk::Image::from_icon_name("starred-symbolic"));
     }
     caption.append(&gtk::Label::new(Some(&label)));
@@ -147,18 +170,62 @@ fn row_content(notebook: &Notebook, index: usize, scale_factor: i32) -> gtk::Box
     content
 }
 
-/// The page at `index`, drawn small enough for the sidebar.
-///
-/// Drawn at the screen's scale factor, so it is sharp on HiDPI screens. The
-/// factor is the one at the time the preview is made.
-fn preview(notebook: &Notebook, index: usize, scale_factor: i32) -> Option<gtk::Picture> {
-    let raster = notebook.draw_preview(index, (PREVIEW_WIDTH * scale_factor) as u32)?;
-    let height = raster.height() as i32 / scale_factor;
+/// Style class of a preview space that has not been drawn yet.
+const PENDING: &str = "preview-pending";
 
-    let picture = gtk::Picture::for_paintable(&canvas::texture_from(&raster));
-    picture.set_size_request(PREVIEW_WIDTH, height);
-    picture.set_halign(gtk::Align::Center);
-    picture.set_can_shrink(true);
-    picture.add_css_class("page");
-    Some(picture)
+/// Draws the previews in view once GTK is done laying out, as the rows
+/// have no place before.
+fn fill_previews_soon(list: &gtk::ListBox, notebook: &Rc<Notebook>) {
+    let (list, notebook) = (list.downgrade(), Rc::downgrade(notebook));
+    glib::idle_add_local_once(move || {
+        if let (Some(list), Some(notebook)) = (list.upgrade(), notebook.upgrade()) {
+            fill_previews(&list, &notebook);
+        }
+    });
+}
+
+/// Draws the previews of the rows that are in view or close to it and have
+/// none yet.
+fn fill_previews(list: &gtk::ListBox, notebook: &Notebook) {
+    let Some(scrolled) = list.ancestor(gtk::ScrolledWindow::static_type()) else {
+        return;
+    };
+    // Half a screen on each side, so scrolling a little shows drawn rows.
+    let reach = scrolled.height() as f32 / 2.0;
+    let (top, bottom) = (-reach, scrolled.height() as f32 + reach);
+    let scale_factor = list.scale_factor();
+    let mut row = list.first_child();
+    while let Some(widget) = row {
+        row = widget.next_sibling();
+        // Rows hidden by the bookmark filter.
+        if !widget.is_child_visible() {
+            continue;
+        }
+        let Some(space) = pending_space(&widget) else {
+            continue;
+        };
+        let Some(bounds) = widget.compute_bounds(&scrolled) else {
+            continue;
+        };
+        if bounds.y() + bounds.height() < top || bounds.y() > bottom {
+            continue;
+        }
+        space.remove_css_class(PENDING);
+        let index = widget
+            .downcast_ref::<gtk::ListBoxRow>()
+            .map(|row| row.index());
+        if let Some(raster) = index.and_then(|index| {
+            notebook.draw_preview(index as usize, (PREVIEW_WIDTH * scale_factor) as u32)
+        }) {
+            space.set_paintable(Some(&canvas::texture_from(&raster)));
+            space.set_size_request(PREVIEW_WIDTH, raster.height() as i32 / scale_factor);
+        }
+    }
+}
+
+/// The preview space of `row` if it still waits to be drawn.
+fn pending_space(row: &gtk::Widget) -> Option<gtk::Picture> {
+    let content = row.downcast_ref::<gtk::ListBoxRow>()?.child()?;
+    let space = content.first_child()?.downcast::<gtk::Picture>().ok()?;
+    space.has_css_class(PENDING).then_some(space)
 }
