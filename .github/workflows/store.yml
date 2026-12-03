@@ -53,13 +53,12 @@ jobs:
           --clientId ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
           --clientSecret ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
 
-      # `-i` points at the MSIX file; `-id` is the Store product ID.
+      # `-i` is the directory holding the MSIX; the CLI finds the `.msix`
+      # inside it. `-id` is the Store product ID.
       - name: Submit
         run: |
-          $package = (Get-ChildItem msix/*.msix).FullName
-          # Official syntax: `publish <path> -i <msix-file> -id <appId>` (no
-          # `msix` sub-command; a bare `msix` token is read as the app path).
-          $args = @("publish", "-i", $package, "-id", "${{ vars.STORE_PRODUCT_ID }}")
+          # Official syntax: `publish -i <dir-with-msix> -id <appId>`.
+          $args = @("publish", "-i", "msix", "-id", "${{ vars.STORE_PRODUCT_ID }}")
           if ("${{ inputs.flight_id }}") { $args += @("-f", "${{ inputs.flight_id }}") }
           if ("${{ inputs.commit }}" -ne "true") { $args += "--noCommit" }
           msstore @args
