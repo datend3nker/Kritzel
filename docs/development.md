@@ -68,6 +68,12 @@ drops the `-beta.N` suffix, so `0.1.0-beta.1` and `0.1.0-beta.2` both become
 `0.1.0.0` and the Store refuses the second one. Raise the version in
 `Cargo.toml` for every upload until this is solved.
 
+The `Store` workflow puts the "what's new" text of the English listing in
+the submission from the release notes in
+`data/io.github.datend3nker.Kritzel.metainfo.xml`, so keep that `<release>`
+entry descriptive. German release notes are not filled automatically; add
+them by hand in Partner Center if you want them.
+
 ## Pen input and WSL
 
 Kritzel is built around pen input. Under WSL2 (WSLg) GTK apps run, but tablet

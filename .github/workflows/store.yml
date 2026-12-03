@@ -35,6 +35,13 @@ jobs:
       run:
         shell: pwsh
     steps:
+      # Check out the tag so we can read its release notes from
+      # data/...metainfo.xml. The MSIX itself comes from the GitHub release.
+      - name: Check out the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
       - name: Download the MSIX from the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -62,9 +69,12 @@ jobs:
       # submission, which keeps the old package instead of the one we upload.
       # Deleting the leftover draft first makes publish create a fresh draft
       # that carries the upload. The delete is best-effort: it fails when
-      # there is nothing to delete, and that must not stop the run
-      # (`$LASTEXITCODE` is not $true/$false in PowerShell; use -eq explicitly).
-      - name: Submit
+      # there is nothing to delete, and that must not stop the run.
+      #
+      # The upload is always left as a draft (`--noCommit`) first, because the
+      # release notes have to be written into the draft before it is committed
+      # (per the CLI docs, `publish` discards metadata staged before it).
+      - name: Upload the package as a draft
         run: |
           $package = (Get-ChildItem msix/*.msix).FullName
           msstore submission delete "${{ vars.STORE_PRODUCT_ID }}" --no-confirm
@@ -72,5 +82,33 @@ jobs:
           else { Write-Host "No draft submission to delete; continuing." }
           $args = @("publish", $package, "-id", "${{ vars.STORE_PRODUCT_ID }}")
           if ("${{ inputs.flight_id }}") { $args += @("-f", "${{ inputs.flight_id }}") }
-          if ("${{ inputs.commit }}" -ne "true") { $args += "--noCommit" }
+          $args += "--noCommit"
           msstore @args
+
+      # Fill the "what's new" field of the English listing from the release
+      # notes we already keep in data/...metainfo.xml for this version. The
+      # CLI's `submission update` wants the whole submission JSON back, so we
+      # read it, change just ReleaseNotes, and send it all.
+      - name: Write the release notes
+        run: |
+          $productId = "${{ vars.STORE_PRODUCT_ID }}"
+          $version = "${{ inputs.tag }}" -replace '^v', ''
+          $xml = New-Object System.Xml.XmlDocument
+          $xml.Load("$pwd/data/io.github.datend3nker.Kritzel.metainfo.xml")
+          $p = $xml.SelectSingleNode("//*[local-name()='release'][@version='$version']/*[local-name()='description']/*[local-name()='p']")
+          if (-not $p) {
+            Write-Host "No metainfo release notes for version '$version'; leaving the Store release notes empty."
+          } else {
+            $notes = $p.InnerText
+            $submission = msstore submission get $productId | ConvertFrom-Json
+            $submission.Listings.'en-us'.BaseListing.ReleaseNotes = $notes
+            $json = $submission | ConvertTo-Json -Depth 100 -Compress
+            msstore submission update $productId $json
+            Write-Host "Set English release notes for $version."
+          }
+
+      # Commit the draft to certification, unless the `commit` input is off.
+      - name: Send to certification
+        if: inputs.commit == true
+        run: >
+          msstore submission publish "${{ vars.STORE_PRODUCT_ID }}"
