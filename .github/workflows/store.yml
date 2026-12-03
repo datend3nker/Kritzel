@@ -57,9 +57,19 @@ jobs:
       # publisher from the package itself. `-id` is the Store product ID.
       # Passing a directory instead makes the CLI look for an app project
       # and fail with "could not find a project publisher".
+      #
+      # `msstore publish` rebuilds any pending draft from the last published
+      # submission, which keeps the old package instead of the one we upload.
+      # Deleting the leftover draft first makes publish create a fresh draft
+      # that carries the upload. The delete is best-effort: it fails when
+      # there is nothing to delete, and that must not stop the run
+      # (`$LASTEXITCODE` is not $true/$false in PowerShell; use -eq explicitly).
       - name: Submit
         run: |
           $package = (Get-ChildItem msix/*.msix).FullName
+          msstore submission delete "${{ vars.STORE_PRODUCT_ID }}" --no-confirm
+          if ($LASTEXITCODE -eq 0) { Write-Host "Deleted leftover draft submission." }
+          else { Write-Host "No draft submission to delete; continuing." }
           $args = @("publish", $package, "-id", "${{ vars.STORE_PRODUCT_ID }}")
           if ("${{ inputs.flight_id }}") { $args += @("-f", "${{ inputs.flight_id }}") }
           if ("${{ inputs.commit }}" -ne "true") { $args += "--noCommit" }
