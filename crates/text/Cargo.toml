@@ -13,7 +13,7 @@ cosmic-text = "0.19.0"
 latex-rust = "2.1.1"
 # Draws Mermaid diagrams as SVG; usvg turns their text into shapes (ADR 0013).
 merman = { version = "0.9.0", default-features = false, features = ["all-diagrams", "svg", "layout-cytoscape"] }
-usvg = { version = "0.49.0", default-features = false, features = ["text", "system-fonts"] }
+usvg = { version = "0.50.0", default-features = false, features = ["text", "system-fonts"] }
 # Reads Markdown. The default features only add a command-line tool; `html`
 # writes Markdown as HTML for the clipboard.
 pulldown-cmark = { version = "0.13.4", default-features = false, features = ["html"] }
