@@ -53,12 +53,14 @@ jobs:
           --clientId ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
           --clientSecret ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
 
-      # `-i` is the directory holding the MSIX; the CLI finds the `.msix`
-      # inside it. `-id` is the Store product ID.
+      # The MSIX file is the CLI's positional <pathOrUrl>; the CLI reads the
+      # publisher from the package itself. `-id` is the Store product ID.
+      # Passing a directory instead makes the CLI look for an app project
+      # and fail with "could not find a project publisher".
       - name: Submit
         run: |
-          # Official syntax: `publish -i <dir-with-msix> -id <appId>`.
-          $args = @("publish", "-i", "msix", "-id", "${{ vars.STORE_PRODUCT_ID }}")
+          $package = (Get-ChildItem msix/*.msix).FullName
+          $args = @("publish", $package, "-id", "${{ vars.STORE_PRODUCT_ID }}")
           if ("${{ inputs.flight_id }}") { $args += @("-f", "${{ inputs.flight_id }}") }
           if ("${{ inputs.commit }}" -ne "true") { $args += "--noCommit" }
           msstore @args
