@@ -38,7 +38,7 @@ jobs:
       # Check out the tag so we can read its release notes from
       # data/...metainfo.xml. The MSIX itself comes from the GitHub release.
       - name: Check out the release tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
 
