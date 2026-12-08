@@ -18,7 +18,7 @@ usvg = { version = "0.50.0", default-features = false, features = ["text", "syst
 # writes Markdown as HTML for the clipboard.
 pulldown-cmark = { version = "0.13.4", default-features = false, features = ["html"] }
 # Turns HTML pasted from a browser or office app into Markdown (Apache-2.0).
-htmd = "0.6.1"
+htmd = "0.7.0"
 # The path type of the glyph outlines, from cosmic-text's glyph scaler.
 # Must be the version swash uses.
 zeno = "0.3"
