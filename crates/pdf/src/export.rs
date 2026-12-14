@@ -8,13 +8,12 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use hayro::hayro_syntax::Pdf;
 use krilla::blend::BlendMode;
 use krilla::color::rgb;
 use krilla::geom::{Path, PathBuilder, Size, Transform};
 use krilla::page::PageSettings;
 use krilla::paint::{Fill, LineCap, LineJoin};
-use krilla::pdf::PdfDocument;
+use krilla::pdf::{Pdf, PdfDocument};
 use krilla::surface::Surface;
 use kritzel_core::{
     Brush, Color, Document, ImageBox, Layer, PAPER_DOT_RADIUS, PAPER_LINE_WIDTH,
