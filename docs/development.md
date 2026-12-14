@@ -145,6 +145,19 @@ For frame times, use the GTK Inspector instead of a tool of our own: start
 Kritzel with `GTK_DEBUG=interactive` and turn on the frame rate display in
 the Inspector's *Visual* tab.
 
+## What CI runs
+
+CI minutes are billed, so a pull request only runs `check` (format, clippy,
+tests, metadata). The slow `flatpak` and `windows` jobs run on every push to
+`main`. Put the label `full-ci` on a pull request to run them there too, for
+example for changes to `app-gtk`, `build-aux/` or to dependencies that
+GTK-related code uses. A new push to a pull request stops its older run.
+
+Because of this, run the checks locally before you open a pull request:
+`cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test`.
+If your change could break the Flatpak or Windows build, build that locally
+too (see below) or ask a maintainer to add `full-ci`.
+
 ## Nightly build
 
 `main` only gets pull requests that pass CI. The workflow `nightly.yml` builds
