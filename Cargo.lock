@@ -1850,6 +1850,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "merman-elk-layered"
+version = "0.12.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f047ccbdef74956f9dce66d2c68fb301ecf170c87db1d7b4d79e21bc76422af7"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "merman-layout-elk"
+version = "0.12.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1727375a5c47c742519189e153be10955f011f0e6dd4bafdbd153a471ddbeac5"
+dependencies = [
+ "merman-elk-layered",
+ "thiserror",
+]
+
+[[package]]
 name = "merman-markup"
 version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1887,6 +1906,7 @@ checksum = "4ea06a44c1a03c7c121647fd805aacb72bb8c7bef5cc97d2e49ac1932572c549"
 dependencies = [
  "indexmap",
  "manatee",
+ "merman-layout-elk",
  "merman-model",
  "merman-render-charts",
  "merman-render-core",
@@ -1939,6 +1959,7 @@ dependencies = [
  "kurbo",
  "manatee",
  "memchr",
+ "merman-layout-elk",
  "merman-markup",
  "merman-model",
  "merman-theme-contract",
@@ -1967,6 +1988,7 @@ dependencies = [
  "indexmap",
  "kurbo",
  "memchr",
+ "merman-layout-elk",
  "merman-markup",
  "merman-model",
  "merman-render-core",
@@ -1993,6 +2015,7 @@ dependencies = [
  "indexmap",
  "kurbo",
  "manatee",
+ "merman-layout-elk",
  "merman-markup",
  "merman-model",
  "merman-render-core",
