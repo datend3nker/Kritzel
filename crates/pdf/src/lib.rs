@@ -12,7 +12,7 @@ pub use export::{ExportError, export};
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;
 use hayro::vello_cpu::color::palette::css::WHITE;
-use hayro::{RenderCache, RenderSettings};
+use hayro::{PixmapSettings, RenderCache, RenderSettings};
 use kritzel_core::PageSize;
 
 /// Largest side of a rendered page, in pixels. hayro's pixmaps cannot be
@@ -89,7 +89,7 @@ impl PdfFile {
         size.is_valid().then_some(size)
     }
 
-    /// Renders the page at `index` into `width` × `height` pixels on white.
+    /// Renders the page at `index` into about `width` × `height` pixels on white.
     /// `None` if there is no such page or the size is zero.
     pub fn render_page(&self, index: usize, width: u32, height: u32) -> Option<Image> {
         let page = self.pdf.pages().get(index)?;
@@ -99,22 +99,23 @@ impl PdfFile {
             return None;
         }
         let (page_width, page_height) = page.render_dimensions();
-        let settings = RenderSettings {
+        let pixmap_settings = PixmapSettings {
             x_scale: width as f32 / page_width,
             y_scale: height as f32 / page_height,
-            width: Some(width as u16),
-            height: Some(height as u16),
             bg_color: WHITE,
         };
         let pixmap = hayro::render(
             page,
             &RenderCache::new(),
             &InterpreterSettings::default(),
-            &settings,
+            &RenderSettings::default(),
+            &pixmap_settings,
         );
+        // hayro sizes the pixmap by truncating `page size * scale`, which can
+        // come out one pixel short; the image reports what it really holds.
         Some(Image {
-            width,
-            height,
+            width: u32::from(pixmap.width()),
+            height: u32::from(pixmap.height()),
             pixels: pixmap.data_as_u8_slice().to_vec(),
         })
     }
