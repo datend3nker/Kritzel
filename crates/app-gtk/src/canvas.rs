@@ -266,6 +266,9 @@ mod imp {
         current: Option<Stroke>,
         /// With the shape tool: where the pen went down, in points.
         shape_start: Option<(f32, f32)>,
+        /// With the hand tool: where the pen was last, in the coordinates of
+        /// the scrolled window, which stand still while the page moves.
+        hand_from: Option<(f64, f64)>,
         /// GTK's event time of the first sample of `current`, to give every
         /// point its time since the stroke started.
         current_started_ms: u32,
@@ -1624,6 +1627,45 @@ mod imp {
             }
         }
 
+        /// Where the sample is, in the coordinates of the scrolled window
+        /// around the pages. Unlike the canvas's own, they do not change
+        /// when the page moves under the pen.
+        fn in_scrolled_window(&self, sample: &PenSample) -> Option<(f64, f64)> {
+            let canvas = self.obj();
+            let scrolled = canvas
+                .ancestor(gtk::ScrolledWindow::static_type())
+                .and_downcast::<gtk::ScrolledWindow>()?;
+            let point = canvas.compute_point(
+                &scrolled,
+                &graphene::Point::new(sample.x as f32, sample.y as f32),
+            )?;
+            Some((f64::from(point.x()), f64::from(point.y())))
+        }
+
+        /// Hand tool: scrolls so that the page stays under the pen.
+        fn hand_move(&self, sample: &PenSample) {
+            let (Some(from), Some(to)) = (
+                self.state.borrow().hand_from,
+                self.in_scrolled_window(sample),
+            ) else {
+                return;
+            };
+            let Some(scrolled) = self
+                .obj()
+                .ancestor(gtk::ScrolledWindow::static_type())
+                .and_downcast::<gtk::ScrolledWindow>()
+            else {
+                return;
+            };
+            for (adjustment, moved) in [
+                (scrolled.hadjustment(), from.0 - to.0),
+                (scrolled.vadjustment(), from.1 - to.1),
+            ] {
+                adjustment.set_value(adjustment.value() + moved);
+            }
+            self.state.borrow_mut().hand_from = Some(to);
+        }
+
         fn pen_down(&self, sample: &PenSample) {
             self.report("down", sample);
             // The text field takes the pen itself; anywhere else ends the
@@ -1639,6 +1681,10 @@ mod imp {
                 self.obj().clear_selection();
                 self.state.borrow_mut().erased = Some(Vec::new());
                 self.erase_at(sample);
+                return;
+            }
+            if tool == Tool::Hand {
+                self.state.borrow_mut().hand_from = self.in_scrolled_window(sample);
                 return;
             }
             if tool == Tool::Text {
@@ -1678,6 +1724,10 @@ mod imp {
 
         fn pen_motion(&self, sample: &PenSample) {
             self.report("motion", sample);
+            if self.state.borrow().hand_from.is_some() {
+                self.hand_move(sample);
+                return;
+            }
             if self.state.borrow().erased.is_some() {
                 self.erase_at(sample);
                 return;
@@ -1744,6 +1794,9 @@ mod imp {
 
         fn pen_up(&self, sample: &PenSample) {
             self.report("up", sample);
+            if self.state.borrow_mut().hand_from.take().is_some() {
+                return;
+            }
             let erased = self.state.borrow_mut().erased.take();
             if let Some(erased) = erased {
                 self.document()
@@ -1922,6 +1975,8 @@ mod imp {
                 Tool::Select => gdk::Cursor::from_name("default", None)
                     .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
                 Tool::Lasso | Tool::Shape => gdk::Cursor::from_name("crosshair", None)
+                    .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
+                Tool::Hand => gdk::Cursor::from_name("grab", None)
                     .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),
                 Tool::Text => gdk::Cursor::from_name("text", None)
                     .unwrap_or_else(|| cursor::new(Shape::Ring, 4.0)),

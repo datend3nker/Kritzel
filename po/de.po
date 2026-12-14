@@ -768,6 +768,10 @@ msgid "Select"
 msgstr "Auswählen"
 
 #: crates/app-gtk/src/toolbar.rs
+msgid "Hand"
+msgstr "Hand"
+
+#: crates/app-gtk/src/toolbar.rs
 msgid "Text"
 msgstr "Text"
 

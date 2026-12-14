@@ -37,6 +37,9 @@ pub enum Tool {
     /// Draws a line, arrow, rectangle or ellipse with the pen's color and
     /// width, see `Notebook::shape`.
     Shape,
+    /// Drags the page along, like the hand of a graphics program. Writes
+    /// nothing.
+    Hand,
 }
 
 /// What the pen or highlighter draws with.
@@ -320,6 +323,13 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         &gettext("Select"),
         Some(&pen_tool),
     );
+    let hand_tool = tool_button(
+        notebook,
+        Tool::Hand,
+        &drawn_icon(draw_hand_icon),
+        &gettext("Hand"),
+        Some(&pen_tool),
+    );
     let text_tool = tool_button(
         notebook,
         Tool::Text,
@@ -335,6 +345,7 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
         &eraser_tool,
         &lasso_tool,
         &select_tool,
+        &hand_tool,
         &text_tool,
         &shape_tool,
     ];
@@ -544,6 +555,24 @@ fn draw_select_icon(cr: &gtk::cairo::Context) {
 }
 
 /// A capital T with a text cursor beside it.
+/// An open hand.
+fn draw_hand_icon(cr: &gtk::cairo::Context) {
+    // Four fingers, and the palm below them.
+    for (x, top) in [(5.0, 4.0), (8.0, 2.5), (11.0, 3.0), (14.0, 5.0)] {
+        cr.move_to(x, 9.0);
+        cr.line_to(x, top);
+    }
+    cr.move_to(5.0, 9.0);
+    cr.line_to(5.0, 11.0);
+    cr.curve_to(5.0, 15.0, 8.0, 16.0, 10.0, 16.0);
+    cr.curve_to(13.0, 16.0, 14.0, 14.0, 14.0, 11.0);
+    cr.line_to(14.0, 9.0);
+    // The thumb.
+    cr.move_to(5.0, 11.0);
+    cr.line_to(3.0, 8.5);
+    let _ = cr.stroke();
+}
+
 fn draw_text_icon(cr: &gtk::cairo::Context) {
     cr.move_to(3.0, 4.0);
     cr.line_to(12.0, 4.0);
