@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
 
-use adw::gtk::{self, gdk, glib, prelude::*};
+use adw::gtk::{self, gdk, glib, glib::translate::IntoGlib, prelude::*};
 
 use crate::debug;
 
@@ -38,8 +38,7 @@ pub struct PenSample {
     pub eraser: bool,
     pub device: Device,
     /// How many motion events GTK merged into this one since the last
-    /// frame. The canvas does not draw them yet; the latency work in E2.4
-    /// needs the number.
+    /// frame. They arrive as samples of their own, see `backlog_samples`.
     pub backlog: usize,
     /// When the event happened, in milliseconds on GTK's event clock. Only
     /// differences between samples are meaningful.
@@ -85,6 +84,38 @@ impl PenSample {
             debug::simulate_stylus(sample)
         } else {
             sample
+        }
+    }
+
+    /// The motion events GTK merged into the current one, oldest first, as
+    /// samples of their own. GTK limits the rate of motion events to one per
+    /// frame; without these, strokes lose the points in between and turn
+    /// angular.
+    pub fn backlog_samples(gesture: &gtk::GestureStylus, current: &Self) -> Vec<Self> {
+        gesture
+            .backlog()
+            .unwrap_or_default()
+            .iter()
+            .map(|past| current.earlier(past.time(), past.axes()))
+            .collect()
+    }
+
+    /// The sample for an earlier event of the same pen. `axes` are that
+    /// event's values, indexed by `gdk::AxisUse`. Unlike `gesture.axis()`,
+    /// which is in window coordinates, the x and y in the backlog are in the
+    /// widget coordinates of the signal (checked with a pen on Linux).
+    fn earlier(&self, time_ms: u32, axes: &[f64; 12]) -> Self {
+        let axis = |axis: gdk::AxisUse| axes[axis.into_glib() as usize];
+        Self {
+            x: axis(gdk::AxisUse::X),
+            y: axis(gdk::AxisUse::Y),
+            pressure: self.pressure.map(|_| axis(gdk::AxisUse::Pressure)),
+            tilt: self
+                .tilt
+                .map(|_| (axis(gdk::AxisUse::Xtilt), axis(gdk::AxisUse::Ytilt))),
+            backlog: 0,
+            time_ms,
+            ..*self
         }
     }
 
@@ -141,4 +172,50 @@ pub fn is_touch(gesture: &gtk::GestureStylus) -> bool {
         )
     });
     from_touch_screen || is_touch_event
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn current() -> PenSample {
+        PenSample {
+            x: 100.0,
+            y: 50.0,
+            pressure: Some(0.8),
+            tilt: Some((0.1, 0.2)),
+            eraser: false,
+            device: Device::Stylus,
+            backlog: 2,
+            time_ms: 1000,
+            shift: false,
+        }
+    }
+
+    /// Axes as GTK reports them, indexed by `gdk::AxisUse`.
+    fn axes(x: f64, y: f64, pressure: f64) -> [f64; 12] {
+        let mut axes = [0.0; 12];
+        axes[gdk::AxisUse::X.into_glib() as usize] = x;
+        axes[gdk::AxisUse::Y.into_glib() as usize] = y;
+        axes[gdk::AxisUse::Pressure.into_glib() as usize] = pressure;
+        axes
+    }
+
+    #[test]
+    fn earlier_sample_takes_its_values_from_the_backlog() {
+        let earlier = current().earlier(990, &axes(90.0, 45.0, 0.5));
+        assert_eq!((earlier.x, earlier.y), (90.0, 45.0));
+        assert_eq!(earlier.pressure, Some(0.5));
+        assert_eq!(earlier.time_ms, 990);
+        assert_eq!(earlier.backlog, 0);
+    }
+
+    #[test]
+    fn earlier_sample_has_no_pressure_if_the_device_has_none() {
+        let mut now = current();
+        now.pressure = None;
+        now.tilt = None;
+        let earlier = now.earlier(990, &axes(90.0, 45.0, 0.5));
+        assert_eq!((earlier.pressure, earlier.tilt), (None, None));
+    }
 }

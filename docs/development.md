@@ -89,8 +89,9 @@ G_MESSAGES_DEBUG=kritzel cargo run
 
 Every pen event is logged with position, pressure, tilt, eraser end and
 device. Values the device does not report show up as `None`. `backlog` counts the
-motion events GTK merged into this one since the last frame; the canvas does
-not draw them yet.
+motion events GTK merged into this one since the last frame. The canvas
+handles them as motion events of their own, before the current one, so strokes
+keep the points in between.
 
 A mouse can draw too, so the canvas can be tried without a pen. It has no
 pressure axis and always draws at full width. Fingers on a touch screen

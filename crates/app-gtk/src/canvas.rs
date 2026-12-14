@@ -664,9 +664,14 @@ mod imp {
             stylus.connect_motion(glib::clone!(
                 #[weak]
                 canvas,
-                move |gesture, x, y| canvas
-                    .imp()
-                    .pen_motion(&PenSample::from_gesture(gesture, x, y))
+                move |gesture, x, y| {
+                    let current = PenSample::from_gesture(gesture, x, y);
+                    let canvas = canvas.imp();
+                    for earlier in PenSample::backlog_samples(gesture, &current) {
+                        canvas.pen_motion(&earlier);
+                    }
+                    canvas.pen_motion(&current);
+                }
             ));
             stylus.connect_up(glib::clone!(
                 #[weak]
