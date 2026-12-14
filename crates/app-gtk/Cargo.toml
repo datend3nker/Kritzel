@@ -19,7 +19,7 @@ path = "src/main.rs"
 adw = { package = "libadwaita", version = "0.9", features = ["v1_5", "gtk_v4_10"] }
 # `gettext-system` uses the gettext built into glibc instead of compiling a
 # bundled copy.
-gettext-rs = { version = "0.8", features = ["gettext-system"] }
+gettext-rs = { version = "0.9", features = ["gettext-system"] }
 # Only to turn on `v2_72` for `glib::user_state_dir`, see `logging.rs`.
 # The code uses GLib through `adw::gtk::glib`; this is the same crate, as
 # long as the version matches the one libadwaita uses.
