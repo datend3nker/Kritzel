@@ -1,15 +1,17 @@
 # Runs the same checks that CONTRIBUTING.md asks for before every commit.
 name: CI
 
-# Pull requests only run `check`, because the Flatpak and Windows builds
-# take long and the minutes are billed. They run on every push to `main`, and
-# on a pull request that has the label `full-ci`. `labeled` is listed so that
-# adding the label starts them.
+# Pull requests and `main` only run `check`, because the Flatpak and Windows
+# builds take long and the minutes are billed. Those two run on a pull request
+# with the label `full-ci` (`labeled` is listed so that adding the label
+# starts them), and when started by hand from the Actions tab. The Flatpak is
+# also built every night (nightly.yml) and with every release (release.yml).
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  workflow_dispatch:
 
 # A new push to a pull request stops the run it made obsolete. Runs on `main`
 # are never stopped. Adding a label has its own group, so it cannot stop the
@@ -74,7 +76,7 @@ jobs:
   # (roadmap E7). The container brings flatpak-builder and the GNOME SDK.
   # Assumption: the image tag matches the runtime version in the manifest.
   flatpak:
-    if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
@@ -124,7 +126,7 @@ jobs:
   # and metadata are checked on Linux only; they do not depend on the
   # platform.
   windows:
-    if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: windows-latest
     defaults:
       run:

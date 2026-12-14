@@ -148,10 +148,12 @@ the Inspector's *Visual* tab.
 ## What CI runs
 
 CI minutes are billed, so a pull request only runs `check` (format, clippy,
-tests, metadata). The slow `flatpak` and `windows` jobs run on every push to
-`main`. Put the label `full-ci` on a pull request to run them there too, for
-example for changes to `app-gtk`, `build-aux/` or to dependencies that
-GTK-related code uses. A new push to a pull request stops its older run.
+tests, metadata), and so does `main`. The slow `flatpak` and `windows` jobs
+only run when you put the label `full-ci` on a pull request or start the
+workflow by hand in the Actions tab, for example for changes to `app-gtk`,
+`build-aux/` or to dependencies that GTK-related code uses. The Flatpak is
+also built every night and for every release. A new push to a pull request
+stops its older run.
 
 Because of this, run the checks locally before you open a pull request:
 `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test`.
