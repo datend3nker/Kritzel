@@ -122,8 +122,23 @@ fn log_new_tool(tool: &gdk::DeviceTool) {
 
 /// Whether the current event of `gesture` comes from a finger on a touch
 /// screen.
+///
+/// The device is asked first. A driver may still report a finger as a plain
+/// mouse, for example when touch arrives as emulated pointer events; such
+/// events are told apart by their type. (Assumption: this is what happens on
+/// Windows, not verified there yet.)
 pub fn is_touch(gesture: &gtk::GestureStylus) -> bool {
-    gesture
+    let from_touch_screen = gesture
         .current_event_device()
-        .is_some_and(|device| device.source() == gdk::InputSource::Touchscreen)
+        .is_some_and(|device| device.source() == gdk::InputSource::Touchscreen);
+    let is_touch_event = gesture.current_event().is_some_and(|event| {
+        matches!(
+            event.event_type(),
+            gdk::EventType::TouchBegin
+                | gdk::EventType::TouchUpdate
+                | gdk::EventType::TouchEnd
+                | gdk::EventType::TouchCancel
+        )
+    });
+    from_touch_screen || is_touch_event
 }
