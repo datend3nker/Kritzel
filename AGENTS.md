@@ -21,7 +21,9 @@ Every contribution is submitted by a human who is responsible for it (see the
 
 - Never open pull requests, issues or comments on your own.
 - Do not write issue, pull request or review text for your human to post.
-  Translating text they wrote themselves is fine.
+  Translating text they wrote themselves is fine. The one exception is
+  CodeRabbit, the automatic review bot configured in `.coderabbit.yaml`. A
+  human-written review still follows it.
 - Write code your human can follow: small steps, clear names, explain
   non-obvious decisions in the conversation and in comments.
 - When in doubt, ask instead of guessing.

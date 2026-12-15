@@ -44,6 +44,11 @@ Not accepted:
 - **Unreviewed "vibe-coded" code.** If you cannot explain a change line by
   line, it is not ready.
 
+**One exception: CodeRabbit.** The project uses [CodeRabbit](https://coderabbit.ai)
+(free for open source), configured in `.coderabbit.yaml`. It reviews pull
+requests automatically. Its comments are suggestions only. A human maintainer
+still writes the real review, and nothing is merged on the bot's word alone.
+
 Before you open a pull request, ask yourself:
 
 - Can I explain what every line does and why it is there?
