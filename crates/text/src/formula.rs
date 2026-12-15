@@ -79,7 +79,8 @@ pub fn typeset(source: &str, size: f32, display: bool) -> Option<Formula> {
 /// The SVG has its top at y = 0. Its size is given in points, which usvg
 /// turns into pixels; scaling by the width undoes that.
 fn svg_outline(svg: &str, width: f32, baseline: f32) -> Option<Vec<PathCommand>> {
-    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).ok()?;
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
     let scale = width / tree.size().width();
     if !scale.is_finite() {
         return None;

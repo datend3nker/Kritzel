@@ -6,8 +6,6 @@
 //! colored outline. So the renderer and the PDF export draw diagrams like
 //! colored text, without knowing about them.
 
-use std::sync::Arc;
-
 use merman::{OperationControl, RenderOutput, RenderRequest, Renderer, SvgRequest};
 
 use crate::PathCommand;
@@ -25,20 +23,22 @@ const POINTS_PER_PIXEL: f32 = 0.75;
 const PLAIN_LABELS: &str =
     "%%{init: {\"htmlLabels\": false, \"flowchart\": {\"htmlLabels\": false}}}%%\n";
 
-/// Loads the system fonts for the diagrams' text; `crate::diagram_fonts`
-/// does it once. cosmic-text has its own copy, of another version of the
-/// same library.
+/// The fonts for the diagrams' text: the system fonts, loaded when a
+/// diagram first needs them; `crate::diagram_fonts` makes it once.
+/// cosmic-text has its own copy, of another version of the same library.
 ///
 /// Mermaid asks for Arial, then `sans-serif`, which fontdb also takes as
 /// Arial. Where Arial is missing, the labels would vanish, so `sans-serif`
 /// becomes `body_family`, the font of the text around the diagram.
-pub(crate) fn load_fonts(body_family: Option<&str>) -> Arc<usvg::fontdb::Database> {
-    let mut fonts = usvg::fontdb::Database::new();
-    fonts.load_system_fonts();
-    if let Some(family) = body_family {
-        fonts.set_sans_serif_family(family);
-    }
-    Arc::new(fonts)
+pub(crate) fn load_fonts(body_family: Option<String>) -> usvg::FontdbResolver {
+    usvg::FontdbResolver::new(move || {
+        let mut fonts = usvg::fontdb::Database::new();
+        fonts.load_system_fonts();
+        if let Some(family) = body_family {
+            fonts.set_sans_serif_family(family);
+        }
+        fonts
+    })
 }
 
 /// A drawn diagram, in points, with its top left corner at (0, 0).
@@ -53,11 +53,7 @@ pub(crate) struct Diagram {
 /// Draws the Mermaid diagram in `source` with `fonts`, scaled down to fit
 /// `max_width` points if it is wider. `None` if it is not a diagram merman
 /// can draw.
-pub(crate) fn draw(
-    source: &str,
-    max_width: f32,
-    fonts: &Arc<usvg::fontdb::Database>,
-) -> Option<Diagram> {
+pub(crate) fn draw(source: &str, max_width: f32, fonts: &usvg::FontdbResolver) -> Option<Diagram> {
     if source.len() > MAX_SOURCE {
         return None;
     }
@@ -72,11 +68,11 @@ pub(crate) fn draw(
     let RenderOutput::Svg(Some(svg)) = output else {
         return None;
     };
-    let options = usvg::Options {
-        fontdb: fonts.clone(),
-        ..usvg::Options::default()
+    let resolvers = usvg::Resolvers {
+        font: fonts,
+        ..usvg::Resolvers::default()
     };
-    let tree = usvg::Tree::from_str(svg.svg(), &options).ok()?;
+    let tree = usvg::Tree::from_str(svg.svg(), &usvg::Options::default(), &resolvers).ok()?;
     let size = tree.size();
     let natural = size.width() * POINTS_PER_PIXEL;
     let scale = POINTS_PER_PIXEL * (max_width / natural).min(1.0);
@@ -166,7 +162,7 @@ mod tests {
     use super::*;
 
     /// The fonts `layout` draws diagrams with.
-    fn fonts() -> &'static Arc<usvg::fontdb::Database> {
+    fn fonts() -> &'static usvg::FontdbResolver {
         let mut guard = crate::FONTS
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
