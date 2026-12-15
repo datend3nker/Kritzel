@@ -54,6 +54,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.1.2-beta.1" type="development" date="2026-12-15">
+      <description translate="no">
+        <p>A hand tool that drags the page, smoother strokes when writing fast, and touch input that is no longer mistaken for a mouse on some devices.</p>
+      </description>
+    </release>
     <release version="0.1.1-beta.1" type="development" date="2026-11-27">
       <description translate="no">
         <p>A loading page while a notebook opens, faster opening of notebooks with many pages or PDFs, a smoother interface after zooming, and scrolling while pinching on a touch screen or touchpad.</p>

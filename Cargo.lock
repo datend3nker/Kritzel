@@ -1432,7 +1432,7 @@ dependencies = [
 
 [[package]]
 name = "kritzel-app-gtk"
-version = "0.1.1-beta.1"
+version = "0.1.2-beta.1"
 dependencies = [
  "gettext-rs",
  "glib",
@@ -1452,18 +1452,18 @@ dependencies = [
 
 [[package]]
 name = "kritzel-core"
-version = "0.1.1-beta.1"
+version = "0.1.2-beta.1"
 
 [[package]]
 name = "kritzel-ink"
-version = "0.1.1-beta.1"
+version = "0.1.2-beta.1"
 dependencies = [
  "kritzel-core",
 ]
 
 [[package]]
 name = "kritzel-io"
-version = "0.1.1-beta.1"
+version = "0.1.2-beta.1"
 dependencies = [
  "ciborium",
  "crc32fast",
@@ -1479,7 +1479,7 @@ dependencies = [
 
 [[package]]
 name = "kritzel-pdf"
-version = "0.1.1-beta.1"
+version = "0.1.2-beta.1"
 dependencies = [
  "hayro",
  "krilla",
@@ -1491,7 +1491,7 @@ dependencies = [
 
 [[package]]
 name = "kritzel-render"
-version = "0.1.1-beta.1"
+version = "0.1.2-beta.1"
 dependencies = [
  "kritzel-core",
  "kritzel-ink",
@@ -1502,7 +1502,7 @@ dependencies = [
 
 [[package]]
 name = "kritzel-text"
-version = "0.1.1-beta.1"
+version = "0.1.2-beta.1"
 dependencies = [
  "cosmic-text",
  "htmd",
