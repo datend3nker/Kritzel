@@ -235,7 +235,7 @@ const _: () = assert!(usize::BITS >= 64, "Kritzel needs a 64-bit target");
 static SPACE_WIDTH: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
 
 /// The fonts for diagrams, see `diagram_fonts`.
-static DIAGRAM_FONTS: std::sync::OnceLock<Arc<usvg::fontdb::Database>> = std::sync::OnceLock::new();
+static DIAGRAM_FONTS: std::sync::OnceLock<usvg::FontdbResolver> = std::sync::OnceLock::new();
 
 /// The fonts of the system and a cache of glyph outlines. Loading the fonts
 /// takes a moment, so it happens once, on first use.
@@ -526,8 +526,8 @@ fn measure_space(fonts: &mut FontSystem) -> f32 {
 
 /// The fonts for diagrams, loaded on first use with the family of body text
 /// as `sans-serif`, see `diagram::load_fonts`.
-fn diagram_fonts(fonts: &mut FontSystem) -> &'static Arc<usvg::fontdb::Database> {
-    DIAGRAM_FONTS.get_or_init(|| diagram::load_fonts(body_font_family(fonts).as_deref()))
+fn diagram_fonts(fonts: &mut FontSystem) -> &'static usvg::FontdbResolver {
+    DIAGRAM_FONTS.get_or_init(|| diagram::load_fonts(body_font_family(fonts)))
 }
 
 /// Name of the font family body text is set in. cosmic-text picks an
