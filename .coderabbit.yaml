@@ -1,0 +1,158 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit review settings for Kritzel.
+# CodeRabbit reviews automatically; a human-written review follows it.
+# Everything enabled here is part of the free plan for open-source projects.
+language: en-US
+early_access: true
+
+reviews:
+  # Keep the bot's feedback light so it does not bury the human review.
+  profile: chill
+  # The human review decides. The bot never blocks a merge on its own.
+  request_changes_workflow: false
+  high_level_summary: true
+  sequence_diagrams: true
+  estimate_code_review_effort: true
+  assess_linked_issues: true
+  related_issues: true
+  related_prs: true
+  suggested_labels: true
+  suggested_reviewers: true
+  enable_prompt_for_ai_agents: true
+  slop_detection:
+    enabled: true
+  path_filters:
+    - "!target/**"
+    - "!po/**"
+    - "!Cargo.lock"
+  path_instructions:
+    - path: "crates/core/**"
+      instructions: |
+        `core` must not depend on any other workspace crate.
+    - path: "crates/**"
+      instructions: |
+        Only `app-gtk` may depend on GTK, Cairo, Pango or other
+        platform-specific libraries. Rendering and text layout stay portable.
+        Recognition results are suggestions and must never change the
+        document silently.
+        Readability beats brevity and cleverness: flag code a human would
+        struggle to follow.
+    - path: "crates/app-gtk/**"
+      instructions: |
+        Every user-visible string must go through gettext (`gettext("...")`
+        in Rust, `translatable="yes"` in UI files).
+    - path: "crates/**"
+      instructions: |
+        Only `app-gtk` produces user-visible text. Other crates return typed
+        errors and enums.
+    - path: "**/Cargo.toml"
+      instructions: |
+        Kritzel is GPL-3.0-or-later. New dependencies must have a
+        GPL-3.0-compatible license.
+    - path: "docs/**"
+      instructions: |
+        Docs must match the code in the same change. An architecture change
+        needs an update to `docs/architecture.md`; a larger decision needs an
+        ADR in `docs/decisions/`.
+  finishing_touches:
+    docstrings:
+      enabled: true
+    unit_tests:
+      enabled: true
+    simplify:
+      enabled: true
+    autofix:
+      enabled: true
+    fix_ci:
+      enabled: true
+    resolve_merge_conflict:
+      enabled: true
+  pre_merge_checks:
+    docstrings:
+      mode: warning
+    title:
+      mode: warning
+      requirements: |
+        Conventional commit style: `type(scope): summary`, for example
+        `fix(app-gtk): draw the motion events GTK merges per frame`.
+    description:
+      mode: warning
+    issue_assessment:
+      mode: warning
+    custom_checks:
+      - name: Strings use gettext
+        mode: warning
+        instructions: |
+          Fail if the change adds a user-visible string in `crates/app-gtk`
+          that is not wrapped in `gettext(...)` or marked
+          `translatable="yes"` in a UI file. Pass if no user-visible string
+          is added.
+      - name: Portable crates stay portable
+        mode: warning
+        instructions: |
+          Fail if a crate other than `app-gtk` adds a dependency on GTK,
+          Cairo, Pango or another platform-specific library, or if `core`
+          adds a dependency on another workspace crate. Pass otherwise.
+      - name: Docs updated with code
+        mode: warning
+        instructions: |
+          Fail if the change alters the architecture or a documented
+          behavior but does not update `docs/architecture.md` or the
+          matching documentation. Pass for changes that need no doc update.
+  tools:
+    clippy:
+      enabled: true
+    osvScanner:
+      enabled: true
+    trivy:
+      enabled: true
+    semgrep:
+      enabled: true
+    opengrep:
+      enabled: true
+    ast-grep:
+      enabled: true
+    gitleaks:
+      enabled: true
+    trufflehog:
+      enabled: true
+    zizmor:
+      enabled: true
+    actionlint:
+      enabled: true
+    checkov:
+      enabled: true
+    shellcheck:
+      enabled: true
+    markdownlint:
+      enabled: true
+    yamllint:
+      enabled: true
+    languagetool:
+      enabled: true
+    github-checks:
+      enabled: true
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  web_search:
+    enabled: true
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENTS.md"
+      - "CONTRIBUTING.md"
+      - "docs/architecture.md"
+  learnings:
+    scope: auto
+  issues:
+    scope: auto
+  pull_requests:
+    scope: auto
+
+issue_enrichment:
+  planning:
+    enabled: true
