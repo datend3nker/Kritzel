@@ -1,4 +1,4 @@
-//! The tools in the middle of the notebook's header bar: pen, fountain pen,
+//! The floating bar at the bottom of the notebook: pen, fountain pen,
 //! highlighter, eraser, lasso or text, then the colors and the width of the
 //! pen, fountain pen or highlighter.
 //!
@@ -262,8 +262,17 @@ impl InkControls {
     }
 }
 
-/// Builds the tool bar. Choosing a button changes `notebook.tool`,
-/// `notebook.pen`, `notebook.fountain` or `notebook.highlighter`.
+/// How far the bar is from the lower edge of the window, in pixels.
+const BAR_MARGIN: i32 = 16;
+
+/// The room at the bottom of the window that the bar takes: its margin and
+/// its height, see `.tool-bar` and `.pen-tool` in `style.css`. What must not
+/// lie below the bar keeps this distance.
+pub const BAR_ROOM: i32 = BAR_MARGIN + 58;
+
+/// Builds the tool bar, to be laid over the pages. Choosing a button changes
+/// `notebook.tool`, `notebook.pen`, `notebook.fountain` or
+/// `notebook.highlighter`.
 pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
     let pen_tool = tool_button(
         notebook,
@@ -389,11 +398,30 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
     }
     controls.refresh();
 
-    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    bar.append(&tools);
-    bar.append(&gtk::Separator::new(gtk::Orientation::Vertical));
-    bar.append(&controls.palette);
-    bar.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    buttons.append(&tools);
+    buttons.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+    buttons.append(&controls.palette);
+    // In a narrow window the buttons scroll sideways, so the bar never gets
+    // wider than the page area.
+    let scroller = gtk::ScrolledWindow::builder()
+        .child(&buttons)
+        .hscrollbar_policy(gtk::PolicyType::External)
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_width(true)
+        .build();
+
+    let bar = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(4)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::End)
+        .margin_start(BAR_MARGIN)
+        .margin_end(BAR_MARGIN)
+        .margin_bottom(BAR_MARGIN)
+        .css_classes(["tool-bar"])
+        .build();
+    bar.append(&scroller);
     bar.append(&width_button);
     bar
 }
@@ -444,7 +472,8 @@ fn shape_controls(
         choices.append(&button);
     }
     let menu = gtk::MenuButton::builder()
-        .icon_name("pan-down-symbolic")
+        .icon_name("pan-up-symbolic")
+        .direction(gtk::ArrowType::Up)
         .popover(&popover)
         .tooltip_text(gettext("Choose Shape"))
         .css_classes(["flat"])
@@ -651,6 +680,7 @@ fn width_control(notebook: &Rc<Notebook>) -> (gtk::MenuButton, gtk::DrawingArea,
     let popover = gtk::Popover::builder().child(&scale).build();
     let button = gtk::MenuButton::builder()
         .child(&dot)
+        .direction(gtk::ArrowType::Up)
         .popover(&popover)
         .tooltip_text(&label)
         .css_classes(["flat", "circular", "pen-tool"])
@@ -683,7 +713,7 @@ fn swatch(color: Color, size: i32) -> gtk::DrawingArea {
 }
 
 /// Strokes the current path as a thin ring in the text color, which keeps
-/// black visible on a dark header bar.
+/// black visible on a dark bar.
 fn ring(widget: &impl IsA<gtk::Widget>, cr: &gtk::cairo::Context) {
     let color = widget.color();
     cr.set_source_rgba(

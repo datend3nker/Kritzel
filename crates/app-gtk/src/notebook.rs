@@ -1,5 +1,5 @@
 //! The notebook view: the pages of one document, one below the other, with
-//! a header bar above them that holds the pen tools.
+//! a header bar above them and the pen tools in a bar floating over them.
 //!
 //! A notebook is a file in the library and is saved automatically. Every
 //! change goes to the notebook's journal at once (ADR 0012). The whole file
@@ -662,7 +662,8 @@ pub fn new(
         .orientation(gtk::Orientation::Vertical)
         .spacing(PAGE_GAP)
         .margin_top(PAGE_GAP)
-        .margin_bottom(PAGE_GAP)
+        // The end of the last page can be scrolled out from under the tools.
+        .margin_bottom(PAGE_GAP + toolbar::BAR_ROOM)
         .margin_start(PAGE_GAP)
         .margin_end(PAGE_GAP)
         .build();
@@ -687,11 +688,8 @@ pub fn new(
         }
     });
 
-    // The tools take the place of the title: one bar instead of two leaves
-    // more room for the page. The title is still the window title.
-    let header_bar = adw::HeaderBar::builder()
-        .title_widget(&toolbar::new(&notebook))
-        .build();
+    // Shows the title of the navigation page, the notebook's name.
+    let header_bar = adw::HeaderBar::new();
     header_bar.pack_start(&history_button(
         "edit-undo-symbolic",
         &gettext("Undo"),
@@ -748,7 +746,11 @@ pub fn new(
         move |changed| show_change(&notebook, &pages, Some(changed))
     }));
 
-    let view = adw::ToolbarView::new();
+    // The header bar has the color of the desk, so the two look like one
+    // surface without a bar on top.
+    let view = adw::ToolbarView::builder()
+        .css_classes(["notebook-desk"])
+        .build();
     view.add_top_bar(&header_bar);
     let scrolled = gtk::ScrolledWindow::builder()
         .child(&pages)
@@ -794,6 +796,7 @@ pub fn new(
     // Content was written or erased.
     notebook.connect_changed(move |_| fit_endless_soon());
     let content = gtk::Overlay::builder().child(&scrolled).build();
+    content.add_overlay(&toolbar::new(&notebook));
     content.add_overlay(&selection_bar(&notebook));
     if let Some(label) = &notebook.debug_overlay {
         content.add_overlay(label);
@@ -846,7 +849,8 @@ fn selection_bar(notebook: &Notebook) -> gtk::Revealer {
         .transition_type(gtk::RevealerTransitionType::SlideUp)
         .halign(gtk::Align::Center)
         .valign(gtk::Align::End)
-        .margin_bottom(24)
+        // Above the tools, not over them.
+        .margin_bottom(toolbar::BAR_ROOM + 12)
         .reveal_child(false)
         .build();
     let weak_revealer = revealer.downgrade();
