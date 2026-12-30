@@ -1226,6 +1226,9 @@ fn add_zoom_controllers(notebook: &Rc<Notebook>, pages: &gtk::Box, scrolled: &gt
     let zoom_at_start = Rc::new(Cell::new(1.0));
     let last_center = Rc::new(Cell::new((0.0, 0.0)));
     let pinch = gtk::GestureZoom::new();
+    // Capture phase, so the pinch sees the fingers before the page below
+    // them does. One finger never makes a pinch and is handed on.
+    pinch.set_propagation_phase(gtk::PropagationPhase::Capture);
     pinch.connect_begin({
         let notebook = notebook.clone();
         let zoom_at_start = zoom_at_start.clone();
@@ -1260,6 +1263,8 @@ fn add_zoom_controllers(notebook: &Rc<Notebook>, pages: &gtk::Box, scrolled: &gt
     // A touchpad pinch tells how far the fingers moved as well, which the
     // zoom gesture does not use: the content follows them.
     let touchpad = gtk::EventControllerLegacy::new();
+    // The same phase as the pinch, which keeps the events from later phases.
+    touchpad.set_propagation_phase(gtk::PropagationPhase::Capture);
     touchpad.connect_event({
         let scrolled = scrolled.clone();
         move |_, event| {

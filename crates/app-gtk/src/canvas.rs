@@ -678,6 +678,13 @@ mod imp {
                 canvas,
                 move |gesture, x, y| canvas.imp().pen_up(&PenSample::from_gesture(gesture, x, y))
             ));
+            // Another gesture took over, for example a pinch when a second
+            // finger comes down while the first one writes.
+            stylus.connect_cancel(glib::clone!(
+                #[weak]
+                canvas,
+                move |_, _| canvas.imp().pen_cancel()
+            ));
             canvas.add_controller(stylus);
 
             // Shows the tool as cursor whenever the pointer or pen hovers
@@ -1873,6 +1880,29 @@ mod imp {
             }
             if let Some(latency) = &self.notebook().latency {
                 latency.stroke_finished();
+            }
+        }
+
+        /// Forgets what the pen or finger was doing since it went down, as
+        /// if it never had: a cancelled gesture gets no `pen_up`.
+        fn pen_cancel(&self) {
+            let was_busy = {
+                let mut state = self.state.borrow_mut();
+                // `|` and not `||`: every one of them has to be taken.
+                state.current.take().is_some()
+                    | state.shape_start.take().is_some()
+                    | state.hand_from.take().is_some()
+                    | state.erased.take().is_some()
+                    | state.lasso.take().is_some()
+                    | state.drag.take().is_some()
+                    | state.image_edit.take().is_some()
+                    | state.shape_edit.take().is_some()
+                    | state.text_drag.take().is_some()
+            };
+            // Shows what was hidden while it was erased or dragged. A finger
+            // that only scrolls ends up here too and needs no redraw.
+            if was_busy {
+                self.redraw();
             }
         }
 
