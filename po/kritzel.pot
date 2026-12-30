@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 12:50+0100\n"
+"POT-Creation-Date: 2026-12-30 20:34+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -798,7 +798,23 @@ msgid "Choose Shape"
 msgstr ""
 
 #: crates/app-gtk/src/toolbar.rs
+msgid "Thin"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Medium"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Thick"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
 msgid "Width"
+msgstr ""
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Color and Width"
 msgstr ""
 
 #: data/io.github.datend3nker.Kritzel.desktop

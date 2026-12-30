@@ -76,11 +76,13 @@ The page takes up as much space as possible. Around it:
   [ADR 0016](decisions/0016-floating-tool-bar.md)): pen, highlighter,
   eraser, lasso, text and shapes (line, arrow, rectangle, ellipse, chosen
   with the small arrow next to it, drawn
-  by dragging in the pen's color and width). Pen and
-  highlighter each have their own palette, color and width: the colors next
-  to the tools and a slider behind the width button belong to whichever of
-  the two is chosen. *+* picks any color and adds it to the front of that
-  palette. These choices are kept for the next notebook and the next start.
+  by dragging in the pen's color and width). Pen, fountain pen and
+  highlighter each have their own palette, color and width, and a short
+  stroke on their button shows the current ones. Tapping the chosen tool
+  again, or the button with the three lines, opens its colors, a thin, a
+  medium and a thick width, and a slider for every width between. *+* picks
+  any color and adds it to the front of that palette. These choices are kept
+  for the next notebook and the next start.
   Leaning the pen far over, like shading with the side of a pencil, makes
   its line wider; a pen held for normal writing keeps its width. The
   *fountain pen*, next to the pen, has its own palette and nib width. Its
