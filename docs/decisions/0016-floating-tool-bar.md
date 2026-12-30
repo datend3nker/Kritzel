@@ -22,6 +22,9 @@ page, centered. Its buttons are at least 44 pixels.
 - Colors and widths open from the bar instead of lying on it, which keeps
   it small. They open by tapping the chosen tool again, as in OneNote, and
   from a button of their own, since a second tap is hard to discover.
+- The user chooses which tools are on the bar, from a button at its end. The
+  order is fixed and the pen always stays. The settings keep the hidden
+  tools, not the shown ones, so a tool added later appears by itself.
 - The header bar stays, without tools and in the color of the desk. It is
   needed to move and close the window, and a window decoration of our own
   would have to be made for every platform.

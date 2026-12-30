@@ -16,13 +16,16 @@ use adw::gtk::{self, gio, glib};
 use adw::prelude::*;
 use gettextrs::gettext;
 use kritzel_core::Color;
+use serde::{Deserialize, Serialize};
 
 use crate::notebook::Notebook;
 use crate::settings::{self, Settings, ToolStyle};
 
 /// What the pen tip does on the page. The eraser end of a pen always
-/// erases, whatever is chosen here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// erases, whatever is chosen here. The names are stored in the settings, see
+/// `Settings::hidden_tools`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Tool {
     Pen,
     /// Draws with a broad nib that the pen's tilt turns.
@@ -459,7 +462,74 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
     bar.append(&scroller);
     bar.append(&gtk::Separator::new(gtk::Orientation::Vertical));
     bar.append(&controls.button);
+    // The pen is not offered: there is always a tool to write with.
+    bar.append(&customize_button(
+        &pen_tool,
+        &[
+            (Tool::Fountain, fountain_tool),
+            (Tool::Highlighter, highlighter_tool),
+            (Tool::Eraser, eraser_tool),
+            (Tool::Lasso, lasso_tool),
+            (Tool::Select, select_tool),
+            (Tool::Hand, hand_tool),
+            (Tool::Text, text_tool),
+            (Tool::Shape, shape_tool),
+        ],
+    ));
     bar
+}
+
+/// The button at the end of the bar that opens a switch for each of `tools`,
+/// to show or hide it. Also hides those the user has hidden before.
+fn customize_button(
+    pen_tool: &gtk::ToggleButton,
+    tools: &[(Tool, gtk::ToggleButton)],
+) -> gtk::MenuButton {
+    let hidden = settings::get().hidden_tools;
+    let switches = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    for (tool, button) in tools {
+        let tool = *tool;
+        button.set_visible(!hidden.contains(&tool));
+        let switch = adw::SwitchRow::builder()
+            .title(button.tooltip_text().unwrap_or_default())
+            .active(button.is_visible())
+            .build();
+        let (pen_tool, button) = (pen_tool.clone(), button.clone());
+        switch.connect_active_notify(move |switch| {
+            let shown = switch.is_active();
+            button.set_visible(shown);
+            // A tool that is not on the bar cannot stay chosen: nothing
+            // would show what the pen does.
+            if !shown && button.is_active() {
+                pen_tool.set_active(true);
+            }
+            settings::update(|settings| {
+                settings.hidden_tools.retain(|hidden| *hidden != tool);
+                if !shown {
+                    settings.hidden_tools.push(tool);
+                }
+            });
+        });
+        switches.append(&switch);
+    }
+    // Scrolls if the window is too low for all switches.
+    let scroller = gtk::ScrolledWindow::builder()
+        .child(&switches)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(450)
+        .width_request(240)
+        .build();
+    gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .direction(gtk::ArrowType::Up)
+        .popover(&gtk::Popover::builder().child(&scroller).build())
+        .tooltip_text(gettext("Choose Tools"))
+        .css_classes(["flat", "circular", "pen-tool"])
+        .build()
 }
 
 /// The shape tool's button, which shows the chosen shape, and a menu
@@ -513,6 +583,10 @@ fn shape_controls(
         .popover(&popover)
         .tooltip_text(gettext("Choose Shape"))
         .css_classes(["flat"])
+        .build();
+    // The user can hide the tool, and the menu is of no use without it.
+    tool.bind_property("visible", &menu, "visible")
+        .sync_create()
         .build();
     (tool, menu)
 }

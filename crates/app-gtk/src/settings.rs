@@ -14,6 +14,8 @@ use adw::gtk::glib;
 use kritzel_core::Color;
 use serde::{Deserialize, Serialize};
 
+use crate::toolbar::Tool;
+
 /// How long after a change the settings are written, so dragging a slider
 /// writes once and not for every step.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -75,6 +77,9 @@ pub struct Settings {
     /// Whether text boxes are edited as plain Markdown instead of with a
     /// live preview.
     pub markdown_source_mode: bool,
+    /// The tools the user took off the tool bar. Kept instead of the ones
+    /// shown, so tools added in later versions appear.
+    pub hidden_tools: Vec<Tool>,
 }
 
 /// The papers a new notebook can have.
@@ -147,6 +152,7 @@ impl Default for Settings {
             tags: Default::default(),
             colors: Default::default(),
             markdown_source_mode: false,
+            hidden_tools: Vec::new(),
         }
     }
 }
@@ -440,5 +446,21 @@ mod tests {
         }
         assert_eq!(palette.len(), MAX_PALETTE);
         assert_eq!(palette[0], [19, 0, 0]);
+    }
+
+    #[test]
+    fn hidden_tools_are_kept_and_optional() {
+        // A file from before tools could be hidden shows them all.
+        let old: Settings = serde_json::from_str(r#"{"fingers_write": true}"#).unwrap();
+        assert!(old.hidden_tools.is_empty());
+
+        let settings = Settings {
+            hidden_tools: vec![Tool::Lasso, Tool::Fountain],
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        // The names in the file must not change, or older choices are lost.
+        assert!(json.contains(r#""hidden_tools":["lasso","fountain"]"#));
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), settings);
     }
 }

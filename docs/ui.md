@@ -91,6 +91,8 @@ The page takes up as much space as possible. Around it:
   usual 45 degree nib of a right hand.
   The selected tool stays selected until you choose another.
   Buttons are at least 44 pixels, large enough for a finger or a pen tip.
+  The button with the three dots chooses which tools are on the bar; only
+  the pen always stays. The choice is kept for every notebook.
   In a narrow window the bar scrolls sideways. The last page can be
   scrolled out from under it, and the *Delete* button of a selection
   appears above it.
