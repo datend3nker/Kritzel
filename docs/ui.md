@@ -193,7 +193,8 @@ Every change applies at once and is kept for the next start:
 - **New notebooks:** the paper and page size the dialog suggests. Creating
   a notebook also remembers its choices.
 - **Write with fingers:** off by default, so fingers scroll and zoom and a
-  resting hand leaves no ink.
+  resting hand leaves no ink. When on, one finger writes and no longer
+  scrolls; two fingers still zoom and move the page.
 - **Side button erases:** holding the pen's side button, or the right
   mouse button, erases. Off by default; then the button does nothing.
 

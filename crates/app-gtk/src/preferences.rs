@@ -122,6 +122,7 @@ fn input_group() -> adw::PreferencesGroup {
     fingers.connect_active_notify(|row| {
         let active = row.is_active();
         settings::update(|settings| settings.fingers_write = active);
+        crate::notebook::apply_finger_setting();
     });
     let side_button = adw::SwitchRow::builder()
         .title(gettext("Side Button Erases"))

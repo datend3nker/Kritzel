@@ -57,6 +57,14 @@ pub fn is_open(path: &std::path::Path) -> bool {
 /// Scrolls a notebook's view to the page at an index.
 type ShowPage = Box<dyn Fn(usize)>;
 
+/// Makes the open notebooks follow the setting whether fingers write.
+pub fn apply_finger_setting() {
+    let open = OPEN_NOTEBOOKS.with_borrow(|open| open.clone());
+    for notebook in open.iter().filter_map(Weak::upgrade) {
+        notebook.apply_finger_setting();
+    }
+}
+
 /// The path of the open notebook that has a page with `id`, if any. Pages
 /// added since the last save count, so a fresh link works.
 pub fn open_notebook_with_page(id: u64) -> Option<PathBuf> {
@@ -214,6 +222,8 @@ pub struct Notebook {
     /// Where to tell the user that saving failed. Weak, because the window
     /// holds the pages, which hold the notebook.
     pub(crate) toasts: glib::WeakRef<adw::ToastOverlay>,
+    /// Scrolls the pages, see `apply_finger_setting`.
+    scrolled: glib::WeakRef<gtk::ScrolledWindow>,
     /// Scrolls to the page at an index; set once the view exists. Weak
     /// parts, so the notebook and its view do not hold each other.
     show_page: RefCell<Option<ShowPage>>,
@@ -246,6 +256,15 @@ impl Drop for Notebook {
 }
 
 impl Notebook {
+    /// While fingers write, one finger must not scroll: the scrolled window
+    /// would take the touch from the page as soon as the finger moves up or
+    /// down, which ends the stroke and keeps two fingers from zooming.
+    fn apply_finger_setting(&self) {
+        if let Some(scrolled) = self.scrolled.upgrade() {
+            scrolled.set_kinetic_scrolling(!crate::settings::get().fingers_write);
+        }
+    }
+
     /// Tells everyone interested that the document changed. Call after
     /// every change to the document.
     pub fn changed(&self, changed: Changed) {
@@ -644,6 +663,7 @@ pub fn new(
         written: Written::default(),
         saving_in_background: Cell::new(false),
         toasts: toasts.downgrade(),
+        scrolled: glib::WeakRef::new(),
         show_page: RefCell::default(),
         weak_self: weak_self.clone(),
     });
@@ -758,6 +778,8 @@ pub fn new(
         .build();
     add_actions(&notebook, &pages, &scrolled, &view, &templates_menu);
     add_zoom_controllers(&notebook, &pages, &scrolled);
+    notebook.scrolled.set(Some(&scrolled));
+    notebook.apply_finger_setting();
     // Endless pages keep room to scroll on in every direction. Fitting
     // them may change their size, so it waits until GTK is done laying
     // out, as scrolling also happens while it lays out.
