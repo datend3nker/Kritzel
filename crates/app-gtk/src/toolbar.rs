@@ -168,6 +168,8 @@ struct InkControls {
     /// `Inked::width_presets`.
     presets: [gtk::ToggleButton; 3],
     width_scale: gtk::Scale,
+    /// Set while `refresh` moves the slider, which is no choice of the user.
+    refreshing: Cell<bool>,
     /// The strokes on the tool buttons that show their color and width.
     samples: [gtk::DrawingArea; 3],
     /// Chosen when a color or width is picked while a tool without one,
@@ -231,8 +233,12 @@ impl InkControls {
         self.palette.append(&custom);
 
         let (min, max) = inked.width_range();
+        // A narrower range clamps the old value and would report it as the
+        // width of the new tool.
+        self.refreshing.set(true);
         self.width_scale.set_range(min, max);
         self.width_scale.set_value(f64::from(current.width));
+        self.refreshing.set(false);
         self.mark_preset();
         self.redraw();
     }
@@ -847,12 +853,17 @@ fn ink_controls(
         palette,
         presets,
         width_scale,
+        refreshing: Cell::new(false),
         samples,
         pen_tool: pen_tool.clone(),
     });
     controls.width_scale.connect_value_changed({
         let controls = controls.clone();
-        move |scale| controls.set_width(scale.value() as f32)
+        move |scale| {
+            if !controls.refreshing.get() {
+                controls.set_width(scale.value() as f32);
+            }
+        }
     });
     for (index, button) in controls.presets.iter().enumerate() {
         let controls = controls.clone();
@@ -904,8 +915,12 @@ fn stroke_sample(notebook: &Rc<Notebook>, inked: Inked) -> gtk::DrawingArea {
     sample.set_draw_func(move |area, cr, width, height| {
         let pen = inked.get(&notebook);
         let (width, height) = (f64::from(width), f64::from(height));
-        // Room for the ring on both sides.
-        let thickness = (f64::from(pen.width) * 0.8).clamp(1.5, height - 1.0);
+        // Spread over the widths of this tool, so that all of them look
+        // different. The root gives the thin ones more room. One point less
+        // than the height leaves room for the ring.
+        let (min, max) = inked.width_range();
+        let share = ((f64::from(pen.width).clamp(min, max) - min) / (max - min)).sqrt();
+        let thickness = 1.5 + share * (height - 2.5);
         let radius = thickness / 2.0;
         let middle = height / 2.0;
         let quarter = std::f64::consts::FRAC_PI_2;
