@@ -264,6 +264,13 @@ impl InkControls {
         for sample in &self.samples {
             sample.queue_draw();
         }
+        // The dots are no parents of the samples, so GTK does not redraw them
+        // with them.
+        for preset in &self.presets {
+            if let Some(dot) = preset.child() {
+                dot.queue_draw();
+            }
+        }
     }
 
     /// Opens the choices when `button` is tapped while its tool is already
