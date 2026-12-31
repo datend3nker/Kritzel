@@ -54,6 +54,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.1.3-beta.1" type="development" date="2026-12-31">
+      <description translate="no">
+        <p>The tools float in a rounded bar over the page and you can choose which ones it shows. Stroke width is easier to find, and pinching with two fingers on the page zooms.</p>
+      </description>
+    </release>
     <release version="0.1.2-beta.1" type="development" date="2026-12-15">
       <description translate="no">
         <p>A hand tool that drags the page, smoother strokes when writing fast, and touch input that is no longer mistaken for a mouse on some devices.</p>
