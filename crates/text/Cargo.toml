@@ -13,7 +13,7 @@ cosmic-text = "0.19.0"
 latex-rust = "2.1.1"
 # Draws Mermaid diagrams as SVG; usvg turns their text into shapes (ADR 0013).
 # Since 0.12 flowcharts need `layout-elk`; without it they are not drawn.
-merman = { version = "0.12.0", default-features = false, features = ["all-diagrams", "svg", "layout-cytoscape", "layout-elk"] }
+merman = { version = "0.13.0", default-features = false, features = ["all-diagrams", "svg", "layout-cytoscape", "layout-elk"] }
 usvg = { version = "0.51.0", default-features = false, features = ["text", "system-fonts"] }
 # Reads Markdown. The default features only add a command-line tool; `html`
 # writes Markdown as HTML for the clipboard.
