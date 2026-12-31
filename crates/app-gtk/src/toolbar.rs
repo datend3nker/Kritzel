@@ -1,26 +1,31 @@
-//! The tools in the middle of the notebook's header bar: pen, fountain pen,
-//! highlighter, eraser, lasso or text, then the colors and the width of the
-//! pen, fountain pen or highlighter.
+//! The floating bar at the bottom of the notebook: pen, fountain pen,
+//! highlighter, eraser, lasso or text, then a button for the color and the
+//! width of the pen, fountain pen or highlighter.
 //!
 //! Pen, fountain pen and highlighter each have their own color, width and
-//! palette. The palette and width buttons show those of the fountain pen or
-//! highlighter while it is chosen, else those of the pen. Every choice is
-//! kept in the settings (see `settings`), so the next notebook starts with
-//! it.
+//! palette, and show their color and width on their button. The color and
+//! width button changes those of the fountain pen or highlighter while it is
+//! chosen, else those of the pen. Tapping a tool that is already chosen opens
+//! the same choices. Every choice is kept in the settings (see `settings`),
+//! so the next notebook starts with it.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
-use adw::gtk::{self, gio};
+use adw::gtk::{self, gio, glib};
 use adw::prelude::*;
 use gettextrs::gettext;
 use kritzel_core::Color;
+use serde::{Deserialize, Serialize};
 
 use crate::notebook::Notebook;
 use crate::settings::{self, Settings, ToolStyle};
 
 /// What the pen tip does on the page. The eraser end of a pen always
-/// erases, whatever is chosen here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// erases, whatever is chosen here. The names are stored in the settings, see
+/// `Settings::hidden_tools`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Tool {
     Pen,
     /// Draws with a broad nib that the pen's tilt turns.
@@ -87,6 +92,16 @@ impl Inked {
         }
     }
 
+    /// The widths of the thin, medium and thick button, in points. Medium is
+    /// the default in `Settings`.
+    fn width_presets(self) -> [f32; 3] {
+        match self {
+            Inked::Pen => [2.0, 4.0, 8.0],
+            Inked::Fountain => [3.0, 6.0, 12.0],
+            Inked::Highlighter => [8.0, 14.0, 24.0],
+        }
+    }
+
     fn get(self, notebook: &Notebook) -> Pen {
         match self {
             Inked::Pen => notebook.pen.get(),
@@ -141,16 +156,22 @@ impl Inked {
     }
 }
 
-/// The color and width buttons, which follow the chosen tool.
+/// The color and width choices, which follow the chosen tool.
 struct InkControls {
     notebook: Rc<Notebook>,
+    /// Opens the choices.
+    button: gtk::MenuButton,
     /// Holds a button per palette color, rebuilt when the tool or the
     /// palette changes.
     palette: gtk::Box,
-    width_dot: gtk::DrawingArea,
+    /// The thin, medium and thick button, in the order of
+    /// `Inked::width_presets`.
+    presets: [gtk::ToggleButton; 3],
     width_scale: gtk::Scale,
-    /// Shows the highlighter's color on its tool button.
-    highlighter_stripe: gtk::DrawingArea,
+    /// Set while `refresh` moves the slider, which is no choice of the user.
+    refreshing: Cell<bool>,
+    /// The strokes on the tool buttons that show their color and width.
+    samples: [gtk::DrawingArea; 3],
     /// Chosen when a color or width is picked while a tool without one,
     /// such as the eraser, is active.
     pen_tool: gtk::ToggleButton,
@@ -197,8 +218,7 @@ impl InkControls {
                 let inked = controls.inked();
                 let pen = inked.get(&controls.notebook);
                 inked.set(&controls.notebook, Pen { color, ..pen });
-                controls.width_dot.queue_draw();
-                controls.highlighter_stripe.queue_draw();
+                controls.redraw();
             });
             self.palette.append(&button);
             group.get_or_insert(button);
@@ -213,10 +233,72 @@ impl InkControls {
         self.palette.append(&custom);
 
         let (min, max) = inked.width_range();
+        // A narrower range clamps the old value and would report it as the
+        // width of the new tool.
+        self.refreshing.set(true);
         self.width_scale.set_range(min, max);
         self.width_scale.set_value(f64::from(current.width));
-        self.width_dot.queue_draw();
-        self.highlighter_stripe.queue_draw();
+        self.refreshing.set(false);
+        self.mark_preset();
+        self.redraw();
+    }
+
+    /// Changes the width of the current tool.
+    fn set_width(&self, width: f32) {
+        let inked = self.inked();
+        let pen = inked.get(&self.notebook);
+        if pen.width != width {
+            // Set before the tool changes: that shows the stored width again.
+            inked.set(&self.notebook, Pen { width, ..pen });
+            self.activate_inked_tool();
+            self.mark_preset();
+            self.redraw();
+        }
+    }
+
+    /// Highlights the button of the current width, if it has one.
+    fn mark_preset(&self) {
+        let inked = self.inked();
+        let current = inked.get(&self.notebook).width;
+        for (button, width) in self.presets.iter().zip(inked.width_presets()) {
+            button.set_active(current == width);
+        }
+    }
+
+    /// Redraws what shows the color and width of the tools.
+    fn redraw(&self) {
+        for sample in &self.samples {
+            sample.queue_draw();
+        }
+        // The dots are no parents of the samples, so GTK does not redraw them
+        // with them.
+        for preset in &self.presets {
+            if let Some(dot) = preset.child() {
+                dot.queue_draw();
+            }
+        }
+    }
+
+    /// Opens the choices when `button` is tapped while its tool is already
+    /// chosen.
+    fn open_on_second_tap(self: &Rc<Self>, button: &gtk::ToggleButton) {
+        // The tap that chooses the tool also arrives as a click, right after
+        // the button was toggled. It must not open anything.
+        let just_chosen = Rc::new(Cell::new(false));
+        button.connect_toggled({
+            let just_chosen = just_chosen.clone();
+            move |_| {
+                just_chosen.set(true);
+                let just_chosen = just_chosen.clone();
+                glib::idle_add_local_once(move || just_chosen.set(false));
+            }
+        });
+        let menu = self.button.clone();
+        button.connect_clicked(move |_| {
+            if !just_chosen.get() {
+                menu.popup();
+            }
+        });
     }
 
     /// Lets the user pick any color; it is used at once and added to the
@@ -262,43 +344,39 @@ impl InkControls {
     }
 }
 
-/// Builds the tool bar. Choosing a button changes `notebook.tool`,
-/// `notebook.pen`, `notebook.fountain` or `notebook.highlighter`.
+/// How far the bar is from the lower edge of the window, in pixels.
+const BAR_MARGIN: i32 = 16;
+
+/// The room at the bottom of the window that the bar takes: its margin and
+/// its height, see `.tool-bar` and `.pen-tool` in `style.css`. What must not
+/// lie below the bar keeps this distance.
+pub const BAR_ROOM: i32 = BAR_MARGIN + 58;
+
+/// Builds the tool bar, to be laid over the pages. Choosing a button changes
+/// `notebook.tool`, `notebook.pen`, `notebook.fountain` or
+/// `notebook.highlighter`.
 pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
+    let pen_sample = stroke_sample(notebook, Inked::Pen);
+    let fountain_sample = stroke_sample(notebook, Inked::Fountain);
+    let highlighter_sample = stroke_sample(notebook, Inked::Highlighter);
     let pen_tool = tool_button(
         notebook,
         Tool::Pen,
-        &drawn_icon(draw_pen_icon),
+        &with_sample(draw_pen_icon, &pen_sample),
         &gettext("Pen"),
         None,
     );
     let fountain_tool = tool_button(
         notebook,
         Tool::Fountain,
-        &drawn_icon(draw_fountain_icon),
+        &with_sample(draw_fountain_icon, &fountain_sample),
         &gettext("Fountain Pen"),
         Some(&pen_tool),
     );
-    // Adwaita has no highlighter icon, so the button shows a stripe in the
-    // highlighter's color.
-    let highlighter_stripe = gtk::DrawingArea::builder()
-        .content_width(18)
-        .content_height(8)
-        .halign(gtk::Align::Center)
-        .valign(gtk::Align::Center)
-        .build();
-    highlighter_stripe.set_draw_func({
-        let notebook = notebook.clone();
-        move |_, cr, width, height| {
-            set_color(cr, notebook.highlighter.get().color);
-            cr.rectangle(0.0, 0.0, f64::from(width), f64::from(height));
-            let _ = cr.fill();
-        }
-    });
     let highlighter_tool = tool_button(
         notebook,
         Tool::Highlighter,
-        &highlighter_stripe,
+        &with_sample(draw_highlighter_icon, &highlighter_sample),
         &gettext("Highlighter"),
         Some(&pen_tool),
     );
@@ -355,28 +433,14 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
     }
     tools.append(&shape_menu);
 
-    let (width_button, width_dot, width_scale) = width_control(notebook);
-    let controls = Rc::new(InkControls {
-        notebook: notebook.clone(),
-        palette: gtk::Box::new(gtk::Orientation::Horizontal, 4),
-        width_dot,
-        width_scale: width_scale.clone(),
-        highlighter_stripe,
-        pen_tool: pen_tool.clone(),
-    });
-    width_scale.connect_value_changed({
-        let controls = controls.clone();
-        move |scale| {
-            let inked = controls.inked();
-            let pen = inked.get(&controls.notebook);
-            let width = scale.value() as f32;
-            if pen.width != width {
-                controls.activate_inked_tool();
-                inked.set(&controls.notebook, Pen { width, ..pen });
-                controls.width_dot.queue_draw();
-            }
-        }
-    });
+    let controls = ink_controls(
+        notebook,
+        &pen_tool,
+        [pen_sample, fountain_sample, highlighter_sample],
+    );
+    for button in [&pen_tool, &fountain_tool, &highlighter_tool, &shape_tool] {
+        controls.open_on_second_tap(button);
+    }
     // Every tool shows the colors and width it changes: the fountain pen
     // and the highlighter their own, the others the pen's.
     for button in tool_buttons {
@@ -389,13 +453,96 @@ pub fn new(notebook: &Rc<Notebook>) -> gtk::Box {
     }
     controls.refresh();
 
-    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    bar.append(&tools);
+    // In a narrow window the tools scroll sideways, so the bar never gets
+    // wider than the page area.
+    let scroller = gtk::ScrolledWindow::builder()
+        .child(&tools)
+        .hscrollbar_policy(gtk::PolicyType::External)
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_width(true)
+        .build();
+
+    let bar = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(4)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::End)
+        .margin_start(BAR_MARGIN)
+        .margin_end(BAR_MARGIN)
+        .margin_bottom(BAR_MARGIN)
+        .css_classes(["tool-bar"])
+        .build();
+    bar.append(&scroller);
     bar.append(&gtk::Separator::new(gtk::Orientation::Vertical));
-    bar.append(&controls.palette);
-    bar.append(&gtk::Separator::new(gtk::Orientation::Vertical));
-    bar.append(&width_button);
+    bar.append(&controls.button);
+    // The pen is not offered: there is always a tool to write with.
+    bar.append(&customize_button(
+        &pen_tool,
+        &[
+            (Tool::Fountain, fountain_tool),
+            (Tool::Highlighter, highlighter_tool),
+            (Tool::Eraser, eraser_tool),
+            (Tool::Lasso, lasso_tool),
+            (Tool::Select, select_tool),
+            (Tool::Hand, hand_tool),
+            (Tool::Text, text_tool),
+            (Tool::Shape, shape_tool),
+        ],
+    ));
     bar
+}
+
+/// The button at the end of the bar that opens a switch for each of `tools`,
+/// to show or hide it. Also hides those the user has hidden before.
+fn customize_button(
+    pen_tool: &gtk::ToggleButton,
+    tools: &[(Tool, gtk::ToggleButton)],
+) -> gtk::MenuButton {
+    let hidden = settings::get().hidden_tools;
+    let switches = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    for (tool, button) in tools {
+        let tool = *tool;
+        button.set_visible(!hidden.contains(&tool));
+        let switch = adw::SwitchRow::builder()
+            .title(button.tooltip_text().unwrap_or_default())
+            .active(button.is_visible())
+            .build();
+        let (pen_tool, button) = (pen_tool.clone(), button.clone());
+        switch.connect_active_notify(move |switch| {
+            let shown = switch.is_active();
+            button.set_visible(shown);
+            // A tool that is not on the bar cannot stay chosen: nothing
+            // would show what the pen does.
+            if !shown && button.is_active() {
+                pen_tool.set_active(true);
+            }
+            settings::update(|settings| {
+                settings.hidden_tools.retain(|hidden| *hidden != tool);
+                if !shown {
+                    settings.hidden_tools.push(tool);
+                }
+            });
+        });
+        switches.append(&switch);
+    }
+    // Scrolls if the window is too low for all switches.
+    let scroller = gtk::ScrolledWindow::builder()
+        .child(&switches)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(450)
+        .width_request(240)
+        .build();
+    gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .direction(gtk::ArrowType::Up)
+        .popover(&gtk::Popover::builder().child(&scroller).build())
+        .tooltip_text(gettext("Choose Tools"))
+        .css_classes(["flat", "circular", "pen-tool"])
+        .build()
 }
 
 /// The shape tool's button, which shows the chosen shape, and a menu
@@ -444,10 +591,15 @@ fn shape_controls(
         choices.append(&button);
     }
     let menu = gtk::MenuButton::builder()
-        .icon_name("pan-down-symbolic")
+        .icon_name("pan-up-symbolic")
+        .direction(gtk::ArrowType::Up)
         .popover(&popover)
         .tooltip_text(gettext("Choose Shape"))
         .css_classes(["flat"])
+        .build();
+    // The user can hide the tool, and the menu is of no use without it.
+    tool.bind_property("visible", &menu, "visible")
+        .sync_create()
         .build();
     (tool, menu)
 }
@@ -573,6 +725,31 @@ fn draw_hand_icon(cr: &gtk::cairo::Context) {
     let _ = cr.stroke();
 }
 
+/// A marker with a slanted tip, pointing down.
+fn draw_highlighter_icon(cr: &gtk::cairo::Context) {
+    cr.move_to(5.0, 2.0);
+    cr.line_to(5.0, 9.0);
+    cr.line_to(7.0, 12.0);
+    cr.line_to(7.0, 16.0);
+    cr.line_to(11.0, 14.0);
+    cr.line_to(11.0, 12.0);
+    cr.line_to(13.0, 9.0);
+    cr.line_to(13.0, 2.0);
+    cr.move_to(5.0, 9.0);
+    cr.line_to(13.0, 9.0);
+    let _ = cr.stroke();
+}
+
+/// Three lines, from thin to thick.
+fn draw_width_icon(cr: &gtk::cairo::Context) {
+    for (y, thickness) in [(3.0, 1.0), (8.0, 2.5), (14.0, 4.5)] {
+        cr.set_line_width(thickness);
+        cr.move_to(3.0, y);
+        cr.line_to(15.0, y);
+        let _ = cr.stroke();
+    }
+}
+
 fn draw_text_icon(cr: &gtk::cairo::Context) {
     cr.move_to(3.0, 4.0);
     cr.line_to(12.0, 4.0);
@@ -615,47 +792,159 @@ fn shape_icon(shape: impl Fn() -> kritzel_core::ShapeKind + 'static) -> gtk::Dra
     area
 }
 
-/// The width button: a dot as wide as the stroke, opening a slider.
-fn width_control(notebook: &Rc<Notebook>) -> (gtk::MenuButton, gtk::DrawingArea, gtk::Scale) {
-    let dot = gtk::DrawingArea::builder()
-        .content_width(24)
-        .content_height(24)
+/// The color and width button with what it opens: the palette, three widths
+/// and a slider for all others.
+fn ink_controls(
+    notebook: &Rc<Notebook>,
+    pen_tool: &gtk::ToggleButton,
+    samples: [gtk::DrawingArea; 3],
+) -> Rc<InkControls> {
+    let palette = gtk::Box::builder()
+        .spacing(4)
+        .halign(gtk::Align::Center)
         .build();
-    dot.set_draw_func({
-        let notebook = notebook.clone();
-        move |area, cr, width, height| {
-            let pen = Inked::for_tool(notebook.tool.get()).get(&notebook);
-            // The dot grows with the width, within what fits the button.
-            let diameter = (f64::from(pen.width) * 1.2).clamp(3.0, f64::from(width.min(height)));
-            set_color(cr, pen.color);
-            cr.arc(
-                f64::from(width) / 2.0,
-                f64::from(height) / 2.0,
-                diameter / 2.0,
-                0.0,
-                std::f64::consts::TAU,
-            );
-            let _ = cr.fill_preserve();
-            ring(area, cr);
-        }
+
+    let labels = [gettext("Thin"), gettext("Medium"), gettext("Thick")];
+    let presets = std::array::from_fn(|index| {
+        let icon = tip_dot({
+            let notebook = notebook.clone();
+            move || {
+                let inked = Inked::for_tool(notebook.tool.get());
+                Pen {
+                    width: inked.width_presets()[index],
+                    ..inked.get(&notebook)
+                }
+            }
+        });
+        toggle_button(&icon, &labels[index], None)
     });
-    let scale = gtk::Scale::builder()
+    let preset_row = gtk::Box::builder()
+        .spacing(16)
+        .halign(gtk::Align::Center)
+        .build();
+    for button in &presets {
+        preset_row.append(button);
+    }
+
+    let width_scale = gtk::Scale::builder()
         .orientation(gtk::Orientation::Horizontal)
         .draw_value(true)
         .digits(1)
         .width_request(220)
         .build();
-    scale.set_increments(0.5, 2.0);
-    let label = gettext("Width");
-    scale.update_property(&[gtk::accessible::Property::Label(&label)]);
-    let popover = gtk::Popover::builder().child(&scale).build();
+    width_scale.set_increments(0.5, 2.0);
+    width_scale.update_property(&[gtk::accessible::Property::Label(&gettext("Width"))]);
+
+    let choices = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    choices.append(&palette);
+    choices.append(&preset_row);
+    choices.append(&width_scale);
     let button = gtk::MenuButton::builder()
-        .child(&dot)
-        .popover(&popover)
-        .tooltip_text(&label)
+        .child(&drawn_icon(draw_width_icon))
+        .direction(gtk::ArrowType::Up)
+        .popover(&gtk::Popover::builder().child(&choices).build())
+        .tooltip_text(gettext("Color and Width"))
         .css_classes(["flat", "circular", "pen-tool"])
         .build();
-    (button, dot, scale)
+
+    let controls = Rc::new(InkControls {
+        notebook: notebook.clone(),
+        button,
+        palette,
+        presets,
+        width_scale,
+        refreshing: Cell::new(false),
+        samples,
+        pen_tool: pen_tool.clone(),
+    });
+    controls.width_scale.connect_value_changed({
+        let controls = controls.clone();
+        move |scale| {
+            if !controls.refreshing.get() {
+                controls.set_width(scale.value() as f32);
+            }
+        }
+    });
+    for (index, button) in controls.presets.iter().enumerate() {
+        let controls = controls.clone();
+        button.connect_clicked(move |button| {
+            controls.activate_inked_tool();
+            let width = controls.inked().width_presets()[index];
+            // Moving the slider changes the width.
+            controls.width_scale.set_value(f64::from(width));
+            // A click on the current width would switch its button off.
+            button.set_active(true);
+        });
+    }
+    controls
+}
+
+/// A dot in the color of `pen()` that grows with its width.
+fn tip_dot(pen: impl Fn() -> Pen + 'static) -> gtk::DrawingArea {
+    let dot = gtk::DrawingArea::builder()
+        .content_width(24)
+        .content_height(24)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .build();
+    dot.set_draw_func(move |area, cr, width, height| {
+        let pen = pen();
+        let diameter = (f64::from(pen.width) * 1.2).clamp(3.0, f64::from(width.min(height)));
+        set_color(cr, pen.color);
+        cr.arc(
+            f64::from(width) / 2.0,
+            f64::from(height) / 2.0,
+            diameter / 2.0,
+            0.0,
+            std::f64::consts::TAU,
+        );
+        let _ = cr.fill_preserve();
+        ring(area, cr);
+    });
+    dot
+}
+
+/// A short stroke in the color of `inked` that gets thicker with its width.
+fn stroke_sample(notebook: &Rc<Notebook>, inked: Inked) -> gtk::DrawingArea {
+    let sample = gtk::DrawingArea::builder()
+        .content_width(22)
+        .content_height(8)
+        .halign(gtk::Align::Center)
+        .build();
+    let notebook = notebook.clone();
+    sample.set_draw_func(move |area, cr, width, height| {
+        let pen = inked.get(&notebook);
+        let (width, height) = (f64::from(width), f64::from(height));
+        // Spread over the widths of this tool, so that all of them look
+        // different. The root gives the thin ones more room. One point less
+        // than the height leaves room for the ring.
+        let (min, max) = inked.width_range();
+        let share = ((f64::from(pen.width).clamp(min, max) - min) / (max - min)).sqrt();
+        let thickness = 1.5 + share * (height - 2.5);
+        let radius = thickness / 2.0;
+        let middle = height / 2.0;
+        let quarter = std::f64::consts::FRAC_PI_2;
+        cr.arc(width - radius - 0.5, middle, radius, -quarter, quarter);
+        cr.arc(radius + 0.5, middle, radius, quarter, 3.0 * quarter);
+        cr.close_path();
+        set_color(cr, pen.color);
+        let _ = cr.fill_preserve();
+        ring(area, cr);
+    });
+    sample
+}
+
+/// A tool icon with a stroke sample below it.
+fn with_sample(icon: fn(&gtk::cairo::Context), sample: &gtk::DrawingArea) -> gtk::Box {
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(2)
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::Center)
+        .build();
+    content.append(&drawn_icon(icon));
+    content.append(sample);
+    content
 }
 
 /// A round swatch of `color`, `size` logical pixels wide.
@@ -683,7 +972,7 @@ fn swatch(color: Color, size: i32) -> gtk::DrawingArea {
 }
 
 /// Strokes the current path as a thin ring in the text color, which keeps
-/// black visible on a dark header bar.
+/// black visible on a dark bar.
 fn ring(widget: &impl IsA<gtk::Widget>, cr: &gtk::cairo::Context) {
     let color = widget.color();
     cr.set_source_rgba(

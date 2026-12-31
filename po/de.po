@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Kritzel\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-30 12:10+0100\n"
+"POT-Creation-Date: 2026-12-30 20:38+0100\n"
 "PO-Revision-Date: 2026-10-13 23:25+0200\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -397,6 +397,11 @@ msgstr ""
 "Einige der letzten Änderungen an „{name}“ konnten nicht wiederhergestellt "
 "werden"
 
+#. Translators: shown under the name of a notebook while it opens.
+#: crates/app-gtk/src/library.rs
+msgid "Opening…"
+msgstr "Wird geöffnet …"
+
 #. Translators: {name} is the name in a link to a notebook.
 #: crates/app-gtk/src/library.rs
 msgid "There is no notebook “{name}”"
@@ -776,6 +781,10 @@ msgid "Text"
 msgstr "Text"
 
 #: crates/app-gtk/src/toolbar.rs
+msgid "Choose Tools"
+msgstr "Werkzeuge auswählen"
+
+#: crates/app-gtk/src/toolbar.rs
 msgid "Shapes"
 msgstr "Formen"
 
@@ -800,8 +809,24 @@ msgid "Choose Shape"
 msgstr "Form wählen"
 
 #: crates/app-gtk/src/toolbar.rs
+msgid "Thin"
+msgstr "Dünn"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Medium"
+msgstr "Mittel"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Thick"
+msgstr "Dick"
+
+#: crates/app-gtk/src/toolbar.rs
 msgid "Width"
 msgstr "Breite"
+
+#: crates/app-gtk/src/toolbar.rs
+msgid "Color and Width"
+msgstr "Farbe und Breite"
 
 #: data/io.github.datend3nker.Kritzel.desktop
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
@@ -838,8 +863,8 @@ msgid ""
 "Pen, fountain pen and highlighter, an eraser, shapes, and a lasso to move "
 "strokes"
 msgstr ""
-"Stift, Füller und Textmarker, ein Radierer, Formen und ein Lasso, "
-"um Striche zu verschieben"
+"Stift, Füller und Textmarker, ein Radierer, Formen und ein Lasso, um Striche "
+"zu verschieben"
 
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
 msgid ""
@@ -851,7 +876,8 @@ msgstr ""
 
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
 msgid "Insert images, tag pages and link them to each other"
-msgstr "Bilder einfügen, Seiten mit Schlagwörtern versehen und miteinander verlinken"
+msgstr ""
+"Bilder einfügen, Seiten mit Schlagwörtern versehen und miteinander verlinken"
 
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
 msgid "Import PDF files to write on them, and export notebooks as PDF"
@@ -873,12 +899,9 @@ msgstr "Alles bleibt auf Ihrem Gerät: kein Konto, kein Tracking"
 
 #: data/io.github.datend3nker.Kritzel.metainfo.xml
 msgid "Kritzel is in beta. Its file format may still change."
-msgstr "Kritzel befindet sich in der Beta-Phase. Das Dateiformat kann sich noch ändern."
+msgstr ""
+"Kritzel befindet sich in der Beta-Phase. Das Dateiformat kann sich noch "
+"ändern."
 
 #~ msgid "Endless"
 #~ msgstr "Endlos"
-
-#. Translators: shown under the name of a notebook while it opens.
-#: crates/app-gtk/src/library.rs
-msgid "Opening…"
-msgstr "Wird geöffnet …"

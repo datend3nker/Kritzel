@@ -68,16 +68,21 @@ library therefore always matches what the file manager shows.
 
 The page takes up as much space as possible. Around it:
 
-- **Header bar:** back to the library, undo and redo, and a button to show
-  or hide the page sidebar. The notebook title is the window title.
-- **Tools** sit in the middle of the header bar, so there is only one bar
-  above the page: pen, highlighter, eraser, lasso, text and shapes (line,
-  arrow, rectangle, ellipse, chosen with the small arrow next to it, drawn
-  by dragging in the pen's color and width). Pen and
-  highlighter each have their own palette, color and width: the colors next
-  to the tools and a slider behind the width button belong to whichever of
-  the two is chosen. *+* picks any color and adds it to the front of that
-  palette. These choices are kept for the next notebook and the next start.
+- **Header bar:** back to the library, undo and redo, a button to show or
+  hide the page sidebar, the notebook's title, layers, adding pages and the
+  menu. It has the color of the desk behind the pages, so it does not stand
+  out as a bar of its own.
+- **Tools** float in a rounded bar over the lower edge of the page (see
+  [ADR 0016](decisions/0016-floating-tool-bar.md)): pen, highlighter,
+  eraser, lasso, text and shapes (line, arrow, rectangle, ellipse, chosen
+  with the small arrow next to it, drawn
+  by dragging in the pen's color and width). Pen, fountain pen and
+  highlighter each have their own palette, color and width, and a short
+  stroke on their button shows the current ones. Tapping the chosen tool
+  again, or the button with the three lines, opens its colors, a thin, a
+  medium and a thick width, and a slider for every width between. *+* picks
+  any color and adds it to the front of that palette. These choices are kept
+  for the next notebook and the next start.
   Leaning the pen far over, like shading with the side of a pencil, makes
   its line wider; a pen held for normal writing keeps its width. The
   *fountain pen*, next to the pen, has its own palette and nib width. Its
@@ -85,7 +90,12 @@ The page takes up as much space as possible. Around it:
   thin, so turning the pen turns the nib; a pen without tilt keeps the
   usual 45 degree nib of a right hand.
   The selected tool stays selected until you choose another.
-  Buttons are at least 40 pixels, large enough for a finger or a pen tip.
+  Buttons are at least 44 pixels, large enough for a finger or a pen tip.
+  The button with the three dots chooses which tools are on the bar; only
+  the pen always stays. The choice is kept for every notebook.
+  In a narrow window the bar scrolls sideways. The last page can be
+  scrolled out from under it, and the *Delete* button of a selection
+  appears above it.
 - **Bookmarks:** *Main Menu › Bookmark Page* bookmarks the page in the
   middle of the view, or removes its bookmark. Bookmarked pages show a star
   in the page sidebar, whose *Bookmarks Only* switch lists only them.
@@ -183,7 +193,8 @@ Every change applies at once and is kept for the next start:
 - **New notebooks:** the paper and page size the dialog suggests. Creating
   a notebook also remembers its choices.
 - **Write with fingers:** off by default, so fingers scroll and zoom and a
-  resting hand leaves no ink.
+  resting hand leaves no ink. When on, one finger writes and no longer
+  scrolls; two fingers still zoom and move the page.
 - **Side button erases:** holding the pen's side button, or the right
   mouse button, erases. Off by default; then the button does nothing.
 

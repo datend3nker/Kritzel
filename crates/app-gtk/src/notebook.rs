@@ -1,5 +1,5 @@
 //! The notebook view: the pages of one document, one below the other, with
-//! a header bar above them that holds the pen tools.
+//! a header bar above them and the pen tools in a bar floating over them.
 //!
 //! A notebook is a file in the library and is saved automatically. Every
 //! change goes to the notebook's journal at once (ADR 0012). The whole file
@@ -56,6 +56,14 @@ pub fn is_open(path: &std::path::Path) -> bool {
 
 /// Scrolls a notebook's view to the page at an index.
 type ShowPage = Box<dyn Fn(usize)>;
+
+/// Makes the open notebooks follow the setting whether fingers write.
+pub fn apply_finger_setting() {
+    let open = OPEN_NOTEBOOKS.with_borrow(|open| open.clone());
+    for notebook in open.iter().filter_map(Weak::upgrade) {
+        notebook.apply_finger_setting();
+    }
+}
 
 /// The path of the open notebook that has a page with `id`, if any. Pages
 /// added since the last save count, so a fresh link works.
@@ -214,6 +222,8 @@ pub struct Notebook {
     /// Where to tell the user that saving failed. Weak, because the window
     /// holds the pages, which hold the notebook.
     pub(crate) toasts: glib::WeakRef<adw::ToastOverlay>,
+    /// Scrolls the pages, see `apply_finger_setting`.
+    scrolled: glib::WeakRef<gtk::ScrolledWindow>,
     /// Scrolls to the page at an index; set once the view exists. Weak
     /// parts, so the notebook and its view do not hold each other.
     show_page: RefCell<Option<ShowPage>>,
@@ -246,6 +256,15 @@ impl Drop for Notebook {
 }
 
 impl Notebook {
+    /// While fingers write, one finger must not scroll: the scrolled window
+    /// would take the touch from the page as soon as the finger moves up or
+    /// down, which ends the stroke and keeps two fingers from zooming.
+    fn apply_finger_setting(&self) {
+        if let Some(scrolled) = self.scrolled.upgrade() {
+            scrolled.set_kinetic_scrolling(!crate::settings::get().fingers_write);
+        }
+    }
+
     /// Tells everyone interested that the document changed. Call after
     /// every change to the document.
     pub fn changed(&self, changed: Changed) {
@@ -644,6 +663,7 @@ pub fn new(
         written: Written::default(),
         saving_in_background: Cell::new(false),
         toasts: toasts.downgrade(),
+        scrolled: glib::WeakRef::new(),
         show_page: RefCell::default(),
         weak_self: weak_self.clone(),
     });
@@ -662,7 +682,8 @@ pub fn new(
         .orientation(gtk::Orientation::Vertical)
         .spacing(PAGE_GAP)
         .margin_top(PAGE_GAP)
-        .margin_bottom(PAGE_GAP)
+        // The end of the last page can be scrolled out from under the tools.
+        .margin_bottom(PAGE_GAP + toolbar::BAR_ROOM)
         .margin_start(PAGE_GAP)
         .margin_end(PAGE_GAP)
         .build();
@@ -687,11 +708,8 @@ pub fn new(
         }
     });
 
-    // The tools take the place of the title: one bar instead of two leaves
-    // more room for the page. The title is still the window title.
-    let header_bar = adw::HeaderBar::builder()
-        .title_widget(&toolbar::new(&notebook))
-        .build();
+    // Shows the title of the navigation page, the notebook's name.
+    let header_bar = adw::HeaderBar::new();
     header_bar.pack_start(&history_button(
         "edit-undo-symbolic",
         &gettext("Undo"),
@@ -748,7 +766,11 @@ pub fn new(
         move |changed| show_change(&notebook, &pages, Some(changed))
     }));
 
-    let view = adw::ToolbarView::new();
+    // The header bar has the color of the desk, so the two look like one
+    // surface without a bar on top.
+    let view = adw::ToolbarView::builder()
+        .css_classes(["notebook-desk"])
+        .build();
     view.add_top_bar(&header_bar);
     let scrolled = gtk::ScrolledWindow::builder()
         .child(&pages)
@@ -756,6 +778,8 @@ pub fn new(
         .build();
     add_actions(&notebook, &pages, &scrolled, &view, &templates_menu);
     add_zoom_controllers(&notebook, &pages, &scrolled);
+    notebook.scrolled.set(Some(&scrolled));
+    notebook.apply_finger_setting();
     // Endless pages keep room to scroll on in every direction. Fitting
     // them may change their size, so it waits until GTK is done laying
     // out, as scrolling also happens while it lays out.
@@ -794,6 +818,7 @@ pub fn new(
     // Content was written or erased.
     notebook.connect_changed(move |_| fit_endless_soon());
     let content = gtk::Overlay::builder().child(&scrolled).build();
+    content.add_overlay(&toolbar::new(&notebook));
     content.add_overlay(&selection_bar(&notebook));
     if let Some(label) = &notebook.debug_overlay {
         content.add_overlay(label);
@@ -846,7 +871,8 @@ fn selection_bar(notebook: &Notebook) -> gtk::Revealer {
         .transition_type(gtk::RevealerTransitionType::SlideUp)
         .halign(gtk::Align::Center)
         .valign(gtk::Align::End)
-        .margin_bottom(24)
+        // Above the tools, not over them.
+        .margin_bottom(toolbar::BAR_ROOM + 12)
         .reveal_child(false)
         .build();
     let weak_revealer = revealer.downgrade();
@@ -1226,6 +1252,9 @@ fn add_zoom_controllers(notebook: &Rc<Notebook>, pages: &gtk::Box, scrolled: &gt
     let zoom_at_start = Rc::new(Cell::new(1.0));
     let last_center = Rc::new(Cell::new((0.0, 0.0)));
     let pinch = gtk::GestureZoom::new();
+    // Capture phase, so the pinch sees the fingers before the page below
+    // them does. One finger never makes a pinch and is handed on.
+    pinch.set_propagation_phase(gtk::PropagationPhase::Capture);
     pinch.connect_begin({
         let notebook = notebook.clone();
         let zoom_at_start = zoom_at_start.clone();
@@ -1260,6 +1289,8 @@ fn add_zoom_controllers(notebook: &Rc<Notebook>, pages: &gtk::Box, scrolled: &gt
     // A touchpad pinch tells how far the fingers moved as well, which the
     // zoom gesture does not use: the content follows them.
     let touchpad = gtk::EventControllerLegacy::new();
+    // The same phase as the pinch, which keeps the events from later phases.
+    touchpad.set_propagation_phase(gtk::PropagationPhase::Capture);
     touchpad.connect_event({
         let scrolled = scrolled.clone();
         move |_, event| {
